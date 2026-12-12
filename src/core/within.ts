@@ -14,7 +14,8 @@ const FROM_TO = new RegExp(String.raw`\b(?:from|between)\s+\$?${NUM}\s*(?:to|and
 // A bare range never starts in the middle of a date or a longer number ("2024-06-15", "1,000-2,000-3,000").
 const RANGE = new RegExp(String.raw`(?<![\d,.\-–—/])\$?${NUM}\s*(?:to|-|–|—)\s*\$?${NUM}(?![\d\-–—/])`, "i");
 const UP_TO = new RegExp(String.raw`\bup to\s+\$?${NUM}`, "i");
-const OPTION_WORDS = /\b(?:options?|choices?|choose (?:from|between)|upgrades?|tiers?)\b/i;
+// A quote that offers a choice. "Free tier" is not one: it names a plan, not a list of options.
+const OPTION_WORDS = /\b(?:options?|choices?|choose|select)\b/i;
 
 const toNumber = (s: string) => Number(s.replace(/,/g, ""));
 
@@ -50,15 +51,32 @@ function sameThing(a: WithinFact, b: WithinFact): boolean {
 }
 
 /**
- * Returns a plain reason when one quote states a range, or a ceiling on a list of options, and the other fact is a
- * single value inside it. A value outside the stated span is left to the jury, and so is "up to N" with no
- * mention of options: "up to 100" against "50" on one plan is a real question.
+ * The range or ceiling that is this fact's own value: its value text reads as "5,000 to 20,000" or "up to 20,000", or it is
+ * the number written after "up to" in its quote. A range that sits elsewhere in the quote ("retries 1 to 200", "hours 9-17") is
+ * about something else and is never used.
+ */
+function ownSpan(f: WithinFact): { lo: number; hi: number; kind: "range" | "ceiling" } | null {
+  const v = parseValueText(f.valueText);
+  if (!v) return null;
+  if (v.qualifier === "range") return { lo: v.lo, hi: v.hi, kind: "range" };
+  if (v.qualifier === "upto") return { lo: 0, hi: v.hi, kind: "ceiling" };
+  if (v.qualifier === "exact") {
+    const q = statedSpan(f.quote);
+    if (q && q.kind === "ceiling" && q.hi === v.lo) return q;
+  }
+  return null;
+}
+
+/**
+ * Returns a plain reason when one fact's own value is a range, or a ceiling on a list of options, and the other fact is a
+ * single value inside it. A value outside the span is left to the jury, and so is "up to N" with no list of options:
+ * "Free tier: up to 100" against "50" is a real question.
  */
 export function withinStatedRange(a: WithinFact, b: WithinFact): string | null {
   for (const [list, one] of [[a, b], [b, a]] as const) {
     const n = single(one);
     if (n === null || !sameThing(list, one)) continue;
-    const span = statedSpan(list.quote);
+    const span = ownSpan(list);
     if (!span || n < span.lo || n > span.hi) continue;
     if (span.kind === "range") return OPTION_WORDS.test(list.quote) ? "one side is a list of options" : "within the stated range";
     if (OPTION_WORDS.test(list.quote)) return "within the stated ceiling";

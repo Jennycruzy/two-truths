@@ -1,0 +1,52 @@
+{
+ "label": "cheap-range2",
+ "promptVersion": "j3",
+ "recordedAt": "2026-12-12T15:48:58.126Z",
+ "members": [
+  "claude-haiku-5-5",
+  "gpt-5.4-nano",
+  "gemini-3.8-flash"
+ ],
+ "entries": {
+  "075e0fde37f4d52ad7541ca09e2dd6ebbf7e6fbf1fe967f16f2f1d076a905adc": {
+   "votes": {
+    "claude-haiku-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Both describe Temporal Cloud retention; the 30-day default falls inside the 30-90 day range."
+     },
+     "error": null,
+     "tokensIn": 668,
+     "tokensOut": 486,
+     "ms": 2600
+    },
+    "gpt-5.4-nano": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "One says Temporal Cloud retention is 30–90 days; the other says default is 30 days, which fits."
+     },
+     "error": null,
+     "tokensIn": 427,
+     "tokensOut": 195,
+     "ms": 1460
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A covers self-hosted retention while Quote B specifies Temporal Cloud default retention."
+     },
+     "error": null,
+     "tokensIn": 446,
+     "tokensOut": 36,
+     "ms": 2638
+    }
+   }
+  }
+ }
+}

@@ -67,3 +67,28 @@ describe("withinStatedRange: what must not be hidden", () => {
     expect(statedSpan("Since 2024 retention is 30-90 days")).toEqual({ lo: 30, hi: 90, kind: "range" });
   });
 });
+
+describe("withinStatedRange: the range must be the fact's own value", () => {
+  const f = (quote: string, valueText: string, unit: string) => ({ quote, valueText, unit });
+  it("ignores a range elsewhere in the quote (50 GB storage and 1-10 users vs 5 GB)", () => {
+    expect(withinStatedRange(f("50 GB storage and 1-10 users", "50", "GB"), f("5 GB", "5", "GB"))).toBeNull();
+  });
+  it("ignores a range in brackets (100 MB, retries 1 to 200, vs 150 MB)", () => {
+    expect(withinStatedRange(f("100 MB (retries 1 to 200)", "100", "MB"), f("150 MB", "150", "MB"))).toBeNull();
+  });
+  it("ignores an opening-hours range (hours 9-17 and 100 req/min vs 10 req/min)", () => {
+    expect(withinStatedRange(f("hours 9-17 and 100 req/min", "100", "req/min"), f("10 req/min", "10", "req/min"))).toBeNull();
+  });
+  it("sends Free tier: up to 100 against 50 to the jury, because the tier is a plan and not a list of options", () => {
+    expect(withinStatedRange(f("Free tier: up to 100 per day", "up to 100", "per day"), f("50 per day", "50", "per day"))).toBeNull();
+    expect(withinStatedRange(f("Free tier: up to 100 per day", "100", "per day"), f("50 per day", "50", "per day"))).toBeNull();
+  });
+  it("clears up to N against one option only when the quote lists options and the value is inside", () => {
+    expect(withinStatedRange(f("credit options up to 20,000 credits", "up to 20,000", "credits"), f("15,000 credits", "15,000", "credits"))).toBe("within the stated ceiling");
+    expect(withinStatedRange(f("credit options up to 20,000 credits", "up to 20,000", "credits"), f("25,000 credits", "25,000", "credits"))).toBeNull();
+  });
+  it("clears a value inside the fact's own range", () => {
+    expect(withinStatedRange(f("retention is between 1 and 90 days", "1-90", "days"), f("30 days", "30", "days"))).toBe("within the stated range");
+    expect(withinStatedRange(f("choose from 5,000 to 20,000", "5,000 to 20,000", "credits"), f("15,000", "15,000", "credits"))).toBe("one side is a list of options");
+  });
+});
