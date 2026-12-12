@@ -44,6 +44,7 @@ describe("README claims", () => {
     expect(readme).toContain("the model-call cost and credits");
     expect(readme).toContain("the landing card is kept");
     expect(readme).toContain("never inside a number");
+    expect(readme).toContain("finished by the next run if a run stops part way");
     expect(readme).toContain("the only check ever removed is the same ruling repeated under one key");
     expect(readme).not.toContain("never deleted");
     expect(readme).not.toContain("  the source");

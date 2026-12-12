@@ -434,3 +434,79 @@ describe("subject words that name the clause come before an attribute word that 
     expect(placed).toEqual([{ pos: q.toLowerCase().lastIndexOf("10 seconds") + 1, occ: 0 }, { pos: q.toLowerCase().indexOf("10 seconds") + 1, occ: 0 }]);
   });
 });
+
+describe("whole words only in a clause", () => {
+  const norm = (value: string, unit: string, attribute: string) => normaliseFactValue(value, unit, attribute)?.unit ?? null;
+  it("scope Pro does not settle on the clause that says production", () => {
+    const q = "Deploy previews are kept for 30 days, and production deploys are kept for 30 days";
+    const f = { quote: q, valueText: "30", unit: "days", unitNorm: norm("30", "days", "retention"), attribute: "retention", subject: "Deploys", scope: "Pro" };
+    const [p] = placeFacts([f]);
+    expect(p.occ).toBe(-1);
+  });
+  it("a plural in the text still finds the singular word of the fact", () => {
+    const q = "Logs are kept 7 days, metrics are kept 7 days";
+    const f = { quote: q, valueText: "7", unit: "days", unitNorm: norm("7", "days", "metric retention"), attribute: "metric retention" };
+    expect(placeFacts([f])[0]).toEqual({ pos: q.toLowerCase().lastIndexOf("7 days") + 1, occ: 0 });
+  });
+});
+
+describe("the hand-check move can be stopped at any step and finished by the next run", () => {
+  /** A real swap: pair one's old key is pair two's new key and the other way round. */
+  async function swapped() {
+    const d = await testDb();
+    const t = await sharedNumber(d);
+    const key = async (pairId: number) => (await d.sql<{ k: string }>`
+      SELECT hand_check_key(hand_check_side4(pa.url, fa.quote, fa.value_text, fa.value_pos, fa.value_occ, fa.unit_norm, fa.attribute, fa.scope), hand_check_side4(pb.url, fb.quote, fb.value_text, fb.value_pos, fb.value_occ, fb.unit_norm, fb.attribute, fb.scope)) AS k
+      FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.id = ${pairId}`)[0].k;
+    const [k1, k2] = [await key(t.reqPair), await key(t.mbPair)];
+    await d.sql`UPDATE facts SET pos_version = 0`;
+    // before: pair one had the key pair two has now and the reverse; the checks sit under those keys
+    await d.sql`INSERT INTO pair_keys_before (pair_id, site_id, k) VALUES (${t.reqPair}, ${t.site}, ${k2}), (${t.mbPair}, ${t.site}, ${k1})`;
+    await d.sql`INSERT INTO hand_checks (site_id, pair_key, kind, note) VALUES (${t.site}, ${k2}, 'confirm', 'for one'), (${t.site}, ${k1}, 'not_clash', 'for two')`;
+    return { d, k1, k2 };
+  }
+  const rows = (d: Awaited<ReturnType<typeof testDb>>) => d.sql<{ pair_key: string; kind: string; note: string }>`SELECT pair_key, kind, note FROM hand_checks ORDER BY note`;
+
+  it("a swap of two checks lands each on its own pair", async () => {
+    const { d, k1, k2 } = await swapped();
+    await store.backfillValuePositions(d);
+    expect(await rows(d)).toEqual([{ pair_key: k1, kind: "confirm", note: "for one" }, { pair_key: k2, kind: "not_clash", note: "for two" }]);
+    expect((await d.sql`SELECT 1 FROM pair_keys_before`).length + (await d.sql`SELECT 1 FROM hand_check_plan`).length).toBe(0);
+    await d.close();
+  }, 60000);
+
+  for (const stop of ["plan", "park", "duplicates", "move", "copies", "conflicts"]) {
+    it(`a run stopped after the ${stop} step is finished by the next one, with every ruling in place`, async () => {
+      const { d, k1, k2 } = await swapped();
+      await expect(store.backfillValuePositions(d, { afterStep: (s) => { if (s === stop) throw new Error("crash"); } })).rejects.toThrow("crash");
+      await store.backfillValuePositions(d);
+      expect(await rows(d)).toEqual([{ pair_key: k1, kind: "confirm", note: "for one" }, { pair_key: k2, kind: "not_clash", note: "for two" }]);
+      // a third run changes nothing
+      await store.backfillValuePositions(d);
+      expect(await rows(d)).toEqual([{ pair_key: k1, kind: "confirm", note: "for one" }, { pair_key: k2, kind: "not_clash", note: "for two" }]);
+      expect((await d.sql`SELECT 1 FROM hand_check_plan`).length).toBe(0);
+      await d.close();
+    }, 60000);
+  }
+
+  it("a run stopped twice in a row (after park, then after move) still ends right", async () => {
+    const { d, k1, k2 } = await swapped();
+    await expect(store.backfillValuePositions(d, { afterStep: (s) => { if (s === "park") throw new Error("crash"); } })).rejects.toThrow("crash");
+    await expect(store.backfillValuePositions(d, { afterStep: (s) => { if (s === "move") throw new Error("crash"); } })).rejects.toThrow("crash");
+    await store.backfillValuePositions(d);
+    expect(await rows(d)).toEqual([{ pair_key: k1, kind: "confirm", note: "for one" }, { pair_key: k2, kind: "not_clash", note: "for two" }]);
+    await d.close();
+  }, 60000);
+});
+
+describe("migration 0025 can be run again", () => {
+  it("leaves a plan in place", async () => {
+    const { readFileSync } = await import("node:fs");
+    const d = await testDb();
+    await d.sql`INSERT INTO sites (domain, source, base_url) VALUES ('a.test', 'llms', 'https://a.test')`;
+    await d.sql`INSERT INTO hand_check_plan (op, id, site_id, key) VALUES ('move', 1, 1, 'k')`;
+    await d.exec(readFileSync("netlify/database/migrations/0025_hand_check_plan.sql", "utf8"));
+    expect((await d.sql`SELECT * FROM hand_check_plan`).length).toBe(1);
+    await d.close();
+  }, 30000);
+});

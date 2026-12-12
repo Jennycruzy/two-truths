@@ -74,6 +74,9 @@ const SKIP = new Set(["that", "this", "with", "from", "their", "which", "each", 
 const wordsOf = (s: string) => (s.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !SKIP.has(w));
 
 /** The words of a header cell or a scope, case-folded; a column matches a scope by whole words, never by part of one ("pro" is not "production"). */
+/** A whole word, with its plural: "function" finds "functions", "pro" never finds "production". */
+const wordRe = (w: string, flags = ""): RegExp => new RegExp(`\\b${w.replace(/s$/, "")}(?:s|es)?\\b`, flags);
+
 const tokensOf = (t: string): string[] => (t.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
 
 function cellIndex(nq: string, at: number): number {
@@ -120,10 +123,10 @@ function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: bool
   // a label that opens the sentence ("Free plan: ...") speaks for every clause after it, so its words tell the clauses apart by nothing
   const colon = nq.indexOf(":");
   const label = colon >= 0 && colon < Math.min(...pick) ? nq.slice(0, colon) : "";
-  const inClause = (w: string, c: number) => [...nq.matchAll(new RegExp(`\\b${w}`, "g"))].some((m) => clauseOf(m.index!) === c);
+  const inClause = (w: string, c: number) => [...nq.matchAll(wordRe(w, "g"))].some((m) => clauseOf(m.index!) === c);
   const clauses = pick.map(clauseOf);
   const decide = (words: string[]): number[] | null => {
-    const told = words.filter((w) => !new RegExp(`\\b${w}`).test(label) && !clauses.every((c) => inClause(w, c)));
+    const told = words.filter((w) => !wordRe(w).test(label) && !clauses.every((c) => inClause(w, c)));
     const score = clauses.map((c) => told.filter((w) => inClause(w, c)).length);
     const top = Math.max(0, ...score);
     if (top === 0) return null;
@@ -135,7 +138,7 @@ function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: bool
   // Then the attribute words. When the two point at different clauses nothing in the text settles it, and the fact is marked.
   const opening = clauseOf(Math.min(...pick)) === 0 ? nq.slice(0, Math.min(...pick)) : "";
   const named = [...new Set([...wordsOf(f.subject ?? ""), ...wordsOf(f.scope ?? "")])];
-  const inOpening = (w: string) => new RegExp(`\\b${w}`).test(opening);
+  const inOpening = (w: string) => wordRe(w).test(opening);
   const bySubject = decide(named.filter((w) => !inOpening(w)));
   const byAttribute = decide(wordsOf(f.attribute));
   if (bySubject && byAttribute) {

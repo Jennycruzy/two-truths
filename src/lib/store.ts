@@ -465,7 +465,7 @@ const rawSql = <T = unknown>(db: Db, text: string, ...values: unknown[]): Promis
  * Works out, by code, where each fact's own number sits in its quote, for facts saved before that was recorded. Returns how
  * many facts it filled in. Safe to repeat.
  */
-export async function backfillValuePositions(db: Db): Promise<number> {
+export async function backfillValuePositions(db: Db, hooks: MoveHooks = {}): Promise<number> {
   let done = 0;
   // The key of every pair that has a fact to place again, taken before any place changes (kept if an earlier run stopped half way).
   await rawSql(db, `
@@ -496,7 +496,7 @@ export async function backfillValuePositions(db: Db): Promise<number> {
     await db.sql`UPDATE facts f SET value_pos = v.pos, value_occ = v.occ, pos_version = ${POSITION_VERSION} FROM jsonb_to_recordset(${JSON.stringify(out)}::jsonb) v(id int, pos int, occ int) WHERE f.id = v.id`;
     done += out.length;
   }
-  await moveChecksToNewKeys(db);
+  await moveChecksToNewKeys(db, hooks);
   return done;
 }
 
@@ -506,39 +506,58 @@ export async function backfillValuePositions(db: Db): Promise<number> {
  * key now fits several pairs stays on one and is copied to the others. The only rows removed are the same ruling twice under
  * one key; a different ruling that meets another is kept (under its old key) and listed with the conflicts.
  */
-async function moveChecksToNewKeys(db: Db): Promise<void> {
-  const [t] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM pair_keys_before`;
-  if (t.n === 0) return;
-  // a run that stopped between the two steps below left checks under a marked key; their own key is the part before the mark
+export interface MoveHooks {
+  /** Called after each step of a move; a test throws here to stop the run part way. */
+  afterStep?: (step: string) => void;
+}
+
+async function moveChecksToNewKeys(db: Db, hooks: MoveHooks = {}): Promise<void> {
+  const step = (name: string) => hooks.afterStep?.(name);
+  const [pending] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM hand_check_plan`;
+  if (pending.n === 0) {
+    const [t] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM pair_keys_before`;
+    if (t.n === 0) return;
+    const checks = (await rawSql<{ id: number; site: number; key: string; kind: string }>(db, `SELECT h.id, h.site_id AS site, h.pair_key AS key, h.kind FROM hand_checks h ORDER BY h.id`)).map((r) => ({ ...r }));
+    const mapping = await rawSql<{ id: number; k3: string }>(db, `
+      WITH cur AS (
+        SELECT DISTINCT bf.site_id, bf.k AS k2, ${PAIR_KEY_SQL} AS k3
+        FROM pair_keys_before bf JOIN pairs pr ON pr.id = bf.pair_id
+        JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+        JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id)
+      SELECT h.id, cur.k3 FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = h.pair_key`);
+    const targets = new Map<number, string[]>();
+    for (const r of mapping) targets.set(r.id, [...(targets.get(r.id) ?? []), r.k3]);
+    const plan = planMoves(checks, targets);
+    const site = new Map(checks.map((c) => [c.id, c.site]));
+    const rows = [
+      ...plan.moves.map((m) => ({ op: "move", id: m.id, site_id: site.get(m.id), key: m.key })),
+      ...plan.duplicates.map((id) => ({ op: "duplicate", id, site_id: site.get(id), key: "" })),
+      ...plan.copies.map((c) => ({ op: "copy", id: c.from, site_id: site.get(c.from), key: c.key })),
+      ...plan.conflicts.map((c) => ({ op: "conflict", id: c.id, site_id: site.get(c.id), key: c.key })),
+    ];
+    // one statement: the plan is written and the snapshot it came from is dropped, so either both happened or neither did
+    await rawSql(db, `
+      WITH p AS (INSERT INTO hand_check_plan (op, id, site_id, key) SELECT op, id, site_id, key FROM jsonb_to_recordset($1::jsonb) v(op text, id int, site_id int, key text) ON CONFLICT DO NOTHING RETURNING 1),
+      d AS (DELETE FROM pair_keys_before RETURNING 1)
+      SELECT (SELECT count(*) FROM p) AS planned, (SELECT count(*) FROM d) AS dropped`, JSON.stringify(rows));
+    step("plan");
+  }
+  // From here every step can be run again, so a run that stopped at any point is finished by the next one.
   const own = `split_part(h.pair_key, E'\\x02', 1)`;
-  const checks = (await rawSql<{ id: number; site: number; key: string; kind: string }>(db, `SELECT h.id, h.site_id AS site, ${own} AS key, h.kind FROM hand_checks h ORDER BY h.id`)).map((r) => ({ ...r }));
-  const mapping = await rawSql<{ id: number; k3: string }>(db, `
-    WITH cur AS (
-      SELECT DISTINCT bf.site_id, bf.k AS k2, ${PAIR_KEY_SQL} AS k3
-      FROM pair_keys_before bf JOIN pairs pr ON pr.id = bf.pair_id
-      JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
-      JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id)
-    SELECT h.id, cur.k3 FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = ${own}`);
-  const targets = new Map<number, string[]>();
-  for (const r of mapping) targets.set(r.id, [...(targets.get(r.id) ?? []), r.k3]);
-  const plan = planMoves(checks, targets);
-  const json = (v: unknown) => JSON.stringify(v);
-  await rawSql(db, `UPDATE hand_checks h SET pair_key = ${own} WHERE h.pair_key LIKE E'%\\x02%'`);
-  if (plan.moves.length > 0) {
-    // step one: out of the way under a key of their own, so a swap or a chain never meets itself
-    await rawSql(db, `UPDATE hand_checks h SET pair_key = h.pair_key || E'\\x02' || h.id::text WHERE h.id IN (SELECT (e->>'id')::int FROM jsonb_array_elements($1::jsonb) e)`, json(plan.moves));
-  }
-  if (plan.duplicates.length > 0) await rawSql(db, `DELETE FROM hand_checks WHERE id IN (SELECT (e)::int FROM jsonb_array_elements_text($1::jsonb) e)`, json(plan.duplicates));
-  if (plan.moves.length > 0) {
-    await rawSql(db, `UPDATE hand_checks h SET pair_key = v.key FROM jsonb_to_recordset($1::jsonb) v(id int, key text) WHERE h.id = v.id`, json(plan.moves));
-  }
-  if (plan.copies.length > 0) {
-    await rawSql(db, `INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) SELECT h.site_id, v.key, h.kind, h.note, h.checked_at FROM hand_checks h JOIN jsonb_to_recordset($1::jsonb) v(src int, key text) ON h.id = v.src ON CONFLICT (site_id, pair_key) DO NOTHING`, json(plan.copies.map((c) => ({ src: c.from, key: c.key }))));
-  }
-  if (plan.conflicts.length > 0) {
-    await rawSql(db, `INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, checked_at) SELECT h.site_id, v.key, 'a check moved to a new key met a different ruling there', h.kind, h.checked_at FROM hand_checks h JOIN jsonb_to_recordset($1::jsonb) v(id int, key text) ON h.id = v.id`, json(plan.conflicts));
-  }
-  await db.sql`DELETE FROM pair_keys_before`;
+  // out of the way under a key of their own, so a swap or a chain never meets itself
+  await rawSql(db, `UPDATE hand_checks h SET pair_key = ${own} || E'\\x02' || h.id::text WHERE h.id IN (SELECT id FROM hand_check_plan WHERE op = 'move')`);
+  step("park");
+  await rawSql(db, `DELETE FROM hand_checks WHERE id IN (SELECT id FROM hand_check_plan WHERE op = 'duplicate')`);
+  step("duplicates");
+  await rawSql(db, `UPDATE hand_checks h SET pair_key = p.key FROM hand_check_plan p WHERE p.op = 'move' AND p.id = h.id`);
+  step("move");
+  await rawSql(db, `INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) SELECT h.site_id, p.key, h.kind, h.note, h.checked_at FROM hand_checks h JOIN hand_check_plan p ON p.op = 'copy' AND p.id = h.id ON CONFLICT (site_id, pair_key) DO NOTHING`);
+  step("copies");
+  await rawSql(db, `INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, checked_at)
+    SELECT h.site_id, p.key, 'a check moved to a new key met a different ruling there', h.kind, h.checked_at FROM hand_checks h JOIN hand_check_plan p ON p.op = 'conflict' AND p.id = h.id
+    WHERE NOT EXISTS (SELECT 1 FROM hand_check_conflicts x WHERE x.site_id = h.site_id AND x.pair_key = p.key AND x.kind = h.kind)`);
+  step("conflicts");
+  await db.sql`DELETE FROM hand_check_plan`;
 }
 
 /**
