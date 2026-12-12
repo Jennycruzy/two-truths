@@ -178,6 +178,29 @@ describe("copying an edition into a database that has its own rows", () => {
     await dst.close();
   }, 60000);
 
+  it("a target that read the same pages with the facts in the opposite id order ends with one clash per contradiction after a copy and its own pairing and jury", async () => {
+    const dst = await testDb();
+    const crawl = await runCrawl(dst, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: async () => undefined, delayMs: 0 });
+    await runExtract(dst, { siteId: crawl.siteId, model: "claude-haiku-5-5", call: fakeModel, budgetUsd: 1, sleep: async () => undefined });
+    // the same facts, written again with the highest id first
+    await dst.sql`CREATE TEMP TABLE keep AS SELECT * FROM facts`;
+    await dst.sql`DELETE FROM facts`;
+    await dst.sql`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model, value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash)
+      SELECT page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model, value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash FROM keep ORDER BY id DESC`;
+    await importRows(dst, { ...(await payload(src)), fresh: true });
+    const bad = await count(dst, "SELECT count(*)::int AS n FROM pairs WHERE fact_a >= fact_b");
+    expect(bad).toBe(0);
+    const before = await count(dst, "SELECT count(*)::int AS n FROM pairs");
+    await runPair(dst, crawl.siteId, "claude-haiku-5-5");
+    expect(await count(dst, "SELECT count(*)::int AS n FROM pairs")).toBe(before);
+    const yes = JSON.stringify({ same_fact: true, same_scope: true, conflict: true, reason: "Same plan and same retention." });
+    await runJury(dst, crawl.siteId, "claude-haiku-5-5", { members: JURY_MEMBERS, call: async (_m, system) => ({ ok: true, text: system.startsWith("You compare") ? yes : '{"sentence":"x"}', tokensIn: 1, tokensOut: 1, ms: 1 }), budgetUsd: 1, sleep: async () => undefined, rejudge: false });
+    const m = (await manifest(src)).tables;
+    expect(await count(dst, "SELECT count(*)::int AS n FROM clashes")).toBe(m.clashes);
+    expect(await count(dst, "SELECT count(*)::int AS n FROM pairs")).toBe(m.pairs);
+    await dst.close();
+  }, 120000);
+
   it("refuses a request with more rows than the limit", async () => {
     const dst = await testDb();
     const p = await payload(src);

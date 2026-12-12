@@ -132,3 +132,50 @@ describe("rule: a check key holds every column that makes a fact unique", () => 
     }
   }, 120000);
 });
+
+describe("a check applies to every clash that shares its key", () => {
+  it("checking one clash of a contradiction read twice checks the other, and ruling it out later moves both", async () => {
+    const d = await testDb();
+    const t = await planTable(d);
+    const [pf] = await d.sql<{ fa: number; fb: number }>`SELECT fact_a AS fa, fact_b AS fb FROM pairs WHERE id = ${t.pFree}`;
+    const copy = async (id: number) => (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm)
+      SELECT page_id, page_sha, subject, attribute, scope, quote, quote_offset, 'm2', value_text, qualifier, dimension, unit_norm FROM facts WHERE id = ${id} RETURNING id`)[0].id;
+    const x = await copy(pf.fa);
+    const y = await copy(pf.fb);
+    const [lo, hi] = x < y ? [x, y] : [y, x];
+    const [p2] = await d.sql<{ id: number }>`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${lo}, ${hi}, TRUE, 'differs', 'strict', ${t.site}) RETURNING id`;
+    await store.saveClash(d, p2.id, t.red, null);
+    await store.handCheck(d, t.free, { action: "confirm" });
+    let list = await store.listClashes(d, t.site);
+    expect(list.filter((c) => c.pairId === t.pFree || c.pairId === p2.id).map((c) => c.handChecked)).toEqual([true, true]);
+    expect(list.find((c) => c.id === t.pro)!.handChecked).toBe(false);
+    await store.handCheck(d, t.free, { action: "not_clash", note: "same plan" });
+    list = await store.listClashes(d, t.site);
+    expect(list.filter((c) => c.pairId === t.pFree || c.pairId === p2.id).map((c) => c.checkedNotClash)).toEqual([true, true]);
+    await d.close();
+  }, 30000);
+});
+
+describe("migration 0017 puts old pairs in order", () => {
+  it("swaps reversed pairs, and when both orders exist keeps the one with the clash", async () => {
+    const { readFileSync } = await import("node:fs");
+    const d = await testDb();
+    const t = await planTable(d);
+    await d.sql`ALTER TABLE pairs DROP CONSTRAINT pairs_ordered`;
+    const [pf] = await d.sql<{ fa: number; fb: number }>`SELECT fact_a AS fa, fact_b AS fb FROM pairs WHERE id = ${t.pFree}`;
+    // reverse the Free pair that has a clash, and add its forward twin without one
+    await d.sql`UPDATE pairs SET fact_a = ${pf.fb}, fact_b = ${pf.fa} WHERE id = ${t.pFree}`;
+    await d.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${pf.fa}, ${pf.fb}, TRUE, 'differs', 'strict', ${t.site})`;
+    // and reverse the Pro pair alone
+    const [pp] = await d.sql<{ fa: number; fb: number }>`SELECT fact_a AS fa, fact_b AS fb FROM pairs WHERE id = ${t.pPro}`;
+    await d.sql`UPDATE pairs SET fact_a = ${pp.fb}, fact_b = ${pp.fa} WHERE id = ${t.pPro}`;
+    await d.exec(readFileSync("netlify/database/migrations/0017_pairs_ordered.sql", "utf8"));
+    const rows = await d.sql<{ id: number; fact_a: number; fact_b: number }>`SELECT id, fact_a, fact_b FROM pairs ORDER BY id`;
+    expect(rows.every((r) => r.fact_a < r.fact_b)).toBe(true);
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.id).sort()).toEqual([t.pFree, t.pPro].sort());
+    expect((await d.sql`SELECT 1 FROM clashes`).length).toBe(2);
+    await expect(d.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${pf.fb}, ${pf.fa}, TRUE, 'differs', 'strict', ${t.site})`).rejects.toThrow();
+    await d.close();
+  }, 30000);
+});

@@ -494,6 +494,25 @@ export async function reapplyHandChecks(db: Db): Promise<void> {
     ${joins} AND h.kind = 'confirm' AND c.verdict = 'red' AND NOT c.hand_checked AND NOT c.checked_not_clash`);
 }
 
+/**
+ * A check belongs to the contradiction, not to one row: every clash with the same key (the same two facts read twice, by two
+ * models or after a re-read) takes the same check. Called after a person checks a card.
+ */
+export async function applyHandCheckToKey(db: Db, siteId: number, key: string, check: { kind: "confirm" } | { kind: "not_clash"; note: string }, at: string): Promise<void> {
+  const sql = `SELECT c.id AS id FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    WHERE pr.site_id = $1 AND ${PAIR_KEY_SQL} = $2`;
+  const run = (text: string, ...v: unknown[]) => (db.sql as unknown as (s: TemplateStringsArray, ...v: unknown[]) => PromiseLike<{ id: number }[]>)(Object.assign(text.split(/\$\d+/), { raw: text.split(/\$\d+/) }) as unknown as TemplateStringsArray, ...v);
+  const ids = (await run(sql, siteId, key)).map((r) => r.id);
+  if (ids.length === 0) return;
+  if (check.kind === "confirm") {
+    await db.sql`UPDATE clashes SET hand_checked = TRUE, checked_not_clash = FALSE, check_note = NULL, hand_checked_at = ${at} WHERE id = ANY(${ids}::int[]) AND verdict = 'red'`;
+  } else {
+    await db.sql`UPDATE clashes SET verdict = 'grey', strength = NULL, hand_checked = FALSE, checked_not_clash = TRUE, check_note = ${check.note}, hand_checked_at = ${at} WHERE id = ANY(${ids}::int[])`;
+  }
+}
+
 export type HandAction = { action: "confirm" } | { action: "not_clash"; note: string };
 
 /**
@@ -518,6 +537,7 @@ export async function handCheck(db: Db, clashId: number, a: HandAction): Promise
       INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) VALUES (${k.siteId}, ${k.key}, ${a.action === "confirm" ? "confirm" : "not_clash"}, ${a.action === "not_clash" ? a.note : null}, ${new Date(c.at).toISOString()})
       ON CONFLICT (site_id, pair_key) DO UPDATE SET kind = EXCLUDED.kind, note = EXCLUDED.note, checked_at = EXCLUDED.checked_at`;
   }
+  if (k) await applyHandCheckToKey(db, k.siteId, k.key, a.action === "confirm" ? { kind: "confirm" } : { kind: "not_clash", note: a.note }, new Date(c.at).toISOString());
   return { id: r.id, verdict: r.verdict, handChecked: r.hand_checked, checkedNotClash: r.checked_not_clash };
 }
 

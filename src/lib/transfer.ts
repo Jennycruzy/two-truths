@@ -11,6 +11,8 @@ export interface TableSpec {
   fks?: Record<string, string>;
   /** Pointers that are not enforced by the database: a missing parent leaves them empty instead of refusing the row. */
   soft?: string[];
+  /** Two columns that hold a pair of ids in a fixed order: the import writes the lower mapped id first. */
+  ordered?: [string, string];
   /** What the row is, apart from its id. A row with the same answer already in the target is the same row and is left alone. {x} stands for the table alias. */
   match?: string[];
 }
@@ -25,7 +27,7 @@ export const TABLES: TableSpec[] = [
     name: "facts", key: ["id"], fks: { page_id: "pages" },
     match: ["{x}.page_sha", "{x}.model", "{x}.quote", "{x}.attribute", "COALESCE({x}.scope, '')", "COALESCE({x}.value_text, '')"],
   },
-  { name: "pairs", key: ["id"], fks: { fact_a: "facts", fact_b: "facts", site_id: "sites" }, match: ["{x}.fact_a", "{x}.fact_b"] },
+  { name: "pairs", key: ["id"], fks: { fact_a: "facts", fact_b: "facts", site_id: "sites" }, ordered: ["fact_a", "fact_b"], match: ["{x}.fact_a", "{x}.fact_b"] },
   { name: "votes", key: ["id"], fks: { pair_id: "pairs" }, match: ["{x}.pair_id", "{x}.model"] },
   { name: "clashes", key: ["id"], fks: { pair_id: "pairs" }, match: ["{x}.pair_id"] },
   { name: "fixes", key: ["id"], fks: { clash_id: "clashes" }, match: ["{x}.clash_id", "{x}.url"] },
@@ -111,7 +113,12 @@ export interface ImportResult {
 function mappedRows(t: TableSpec, cols: string[]): { cte: string; joins: string; select: string } {
   const fks = Object.entries(t.fks ?? {});
   const joins = fks.map(([c, parent]) => `LEFT JOIN import_map j_${c} ON j_${c}.source = cfg.source AND j_${c}.tbl = '${parent}' AND j_${c}.source_id = raw."${c}"`).join(" ");
-  const select = cols.filter((c) => c !== "id").map((c) => (t.fks?.[c] ? `j_${c}.target_id AS "${c}"` : `raw."${c}"`)).join(", ");
+  const [lo, hi] = t.ordered ?? [];
+  const select = cols.filter((c) => c !== "id").map((c) => {
+    if (c === lo) return `LEAST(j_${lo}.target_id, j_${hi}.target_id) AS "${c}"`;
+    if (c === hi) return `GREATEST(j_${lo}.target_id, j_${hi}.target_id) AS "${c}"`;
+    return t.fks?.[c] ? `j_${c}.target_id AS "${c}"` : `raw."${c}"`;
+  }).join(", ");
   const hasId = cols.includes("id");
   return {
     joins,
