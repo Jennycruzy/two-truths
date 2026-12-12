@@ -294,3 +294,28 @@ describe("discoverSite stays on the site", () => {
     expect(d.plan.map((p) => p.url)).toEqual(["https://docs.test/ok"]);
   });
 });
+
+describe("hosts that share a public suffix are different sites", () => {
+  it("treats a.netlify.app and evil.netlify.app as two sites, and the same for github.io, vercel.app, pages.dev", () => {
+    for (const suffix of ["netlify.app", "github.io", "vercel.app", "pages.dev", "web.app"]) {
+      expect(sameSite(`https://a.${suffix}/`, `https://evil.${suffix}/`), suffix).toBe(false);
+      expect(sameSite(`https://docs.a.${suffix}/`, `https://a.${suffix}/x`), suffix).toBe(true);
+    }
+    expect(sameSite("https://a.example.co.uk/", "https://b.example.co.uk/")).toBe(true);
+    expect(sameSite("https://a.co.uk/", "https://b.co.uk/")).toBe(false);
+    expect(sameSite("https://a.com.au/", "https://b.com.au/")).toBe(false);
+  });
+});
+
+describe("addresses that wrap an IPv4 address", () => {
+  it("refuses IPv4-compatible, mapped, NAT64 and 6to4 forms of a private address", () => {
+    for (const ip of [
+      "::127.0.0.1", "::10.0.0.1", "::ffff:127.0.0.1", "::ffff:7f00:1", "0:0:0:0:0:ffff:192.168.0.1",
+      "64:ff9b::7f00:1", "64:ff9b::127.0.0.1", "64:ff9b::a9fe:a9fe", "2002:7f00:1::1", "2002:0a00:0001::", "2002:c0a8:1::", "2002:a9fe:a9fe::1",
+      "[::ffff:10.1.2.3]", "::2", "fe80::1%eth0",
+    ]) expect(isPrivateAddress(ip), ip).toBe(true);
+  });
+  it("lets the same wrappers through when the embedded address is public", () => {
+    for (const ip of ["::ffff:8.8.8.8", "64:ff9b::808:808", "64:ff9b::8.8.8.8", "2002:808:808::1", "::8.8.8.8"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+});

@@ -1,6 +1,7 @@
 // The I/O half of fetching: polite requests with timeouts and size limits, robots.txt, and
 // reading one page into plain text. Every page that cannot be read comes back as not_read
 // with a plain reason, never as a silent skip.
+import { getDomain } from "tldts";
 import {
   detectMdStyle, isAllowed, mdTwinFor, parseLlmsTxt, parseRobots, parseSitemap, planPages, rulesFor,
   type PagePlan, type RobotsRules,
@@ -31,6 +32,28 @@ export type RawFetch =
 const MAX_REDIRECTS = 5;
 
 /** True for addresses that are not on the public internet: loopback, private, link-local (including cloud metadata), carrier and reserved ranges. */
+/** Eight 16-bit words of an IPv6 address, or null when the text is not one. Accepts "::" and a dotted IPv4 ending. */
+function ipv6Words(addr: string): number[] | null {
+  let text = addr.split("%")[0];
+  const dotted = text.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (dotted) {
+    const o = [dotted[2], dotted[3], dotted[4], dotted[5]].map(Number);
+    if (o.some((n) => n > 255)) return null;
+    text = `${dotted[1]}${((o[0] << 8) | o[1]).toString(16)}:${((o[2] << 8) | o[3]).toString(16)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return null;
+  const part = (t: string) => (t === "" ? [] : t.split(":"));
+  const head = part(halves[0]);
+  const tail = halves.length === 2 ? part(halves[1]) : [];
+  if (halves.length === 1 && head.length !== 8) return null;
+  const fill = 8 - head.length - tail.length;
+  if (fill < (halves.length === 2 ? 1 : 0)) return null;
+  const all = [...head, ...Array(halves.length === 2 ? fill : 0).fill("0"), ...tail];
+  if (all.length !== 8 || !all.every((w) => /^[0-9a-f]{1,4}$/.test(w))) return null;
+  return all.map((w) => parseInt(w, 16));
+}
+
 export function isPrivateAddress(ip: string): boolean {
   const addr = ip.trim().toLowerCase().replace(/^\[|\]$/g, "");
   const v4 = addr.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -47,28 +70,29 @@ export function isPrivateAddress(ip: string): boolean {
     );
   }
   if (addr.includes(":")) {
-    if (addr === "::" || addr === "::1") return true;
-    const mapped = addr.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    if (mapped) {
-      const hi = parseInt(mapped[1], 16);
-      const lo = parseInt(mapped[2], 16);
-      return isPrivateAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-    }
-    const first = parseInt(addr.split(":")[0] || "0", 16);
-    return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
+    const words = ipv6Words(addr);
+    if (!words) return true; // not an address we can read: refuse rather than guess
+    const [w0, w1, w2, w3, w4, w5, w6, w7] = words;
+    const v4Of = (hi: number, lo: number) => isPrivateAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    const upper = words.slice(0, 5).every((w) => w === 0);
+    if (upper && w5 === 0 && w6 === 0 && (w7 === 0 || w7 === 1)) return true; // :: and ::1
+    if (upper && (w5 === 0xffff || w5 === 0)) return v4Of(w6, w7); // ::ffff:a.b.c.d and the older ::a.b.c.d
+    if (w0 === 0x64 && w1 === 0xff9b && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) return v4Of(w6, w7); // NAT64 64:ff9b::/96
+    if (w0 === 0x2002) return v4Of(w1, w2); // 6to4: the IPv4 address sits right after the prefix
+    return (w0 & 0xfe00) === 0xfc00 || (w0 & 0xffc0) === 0xfe80 || (w0 & 0xff00) === 0xff00;
   }
   return false;
 }
 
 const isLiteralIp = (host: string) => /^[\d.]+$/.test(host) || host.includes(":");
-const TWO_PART_SUFFIXES = new Set(["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br", "co.in", "co.za"]);
-
-/** The registered part of a host name: "docs.example.com" and "example.com" both give "example.com". */
+/**
+ * The registered part of a host name, from the Public Suffix List including its private section: "docs.example.com" and
+ * "example.com" both give "example.com", but "a.netlify.app" and "evil.netlify.app" are two sites, as are two github.io or
+ * vercel.app hosts.
+ */
 function registrable(host: string): string {
-  const parts = host.toLowerCase().split(".").filter(Boolean);
-  if (parts.length <= 2) return parts.join(".");
-  const last2 = parts.slice(-2).join(".");
-  return TWO_PART_SUFFIXES.has(last2) ? parts.slice(-3).join(".") : last2;
+  const h = host.toLowerCase().replace(/\.$/, "");
+  return getDomain(h, { allowPrivateDomains: true }) ?? h;
 }
 
 /** True when both addresses belong to the same site: the same host, or hosts under one registered domain. */
