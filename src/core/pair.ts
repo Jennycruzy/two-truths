@@ -93,6 +93,10 @@ interface Prepared {
   polarity: Set<string>;
   /** What the attribute is measured per: "storage per account" gives {account}. */
   per: Set<string>;
+  /** Whether the quote says anything about an exception, worked out once. */
+  hasException: boolean;
+  /** The properties the attribute names through the synonym map, worked out once. */
+  props: Set<string>;
   /** A numeric span in the scope, such as "above 1 million" or "1,000,001 - 2,000,000". */
   range: [number, number] | null;
 }
@@ -147,6 +151,7 @@ function unitStems(text: string): Set<string> {
  * number) that is followed by the fact's unit when it has one: "30/min" is "30 per minute", "130" is not 30.
  */
 export function exceptionOnValue(f: { quote: string; valueText: string; unit?: string }): boolean {
+  if (!EXCEPTION.test(f.quote)) return false;
   const token = f.valueText.match(/\d+(?:,\d{3})*(?:\.\d+)?/)?.[0];
   if (!token) return false;
   const n = Number(token.replace(/,/g, ""));
@@ -170,7 +175,7 @@ function prepare(f: PairFact): Prepared {
   const polarity = new Set([...topic].filter((t) => t === "maximum" || t === "minimum"));
   const perMatch = f.attribute.match(/\bper\s+(.+)$/i);
   const per = perMatch ? tokens(perMatch[1]) : new Set<string>();
-  return { fact: f, subject, attribute, topic, scope: tokens(f.scope, GENERIC_SCOPE), polarity, per, range: scopeRange(f.scope) };
+  return { fact: f, subject, attribute, topic, scope: tokens(f.scope, GENERIC_SCOPE), polarity, per, hasException: EXCEPTION.test(f.quote), props: propertyWords(f.attribute), range: scopeRange(f.scope) };
 }
 
 type ScopeVerdict = "match" | "both-empty" | "one-empty" | "conflict";
@@ -238,6 +243,10 @@ export interface FindPairsOptions {
   levels?: MatchLevel[];
   /** Compare every fact with every other instead of using the buckets. Slow; for checking the buckets lose nothing. */
   compareAll?: boolean;
+  /** The most candidate pairs looked at before pairing stops with what it has found (default 400 million, about ten minutes). */
+  maxWork?: number;
+  /** The most pairs kept before pairing stops with what it has (default 50,000): one write holds them all. */
+  maxPairs?: number;
 }
 
 /** Words that name the same property in docs: how long data is kept, and what the data is. */
@@ -262,17 +271,15 @@ function propertyWords(attribute: string): Set<string> {
 }
 
 /** The properties both attributes name through the synonym map, leaving out words that carry no property of their own. */
-function sharedProperty(a: string, b: string): boolean {
-  const pa = propertyWords(a);
-  const pb = propertyWords(b);
-  const named = new Set(Object.values(SAME_PROPERTY));
-  for (const w of pa) if (pb.has(w) && named.has(w) && w !== "metrics") return true;
+const NAMED_PROPERTIES = new Set(Object.values(SAME_PROPERTY));
+function sharedProperty(pa: Set<string>, pb: Set<string>): boolean {
+  for (const w of pa) if (pb.has(w) && NAMED_PROPERTIES.has(w) && w !== "metrics") return true;
   return false;
 }
 
 /** Facts the wording rules did not line up, but that name the same property of the same thing. A model decides these. */
 function candidateRelated(a: Prepared, b: Prepared): { level: MatchLevel; why: string } | null {
-  if (!sharedProperty(a.fact.attribute, b.fact.attribute)) return null;
+  if (!sharedProperty(a.props, b.props)) return null;
   if (a.polarity.size > 0 && b.polarity.size > 0 && intersectionSize(a.polarity, b.polarity) === 0) return null;
   if (a.per.size > 0 && b.per.size > 0 && intersectionSize(a.per, b.per) === 0) return null;
 
@@ -310,102 +317,159 @@ const TITLE_STOP = new Set([...STOPWORDS, "docs", "documentation", "reference", 
 /** The smallest share of words two topics must have in common to count as similar (see `similar` in related). */
 const SIMILAR_TOPIC = 0.55;
 
+const dimensionOf = (P: Prepared) => P.fact.norm!.dimension;
+
 /**
- * Which facts are worth comparing at all, found without comparing every fact with every other. Two facts can only line up when
- * one topic holds the other, when they share most of their words, when they have the same subject and an attribute word, or when
- * they name the same property through the synonym map. Facts are bucketed on those, so a word every fact has ("size") does not
- * put the whole site in one bucket. Returns, for each fact, the later facts to compare it with.
+ * Walks every pair of facts that could line up, once, without comparing every fact with every other and without remembering the
+ * pairs it has seen. Two facts can only line up when one topic holds the other, when they share most of their words, when they
+ * have the same subject and an attribute word, or when they name the same property. Each fact is filed under some keys
+ * and looks itself up under others. A pair can meet under several keys; it is visited only under the smallest of them, so no
+ * list of visited pairs is needed. Inside a key, facts are split by dimension (a duration is never compared with a size), and
+ * `tick` is called for every candidate so the deadline and the work limit are checked inside the biggest bucket too.
  */
-function candidatePairs(prepared: Prepared[], opts: FindPairsOptions): number[][] {
+function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (i: number, j: number) => void, tick: (now?: boolean) => void): void {
   const n = prepared.length;
-  const later: number[][] = prepared.map(() => []);
   if (opts.compareAll) {
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) later[i].push(j);
-    return later;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { tick(); visit(i, j); }
+    return;
   }
   const df = new Map<string, number>();
   for (const P of prepared) for (const t of P.topic) df.set(t, (df.get(t) ?? 0) + 1);
   const subjectKey = (P: Prepared) => [...P.subject].sort().join(" ");
-  const named = new Set(Object.values(SAME_PROPERTY));
-  const propertyKeys = (P: Prepared) => [...propertyWords(P.fact.attribute)].filter((w) => named.has(w) && w !== "metrics").map((w) => `p:${w}`);
   const sideKeys = (P: Prepared): string[] => {
-    const keys = propertyKeys(P);
+    const keys = [...P.props].filter((w) => NAMED_PROPERTIES.has(w) && w !== "metrics").map((w) => `p:${w}`);
     if (P.subject.size > 0) for (const t of P.attribute) keys.push(`sa:${subjectKey(P)}|${t}`);
     return keys;
   };
-  // Each fact is filed under its rarest words (enough of them that two topics sharing 55% of their words always meet),
-  // and looks itself up with all its words.
+  // F(i): the keys a fact is filed under, its rarest words (enough that two topics sharing 55% of their words always meet) and
+  // its side keys. Q(i): the keys it looks itself up under, all its words and its side keys.
+  const filedKeys: Set<string>[] = [];
+  const queryKeys: Set<string>[] = [];
   const filed = new Map<string, number[]>();
-  const file = (key: string, i: number) => {
-    const list = filed.get(key);
+  const queried = new Map<string, number[]>();
+  const add = (m: Map<string, number[]>, k: string, i: number) => {
+    const list = m.get(k);
     if (list) list.push(i);
-    else filed.set(key, [i]);
+    else m.set(k, [i]);
   };
   prepared.forEach((P, i) => {
     const ordered = [...P.topic].sort((x, y) => (df.get(x)! - df.get(y)!) || (x < y ? -1 : 1));
     const prefix = Math.max(1, ordered.length - Math.ceil(SIMILAR_TOPIC * ordered.length) + 1);
-    for (const t of ordered.slice(0, prefix)) file(`t:${t}`, i);
-    for (const k of sideKeys(P)) file(k, i);
+    const side = sideKeys(P);
+    const f = new Set([...ordered.slice(0, prefix).map((t) => `t:${t}`), ...side]);
+    const q = new Set([...ordered.map((t) => `t:${t}`), ...side]);
+    filedKeys.push(f);
+    queryKeys.push(q);
+    for (const k of f) add(filed, k, i);
+    for (const k of q) add(queried, k, i);
   });
-  const seen = new Set<number>();
-  for (let i = 0; i < n; i++) {
-    if (opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline");
-    const P = prepared[i];
-    const keys = [...[...P.topic].map((t) => `t:${t}`), ...sideKeys(P)];
-    for (const k of keys) {
-      for (const j of filed.get(k) ?? []) {
-        if (j === i) continue;
-        const [x, y] = i < j ? [i, j] : [j, i];
-        const code = x * n + y;
-        if (seen.has(code)) continue;
-        seen.add(code);
-        later[x].push(y);
-      }
+  const queryList = queryKeys.map((q) => [...q].sort());
+  /** True when facts i and j also meet under a key smaller than `key`, so another bucket owns the pair. */
+  const metEarlier = (i: number, j: number, key: string): boolean => {
+    for (const k of queryList[j]) {
+      if (k >= key) break;
+      if (filedKeys[i].has(k)) return true;
     }
+    for (const k of queryList[i]) {
+      if (k >= key) break;
+      if (filedKeys[j].has(k)) return true;
+    }
+    return false;
+  };
+  for (const key of [...filed.keys()].sort()) {
+    tick(true);
+    const F = filed.get(key)!;
+    const Q = queried.get(key) ?? [];
+    // facts of one dimension meet; a fact with no fixed dimension ("any") meets all
+    const byDim = (list: number[]) => {
+      const m = new Map<string, number[]>();
+      for (const i of list) {
+        const d = dimensionOf(prepared[i]);
+        const l = m.get(d);
+        if (l) l.push(i);
+        else m.set(d, [i]);
+      }
+      return m;
+    };
+    const fd = byDim(F);
+    const qd = byDim(Q);
+    const anyF = fd.get("any") ?? [];
+    const anyQ = qd.get("any") ?? [];
+    const run = (fs: number[], qs: number[]) => {
+      for (const f of fs) {
+        for (const q of qs) {
+          tick();
+          if (f === q) continue;
+          if (metEarlier(f, q, key)) continue;
+          // met in both directions under this key: visit once
+          if (f > q && filedKeys[q].has(key) && queryKeys[f].has(key)) continue;
+          visit(Math.min(f, q), Math.max(f, q));
+        }
+      }
+    };
+    for (const [d, fs] of fd) {
+      if (d === "any") continue;
+      run(fs, qd.get(d) ?? []);
+      run(fs, anyQ);
+    }
+    for (const [d, qs] of qd) {
+      if (d === "any") continue;
+      run(anyF, qs);
+    }
+    run(anyF, anyQ);
   }
-  for (const list of later) list.sort((x, y) => x - y);
-  return later;
 }
 
+/** Thrown by findPairs when time or work runs out. `partial` holds the pairs found until then. */
+export class PairingStopped extends Error {
+  partial: PairCandidate[];
+  constructor(message: string, partial: PairCandidate[] = []) {
+    super(message);
+    this.partial = partial;
+  }
+}
+
+const sortPairs = (out: PairCandidate[]) =>
+  out.sort((x, y) => x.a.pageKey.localeCompare(y.a.pageKey) || x.b.pageKey.localeCompare(y.b.pageKey) || x.a.quoteOffset - y.a.quoteOffset || x.b.quoteOffset - y.b.quoteOffset);
 
 /** Lines up facts about the same thing and returns the pairs whose values differ. */
-/** Thrown by findPairs when its shouldStop hook says the time is up. */
-export class PairingStopped extends Error {}
-
 export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairCandidate[] {
   const prepared = facts.filter((f) => f.norm !== null).map(prepare);
   const out: PairCandidate[] = [];
   const levels = new Set(opts.levels ?? ["strict", "loose"]);
-  const later = candidatePairs(prepared, opts);
-  for (let i = 0; i < prepared.length; i++) {
-    if (opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline");
-    for (const j of later[i]) {
-      const A = prepared[i];
-      const B = prepared[j];
-      const fa = A.fact;
-      const fb = B.fact;
-      if (fa.pageKey === fb.pageKey) {
-        // Facts from one table row or one sentence are the row's own columns, not two statements.
-        if (fa.snippet !== undefined && fa.snippet === fb.snippet) continue;
-        if (Math.abs(fa.quoteOffset - fb.quoteOffset) < SAME_PAGE_MIN_DISTANCE) continue;
-        if (fa.quote === fb.quote) continue;
-      }
-      // "30 per minute for all endpoints except search" does not contradict "10 per minute for search".
-      if ((exceptionOnValue(fa) || exceptionOnValue(fb)) && !(isContained(A.subject, B.subject) && isContained(B.subject, A.subject))) continue;
-      let rel = related(A, B);
-      if (!rel && levels.has("candidate")) rel = candidateRelated(A, B);
-      if (!rel || !levels.has(rel.level)) continue;
-      const cmp = compareQuantities(fa.norm!, fb.norm!);
-      if (cmp === "same" || cmp === "incomparable") continue;
-      const wording = isUnitWordingPair({ valueText: fa.valueText, unit: fa.unit }, { valueText: fb.valueText, unit: fb.unit });
-      const [a, b] = fa.pageKey <= fb.pageKey ? [fa, fb] : [fb, fa];
-      out.push({ a, b, kind: wording ? "unit_wording" : "differs", level: rel.level, note: rel.why });
+  const maxWork = opts.maxWork ?? 400_000_000;
+  const maxPairs = opts.maxPairs ?? 50_000;
+  let work = 0;
+  const tick = (now = false) => {
+    if (!now && (++work & 1023) !== 0) return;
+    if (opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline", sortPairs(out));
+    if (work > maxWork) throw new PairingStopped(`pairing stopped after ${maxWork} candidate pairs; the pairs found so far are kept`, sortPairs(out));
+  };
+  const visit = (i: number, j: number) => {
+    const A = prepared[i];
+    const B = prepared[j];
+    const fa = A.fact;
+    const fb = B.fact;
+    if (fa.pageKey === fb.pageKey) {
+      // Facts from one table row or one sentence are the row's own columns, not two statements.
+      if (fa.snippet !== undefined && fa.snippet === fb.snippet) return;
+      if (Math.abs(fa.quoteOffset - fb.quoteOffset) < SAME_PAGE_MIN_DISTANCE) return;
+      if (fa.quote === fb.quote) return;
     }
-  }
-  return out.sort(
-    (x, y) =>
-      x.a.pageKey.localeCompare(y.a.pageKey) || x.b.pageKey.localeCompare(y.b.pageKey) || x.a.quoteOffset - y.a.quoteOffset || x.b.quoteOffset - y.b.quoteOffset,
-  );
+    // "30 per minute for all endpoints except search" does not contradict "10 per minute for search".
+    if (((A.hasException && exceptionOnValue(fa)) || (B.hasException && exceptionOnValue(fb))) && !(isContained(A.subject, B.subject) && isContained(B.subject, A.subject))) return;
+    let rel = related(A, B);
+    if (!rel && levels.has("candidate")) rel = candidateRelated(A, B);
+    if (!rel || !levels.has(rel.level)) return;
+    const cmp = compareQuantities(fa.norm!, fb.norm!);
+    if (cmp === "same" || cmp === "incomparable") return;
+    const wording = isUnitWordingPair({ valueText: fa.valueText, unit: fa.unit }, { valueText: fb.valueText, unit: fb.unit });
+    const [a, b] = fa.pageKey <= fb.pageKey ? [fa, fb] : [fb, fa];
+    out.push({ a, b, kind: wording ? "unit_wording" : "differs", level: rel.level, note: rel.why });
+    if (out.length >= maxPairs) throw new PairingStopped(`pairing stopped after ${maxPairs} pairs; the pairs found so far are kept`, sortPairs(out));
+  };
+  forEachCandidate(prepared, opts, visit, tick);
+  return sortPairs(out);
 }
 
 /**

@@ -227,20 +227,26 @@ export interface PairResult {
   /** Pairs lined up only through the synonym map and page titles; the jury decides them. */
   candidate: number;
   unitWording: number;
-  stoppedBecause?: "deadline";
+  stoppedBecause?: "deadline" | "limit";
+  stopReason?: string;
 }
 
-export async function runPair(db: Db, siteId: number, model: string, opts: { deadline?: number } = {}): Promise<PairResult> {
+export async function runPair(db: Db, siteId: number, model: string, opts: { deadline?: number; maxPairs?: number; maxWork?: number } = {}): Promise<PairResult> {
   const runId = await store.startRun(db, siteId, "pair", false);
   try {
   const facts = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
   let pairs: ReturnType<typeof findPairs>;
   try {
-    pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"], shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined });
+    pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"], maxPairs: opts.maxPairs, maxWork: opts.maxWork, shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined });
   } catch (e) {
-    // Out of time: the pairs stored before are kept as they were.
+    // Out of time or over the work limit: the pairs found so far are added, and the pairs stored before stay as they were.
     if (!(e instanceof PairingStopped)) throw e;
-    const stopped: PairResult = { runId, facts: facts.length, pairs: 0, strict: 0, loose: 0, candidate: 0, unitWording: 0, stoppedBecause: "deadline" };
+    await store.replacePairs(db, siteId, e.partial, { keepOthers: true });
+    const stopped: PairResult = {
+      runId, facts: facts.length, pairs: e.partial.length, strict: e.partial.filter((p) => p.level === "strict").length, loose: e.partial.filter((p) => p.level === "loose").length,
+      candidate: e.partial.filter((p) => p.level === "candidate").length, unitWording: e.partial.filter((p) => p.kind === "unit_wording").length,
+      stoppedBecause: e.message.includes("deadline") ? "deadline" : "limit", stopReason: e.message,
+    };
     await store.finishRun(db, runId, stopped);
     return stopped;
   }

@@ -279,7 +279,8 @@ export async function clearUnjudgedPairs(db: Db, siteId: number): Promise<void> 
  * unjudged pairs that are no longer found removed. Pairs with a verdict are never removed here. Either all of it
  * happens or none of it.
  */
-export async function replacePairs(db: Db, siteId: number, pairs: PairCandidate[]): Promise<{ stored: number }> {
+/** `keepOthers`: for a run that stopped early, add what was found and leave the stored pairs that were not reached alone. */
+export async function replacePairs(db: Db, siteId: number, pairs: PairCandidate[], opts: { keepOthers?: boolean } = {}): Promise<{ stored: number }> {
   const rows = pairs.map((p) => {
     const [x, y] = Number(p.a.id) < Number(p.b.id) ? [p.a, p.b] : [p.b, p.a];
     return { a: Number(x.id), b: Number(y.id), differs: p.kind === "differs", kind: p.kind, level: p.level, note: p.note };
@@ -293,7 +294,7 @@ export async function replacePairs(db: Db, siteId: number, pairs: PairCandidate[
       ON CONFLICT (fact_a, fact_b) DO UPDATE SET values_differ = EXCLUDED.values_differ, kind = EXCLUDED.kind, match_level = EXCLUDED.match_level, note = EXCLUDED.note, site_id = EXCLUDED.site_id
       RETURNING id
     ), del AS (
-      DELETE FROM pairs WHERE site_id = ${siteId} AND NOT EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pairs.id)
+      DELETE FROM pairs WHERE site_id = ${siteId} AND NOT ${opts.keepOthers === true} AND NOT EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pairs.id)
         AND NOT EXISTS (SELECT 1 FROM input i WHERE i.a = pairs.fact_a AND i.b = pairs.fact_b)
       RETURNING id
     )

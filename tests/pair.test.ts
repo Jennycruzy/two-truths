@@ -456,3 +456,96 @@ describe("rule: an exception counts only for the whole number, in its unit, in i
     expect(exceptionOnValue({ quote: "Free: 30 per minute. Pro: 30/min except search", valueText: "30 per minute", unit: "per minute" })).toBe(true);
   });
 });
+
+/** Facts that look like a real docs site: 40 products, three-word attributes drawn from 25 common docs words, real units. */
+const DOC_WORDS = ["size", "request", "limit", "memory", "timeout", "duration", "retention", "storage", "bandwidth", "build", "concurrent", "function", "deploy", "bucket", "cache", "rate", "queue", "message", "payload", "connection", "database", "branch", "seat", "log", "minute"];
+const DOC_UNITS: [string, string[]][] = [["MB", ["size", "storage", "memory", "payload"]], ["requests", ["request", "rate", "limit"]], ["seconds", ["timeout", "duration"]], ["days", ["retention", "log"]], ["", ["concurrent", "connection", "seat"]]];
+function docsSite(n: number, durationExtra = 0, seed = 5): PairFact[] {
+  let state = seed;
+  const r = () => (state = (state * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
+  const facts: PairFact[] = [];
+  const add = (i: number, attribute: string, unit: string, subject: string) => {
+    const value = String(1 + Math.floor(r() * 500));
+    facts.push({ id: i, pageKey: "page" + (i % 900), quoteOffset: Math.floor(i / 900) * 2000, subject, attribute, scope: r() < 0.3 ? pick(["Free plan", "Pro plan", "Enterprise"]) : "",
+      valueText: value, unit, quote: `${subject} ${attribute} is ${value} ${unit} (${i})`, norm: normaliseFactValue(value, unit, attribute), snippet: "s" + i });
+  };
+  for (let i = 0; i < n; i++) {
+    const [unit, hints] = pick(DOC_UNITS);
+    add(i, [...new Set([pick(hints), pick(DOC_WORDS), pick(DOC_WORDS)])].join(" "), unit, "Product" + Math.floor(r() * 40));
+  }
+  for (let i = 0; i < durationExtra; i++) add(n + i, "duration", pick(["seconds", "minutes", "ms"]), "Product" + Math.floor(r() * 40));
+  return facts;
+}
+const allLevels = { levels: ["strict", "loose", "candidate"] as ("strict" | "loose" | "candidate")[] };
+const ids = (ps: ReturnType<typeof findPairs>) => ps.map((p) => `${p.a.id}-${p.b.id}-${p.level}`).sort();
+
+describe("attack: pairing on realistic docs facts", () => {
+  it("finds the same pairs through the buckets as by comparing every fact with every other (700 facts, three seeds)", () => {
+    for (const seed of [1, 2, 3]) {
+      const facts = docsSite(650, 50, seed);
+      const fast = findPairs(facts, allLevels);
+      expect(fast.length).toBeGreaterThan(50);
+      expect(ids(fast)).toEqual(ids(findPairs(facts, { ...allLevels, compareAll: true })));
+    }
+  }, 120000);
+
+  it("keeps no list of visited pairs, so it cannot run out of set space", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/core/pair.ts", "utf8");
+    expect(src).not.toMatch(/new Set<number>\(\)/);
+    expect(src).not.toContain("seen.has");
+  });
+
+  it("pairs 5,000 realistic facts (measured about 3 s on the shared box) within 30 s", () => {
+    const t0 = Date.now();
+    const pairs = findPairs(docsSite(5000), allLevels);
+    expect(pairs.length).toBeGreaterThan(10_000);
+    expect(Date.now() - t0).toBeLessThan(30_000);
+  }, 60000);
+
+  it("stops cleanly, with the pairs found so far, on 20,000 realistic facts and on an all-duration bucket of 6,000, and never throws a RangeError", () => {
+    for (const facts of [docsSite(20_000), docsSite(0, 6000)]) {
+      const t0 = Date.now();
+      let stopped: PairingStopped | null = null;
+      try {
+        findPairs(facts, allLevels);
+      } catch (e) {
+        if (e instanceof RangeError) throw e;
+        if (!(e instanceof PairingStopped)) throw e;
+        stopped = e;
+      }
+      expect(stopped, "dense realistic data ends at the pair limit").not.toBeNull();
+      expect(stopped!.message).toContain("50000 pairs");
+      expect(stopped!.partial.length).toBe(50_000);
+      expect(Date.now() - t0).toBeLessThan(90_000);
+    }
+  }, 240000);
+
+  it("stops at the work limit and at the deadline inside one big bucket, with partial results", () => {
+    const facts = docsSite(0, 3000);
+    expect(() => findPairs(facts, { ...allLevels, maxWork: 200_000, maxPairs: 1e9 })).toThrow(PairingStopped);
+    try {
+      findPairs(facts, { ...allLevels, maxWork: 200_000, maxPairs: 1e9 });
+    } catch (e) {
+      expect((e as PairingStopped).partial.length).toBeGreaterThan(0);
+    }
+    let calls = 0;
+    try {
+      findPairs(facts, { ...allLevels, maxPairs: 1e9, shouldStop: () => ++calls > 5 });
+      throw new Error("did not stop");
+    } catch (e) {
+      expect(e).toBeInstanceOf(PairingStopped);
+      expect((e as PairingStopped).message).toContain("deadline");
+      expect(calls).toBeLessThan(50);
+    }
+  }, 60000);
+
+  it("visits each pair once whatever order the facts come in", () => {
+    const facts = docsSite(400, 0, 9);
+    const forward = ids(findPairs(facts, allLevels));
+    const reversed = ids(findPairs([...facts].reverse(), allLevels));
+    expect(reversed).toEqual(forward);
+    expect(new Set(forward).size).toBe(forward.length);
+  });
+});

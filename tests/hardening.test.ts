@@ -94,7 +94,7 @@ describe("pairing writes in one statement", () => {
     const [again] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
     expect(again.n).toBe(before.n);
     await runJury(d, id, model, { members: JURY_MEMBERS, call: vote, budgetUsd: 1, sleep: noSleep });
-    await d.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${facts.b}, ${facts.a}, TRUE, 'differs', 'loose', ${id}) ON CONFLICT DO NOTHING`;
+    await d.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${facts.a}, ${facts.b}, TRUE, 'differs', 'loose', ${id}) ON CONFLICT DO NOTHING`;
     await runPair(d, id, model);
     expect((await store.listClashes(d, id)).length).toBeGreaterThan(0);
     await d.close();
@@ -223,4 +223,21 @@ describe("rule: a price is known before any model is called, at every call site"
       expect(body.slice(0, 900), fn).toContain("requirePrices(");
     }
   });
+});
+
+describe("pairing that hits a limit saves what it found", () => {
+  it("adds the pairs found before the limit, keeps the stored ones, and records why it stopped", async () => {
+    const { d, id } = await prepared();
+    const [before] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
+    const r = await runPair(d, id, model, { maxPairs: 1 });
+    expect(r.stoppedBecause).toBe("limit");
+    expect(r.stopReason).toContain("1 pairs");
+    expect(r.pairs).toBe(1);
+    const [after] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
+    expect(after.n).toBe(before.n);
+    const [run] = await d.sql<{ ended: Date | null; stats: { stoppedBecause?: string } }>`SELECT ended, stats FROM runs WHERE stage = 'pair' ORDER BY id DESC LIMIT 1`;
+    expect(run.ended).not.toBeNull();
+    expect(run.stats.stoppedBecause).toBe("limit");
+    await d.close();
+  }, 30000);
 });
