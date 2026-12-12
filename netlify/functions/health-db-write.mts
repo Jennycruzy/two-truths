@@ -9,8 +9,8 @@ export default async (req: Request) => {
   const db = getDatabase();
   await db.sql`INSERT INTO budget (day, credits_used, cap) VALUES (${"2026-01-01"}, ${0}, ${1}) ON CONFLICT (day) DO NOTHING`;
   const rows = await db.sql<{ n: string }>`SELECT count(*)::text AS n FROM budget`;
-  const mig = await db.sql<{ name: string }>`SELECT name FROM netlify.migrations ORDER BY name`;
-  return new Response(JSON.stringify({ budgetRows: Number(rows[0].n), migrations: mig.map((m) => m.name) }), { headers });
+  const mig = await db.sql<Record<string, unknown>>`SELECT * FROM netlify.migrations`;
+  return new Response(JSON.stringify({ budgetRows: Number(rows[0].n), migrations: mig }), { headers });
 };
 
 export const config: Config = { path: "/api/health/db-write", method: "GET" };
