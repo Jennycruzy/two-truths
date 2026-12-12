@@ -886,3 +886,47 @@ table.plain th.num {
 .kv div {
   justify-content: flex-end;
 }
+
+/* A red card no person has checked yet is muted: it is the jury's answer, not a confirmed clash. */
+.clash.awaiting-card {
+  border-left: 3px dashed color-mix(in srgb, var(--red) 55%, var(--border));
+  opacity: 0.88;
+}
+
+.clash.awaiting-card .vs {
+  color: var(--muted);
+}
+
+.clash.awaiting-card .vs span {
+  color: var(--muted);
+}
+
+.side-col {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.clash .whole {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.clash .whole summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.clash .whole q {
+  display: block;
+  quotes: none;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.g-note {
+  font-size: 0.86rem;
+  color: var(--text);
+}
