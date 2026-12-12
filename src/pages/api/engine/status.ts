@@ -3,34 +3,43 @@ import { openDb } from "../../../lib/db";
 import { engineStatus } from "../../../lib/status";
 import { MODEL_KEY } from "../../../lib/extract";
 import { cacheGet, listClashes, listPairs } from "../../../lib/store";
+import { allowRequest, callerBucket } from "../../../lib/ratelimit";
+import { tokenOk } from "../../../lib/token";
+
+const PAGE_MAX = 100;
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
 
-// Public, read-only numbers from the engine. With ?site=<domain>&pairs=1 it also lists the
-// pairs found for that site, with both quotes word for word. ?site=<domain>&facts=<part of a page address>
-// lists the facts read from matching pages.
-export const GET: APIRoute = async ({ url }) => {
+// Public, read-only numbers from the engine, behind a request limit per caller. With ?site=<domain>&pairs=1 or
+// &clashes=1 it also lists that site's pairs or clashes, at most 100 a page (?offset=&limit=), with both quotes word
+// for word. Cached model answers and raw facts are for the engine token only.
+export const GET: APIRoute = async ({ url, request, clientAddress }) => {
+  const admin = tokenOk(request.headers.get("x-probe-token"), process.env.PROBE_TOKEN);
   try {
     const db = openDb();
+    if (!admin && !(await allowRequest(db, callerBucket("status", clientAddress), 60, 60))) {
+      return new Response(JSON.stringify({ ok: false, error: "too many requests, try again in a minute" }), { status: 429, headers: { ...headers, "retry-after": "60" } });
+    }
     const status = await engineStatus(db);
     const domain = url.searchParams.get("site");
-    if (domain && url.searchParams.get("pairs")) {
+    const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
+    const limit = Math.min(PAGE_MAX, Math.max(1, Number(url.searchParams.get("limit") ?? PAGE_MAX) || PAGE_MAX));
+    const listing = domain ? (url.searchParams.get("pairs") ? "pairs" : url.searchParams.get("clashes") ? "clashes" : null) : null;
+    if (domain && listing) {
       const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
-      const pairs = site ? await listPairs(db, site.id) : [];
-      return new Response(JSON.stringify({ ...status, pairs }, null, 2), { headers });
-    }
-    if (domain && url.searchParams.get("clashes")) {
-      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
-      const clashes = site ? await listClashes(db, site.id) : [];
-      return new Response(JSON.stringify({ ...status, clashes }, null, 2), { headers });
+      // One more than asked for tells whether there is a next page.
+      const rows = site ? await (listing === "pairs" ? listPairs : listClashes)(db, site.id, { offset, limit: limit + 1 }) : [];
+      const more = rows.length > limit;
+      return new Response(JSON.stringify({ ...status, [listing]: rows.slice(0, limit), offset, limit, next: more ? offset + limit : null }, null, 2), { headers });
     }
     const recording = url.searchParams.get("recording");
+    const fragment = url.searchParams.get("facts");
+    if ((recording || (domain && fragment)) && !admin) return new Response(JSON.stringify({ ok: false, error: "not allowed" }), { status: 401, headers });
     if (recording) {
       const modelKey = recording.startsWith("jury") ? "jury" : MODEL_KEY(url.searchParams.get("model") ?? "claude-haiku-5-5");
       const raw = await cacheGet(db, `rec:${recording}`, "recording", modelKey);
       return new Response(raw ?? JSON.stringify({ error: "no such recording" }), { status: raw ? 200 : 404, headers });
     }
-    const fragment = url.searchParams.get("facts");
     if (domain && fragment) {
       const rows = await db.sql`
         SELECT f.id, f.model, f.quote_offset, p.url, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.qualifier, f.dimension, f.unit_norm, f.value_norm, f.value_norm_hi
@@ -41,6 +50,7 @@ export const GET: APIRoute = async ({ url }) => {
     }
     return new Response(JSON.stringify(status, null, 2), { headers });
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, error: String(err).slice(0, 200) }), { status: 500, headers });
+    console.error("status failed", err);
+    return new Response(JSON.stringify({ ok: false, error: "the numbers could not be read right now" }), { status: 500, headers });
   }
 };

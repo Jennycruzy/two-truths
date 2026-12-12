@@ -306,7 +306,7 @@ export interface StoredPair {
   bAttribute: string;
 }
 
-export async function listPairs(db: Db, siteId: number): Promise<StoredPair[]> {
+export async function listPairs(db: Db, siteId: number, page: { offset: number; limit: number } = { offset: 0, limit: 1_000_000 }): Promise<StoredPair[]> {
   return db.sql<StoredPair>`
     SELECT pr.id, pr.kind, pr.match_level AS level, pr.note,
            pa.url AS "aUrl", fa.quote AS "aQuote", fa.value_text AS "aValue", fa.unit AS "aUnit", fa.scope AS "aScope", fa.attribute AS "aAttribute",
@@ -315,7 +315,7 @@ export async function listPairs(db: Db, siteId: number): Promise<StoredPair[]> {
     JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
     WHERE pr.site_id = ${siteId}
-    ORDER BY pr.id`;
+    ORDER BY pr.id OFFSET ${page.offset} LIMIT ${page.limit}`;
 }
 
 export async function cacheDelete(db: Db, pageSha: string, snippetHash: string, modelKey: string): Promise<void> {
@@ -459,7 +459,7 @@ export interface ClashView {
   votes: { model: string; sameFact: boolean; sameScope: boolean; conflict: boolean; reason: string | null }[];
 }
 
-export async function listClashes(db: Db, siteId: number): Promise<ClashView[]> {
+export async function listClashes(db: Db, siteId: number, page: { offset: number; limit: number } = { offset: 0, limit: 1_000_000 }): Promise<ClashView[]> {
   const rows = await db.sql<{
     id: number; pair_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
     hand_checked: boolean; hand_checked_at: Date | string | null; checked_not_clash: boolean; check_note: string | null; grey_note: string | null; escalated: boolean;
@@ -477,9 +477,11 @@ export async function listClashes(db: Db, siteId: number): Promise<ClashView[]> 
     LEFT JOIN snippets sa ON sa.page_id = fa.page_id AND sa.hash = fa.snippet_hash AND sa.page_sha = fa.page_sha
     LEFT JOIN snippets sb ON sb.page_id = fb.page_id AND sb.hash = fb.snippet_hash AND sb.page_sha = fb.page_sha
     WHERE pr.site_id = ${siteId}
-    ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id`;
+    ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id OFFSET ${page.offset} LIMIT ${page.limit}`;
+  const pairIds = JSON.stringify(rows.map((r) => r.pair_id));
   const votes = await db.sql<{ pair_id: number; model: string; same_fact: boolean; same_scope: boolean; conflict: boolean; reason: string | null }>`
-    SELECT v.pair_id, v.model, v.same_fact, v.same_scope, v.conflict, v.reason FROM votes v JOIN pairs pr ON pr.id = v.pair_id WHERE pr.site_id = ${siteId} ORDER BY v.id`;
+    SELECT v.pair_id, v.model, v.same_fact, v.same_scope, v.conflict, v.reason FROM votes v
+    WHERE v.pair_id IN (SELECT jsonb_array_elements_text(${pairIds}::jsonb)::int) ORDER BY v.id`;
   const byPair = new Map<number, ClashView["votes"]>();
   for (const v of votes) {
     const list = byPair.get(v.pair_id) ?? [];

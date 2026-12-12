@@ -43,7 +43,7 @@ for (const id of pages) {
   let got: { sha?: string; entries?: Record<string, unknown>; stats?: { tokensIn: number; tokensOut: number; calls: number } } | null = null;
   while (Date.now() < deadline) {
     await sleep(4000);
-    const r = await fetch(`${base}/api/engine/status?recording=${encodeURIComponent(id)}`);
+    const r = await fetch(`${base}/api/engine/status?recording=${encodeURIComponent(id)}`, { headers: { "x-probe-token": token } });
     if (r.ok) {
       const j = await r.json();
       if (j.sha === page.sha && Object.keys(j.entries ?? {}).length >= page.snippets.length) {

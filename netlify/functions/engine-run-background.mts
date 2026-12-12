@@ -5,6 +5,7 @@ import { JURY_MEMBERS, STRONG_MEMBERS, buildJuryPrompt, JURY_SYSTEM, type JuryMe
 import { cacheDelete, cachePut } from "../../src/lib/store.ts";
 import { callModel } from "../../src/lib/gateway.ts";
 import { refreshLanding } from "../../src/lib/landing.ts";
+import { tokenOk } from "../../src/lib/token.ts";
 
 // Runs one stage of the engine in the background (up to 15 minutes). The caller gets an
 // empty 202 straight away; numbers are written to the runs table and read from /api/engine/status.
@@ -12,7 +13,7 @@ import { refreshLanding } from "../../src/lib/landing.ts";
 export default async (req: Request) => {
   const env = process.env;
   const token = env.PROBE_TOKEN;
-  if (!token || req.headers.get("x-probe-token") !== token) {
+  if (!tokenOk(req.headers.get("x-probe-token"), token)) {
     console.log("engine run refused: missing or wrong token");
     return;
   }

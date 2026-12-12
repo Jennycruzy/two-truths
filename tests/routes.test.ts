@@ -1,0 +1,130 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { testDb } from "./helpers/db.ts";
+import { allowRequest, callerBucket } from "../src/lib/ratelimit.ts";
+
+let db: Awaited<ReturnType<typeof testDb>>;
+let failOpen = false;
+vi.mock("../src/lib/db.ts", async (orig) => ({
+  ...(await orig<typeof import("../src/lib/db.ts")>()),
+  openDb: () => {
+    if (failOpen) throw new Error("secret connection string postgres://user:pw@host/db");
+    return db;
+  },
+}));
+
+const { GET: statusGet } = await import("../src/pages/api/engine/status.ts");
+const { POST: handCheckPost } = await import("../src/pages/api/engine/hand-check.ts");
+const { GET: exportGet } = await import("../src/pages/api/engine/export.ts");
+const { POST: importPost } = await import("../src/pages/api/engine/import.ts");
+const background = (await import("../netlify/functions/engine-run-background.mts")).default;
+const healthDb = (await import("../netlify/functions/health-db.mts")).default;
+const healthGateway = (await import("../netlify/functions/health-gateway.mts")).default;
+
+const TOKEN = "test-token-123";
+beforeAll(async () => {
+  db = await testDb();
+  process.env.PROBE_TOKEN = TOKEN;
+  const [s] = await db.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('big.test', 'llms', 'https://big.test') RETURNING id`;
+  const [p] = await db.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${s.id}, 'https://big.test/a', 'read', 'sha', 'A') RETURNING id`;
+  for (let i = 0; i < 130; i++) {
+    const [fa] = await db.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm) VALUES (${p.id}, 'sha', 'S', ${"a" + i}, ${"q" + i}, ${i}, 'm', '1', 'exact', 'count', 'x') RETURNING id`;
+    const [fb] = await db.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm) VALUES (${p.id}, 'sha', 'S', ${"b" + i}, ${"r" + i}, ${i}, 'm', '2', 'exact', 'count', 'x') RETURNING id`;
+    await db.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${fa.id}, ${fb.id}, TRUE, 'differs', 'strict', ${s.id})`;
+  }
+}, 60000);
+afterEach(() => {
+  failOpen = false;
+  process.env.PROBE_TOKEN = TOKEN;
+});
+
+const req = (path: string, headers: Record<string, string> = {}, init: RequestInit = {}) => new Request(`https://x.test${path}`, { headers, ...init });
+const call = (h: (c: never) => Promise<Response> | Response, path: string, headers: Record<string, string> = {}, ip = "1.2.3.4", init: RequestInit = {}) =>
+  h({ request: req(path, headers, init), url: new URL(`https://x.test${path}`), clientAddress: ip } as never);
+
+describe("the request limiter", () => {
+  it("allows up to the limit in a window and refuses after", async () => {
+    const t = 1_700_000_000_000;
+    const b = callerBucket("r", "9.9.9.9", () => t);
+    const seen: boolean[] = [];
+    for (let i = 0; i < 4; i++) seen.push(await allowRequest(db, b, 3, 60, () => t));
+    expect(seen).toEqual([true, true, true, false]);
+    expect(await allowRequest(db, b, 3, 60, () => t + 61_000)).toBe(true);
+  });
+  it("keeps callers apart and does not store the address", async () => {
+    const t = 1_700_000_000_000;
+    expect(callerBucket("r", "1.1.1.1", () => t)).not.toBe(callerBucket("r", "2.2.2.2", () => t));
+    expect(callerBucket("r", "1.1.1.1", () => t)).not.toContain("1.1.1.1");
+    expect(callerBucket("r", "1.1.1.1", () => t)).not.toBe(callerBucket("r", "1.1.1.1", () => t + 86_400_000));
+    const rows = await db.sql<{ bucket: string }>`SELECT bucket FROM rate_limits`;
+    expect(rows.some((r) => r.bucket.includes("9.9.9.9"))).toBe(false);
+  });
+});
+
+describe("/api/engine/status", () => {
+  it("lists a site's pairs at most 100 a page and says where the next page starts", async () => {
+    const j = await (await call(statusGet as never, "/api/engine/status?site=big.test&pairs=1", {}, "10.0.0.1")).json();
+    expect(j.pairs).toHaveLength(100);
+    expect(j.next).toBe(100);
+    const j2 = await (await call(statusGet as never, "/api/engine/status?site=big.test&pairs=1&offset=100", {}, "10.0.0.1")).json();
+    expect(j2.pairs).toHaveLength(30);
+    expect(j2.pairs[0].id).not.toBe(j.pairs[0].id);
+    expect(j2.next).toBeNull();
+  });
+  it("caps a larger limit at 100", async () => {
+    const j = await (await call(statusGet as never, "/api/engine/status?site=big.test&pairs=1&limit=5000", {}, "10.0.0.2")).json();
+    expect(j.pairs).toHaveLength(100);
+  });
+  it("answers 429 after 60 requests a minute from one caller, and not to another caller", async () => {
+    let last = 200;
+    for (let i = 0; i < 62; i++) last = (await call(statusGet as never, "/api/engine/status", {}, "10.0.0.3")).status;
+    expect(last).toBe(429);
+    expect((await call(statusGet as never, "/api/engine/status", {}, "10.0.0.4")).status).toBe(200);
+  });
+  it("keeps recordings and raw facts for the token only", async () => {
+    expect((await call(statusGet as never, "/api/engine/status?recording=jury-x", {}, "10.0.0.5")).status).toBe(401);
+    expect((await call(statusGet as never, "/api/engine/status?site=big.test&facts=a", {}, "10.0.0.5")).status).toBe(401);
+    expect((await call(statusGet as never, "/api/engine/status?recording=jury-x", { "x-probe-token": TOKEN }, "10.0.0.5")).status).toBe(404);
+    expect((await call(statusGet as never, "/api/engine/status?site=big.test&facts=a", { "x-probe-token": TOKEN }, "10.0.0.5")).status).toBe(200);
+  });
+  it("gives generic error text and leaves the detail out of the response", async () => {
+    failOpen = true;
+    const r = await call(statusGet as never, "/api/engine/status", {}, "10.0.0.6");
+    const text = await r.text();
+    expect(r.status).toBe(500);
+    expect(text).not.toContain("secret");
+    expect(text).not.toContain("postgres://");
+  });
+});
+
+describe("admin routes and functions only answer the token", () => {
+  it("hand-check, export and import refuse without the token, and with a wrong one", async () => {
+    for (const headers of [{} as Record<string, string>, { "x-probe-token": "nope" }]) {
+      expect((await call(handCheckPost as never, "/api/engine/hand-check", headers, "1.1.1.1", { method: "POST", body: "{}" })).status).toBe(401);
+      expect((await call(exportGet as never, "/api/engine/export", headers)).status).toBe(401);
+      expect((await call(importPost as never, "/api/engine/import", headers, "1.1.1.1", { method: "POST", body: "{}" })).status).toBe(401);
+    }
+  });
+  it("the background run does no work on a wrong token", async () => {
+    const before = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM runs`;
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((m: string) => void logs.push(String(m)));
+    await background(req("/api/engine/run", { "x-probe-token": "wrong" }, { method: "POST", body: JSON.stringify({ stage: "landing" }) }));
+    await background(req("/api/engine/run", {}, { method: "POST", body: JSON.stringify({ stage: "landing" }) }));
+    spy.mockRestore();
+    expect(logs.filter((l) => l.includes("refused"))).toHaveLength(2);
+    expect(await db.sql`SELECT count(*)::int AS n FROM runs`).toEqual(before);
+  });
+  it("health-db refuses without the token and does not list tables", async () => {
+    const r = await healthDb(req("/api/health/db"));
+    expect(r.status).toBe(401);
+    expect(await r.text()).not.toContain("sites");
+  });
+  it("health-gateway gives only the configuration report without the token, and probes the jury's current models", async () => {
+    const r = await healthGateway(req("/api/health/gateway", { "x-probe-token": "wrong" }));
+    const j = await r.json();
+    expect(j.results).toBeUndefined();
+    const src = (await import("node:fs")).readFileSync("netlify/functions/health-gateway.mts", "utf8");
+    expect(src).not.toContain("flash-lite");
+    expect(src).toContain("JURY_MEMBERS");
+  });
+});

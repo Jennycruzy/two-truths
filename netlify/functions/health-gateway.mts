@@ -1,11 +1,10 @@
 import type { Config } from "@netlify/functions";
-import { callModel, type Provider } from "../../src/lib/gateway.ts";
+import { callModel } from "../../src/lib/gateway.ts";
+import { JURY_MEMBERS } from "../../src/core/jury.ts";
+import { tokenOk } from "../../src/lib/token.ts";
 
-const PROBES: { provider: Provider; model: string }[] = [
-  { provider: "anthropic", model: "claude-haiku-5-5" },
-  { provider: "openai", model: "gpt-5.4-nano" },
-  { provider: "gemini", model: "gemini-3.5-flash-lite" },
-];
+// The models the engine runs: the three jury seats.
+const PROBES = JURY_MEMBERS.map((m) => ({ provider: m.provider, model: m.model }));
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, null, 2), {
@@ -23,7 +22,7 @@ export default async (req: Request) => {
     gemini: Boolean(env.GEMINI_API_KEY && env.GOOGLE_GEMINI_BASE_URL),
   };
   const token = env.PROBE_TOKEN;
-  if (!token || req.headers.get("x-probe-token") !== token) {
+  if (!tokenOk(req.headers.get("x-probe-token"), token)) {
     return json({ gateway: configured });
   }
   const results = await Promise.all(

@@ -65,7 +65,7 @@ const want = new Set(pairs.map(pairHash));
 const started = Date.now();
 while (Date.now() < started + 12 * 60_000) {
   await new Promise((r) => setTimeout(r, 5000));
-  const r = await fetch(`${base}/api/engine/status?recording=jury-${label}`);
+  const r = await fetch(`${base}/api/engine/status?recording=jury-${label}`, { headers: { "x-probe-token": token } });
   if (!r.ok) continue;
   const j = await r.json();
   if (new Date(j.recordedAt).getTime() < started - 60_000) continue;
