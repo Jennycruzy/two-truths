@@ -164,7 +164,7 @@ export interface JuryMember {
 export const JURY_MEMBERS: JuryMember[] = [
   { id: "claude", provider: "anthropic", model: "claude-haiku-5-5", label: "Claude" },
   { id: "gpt", provider: "openai", model: "gpt-5.4-nano", label: "GPT" },
-  { id: "gemini", provider: "gemini", model: "gemini-3.5-flash-lite", label: "Gemini" },
+  { id: "gemini", provider: "gemini", model: "gemini-3.8-flash", label: "Gemini" },
 ];
 
 /** The stronger jury, asked only about pairs the cheap jury could not settle. */

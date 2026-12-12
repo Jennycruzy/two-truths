@@ -1,0 +1,982 @@
+{
+ "label": "strong",
+ "promptVersion": "j3",
+ "recordedAt": "2026-12-12T14:11:19.053Z",
+ "members": [
+  "claude-sonnet-5-5",
+  "gpt-5.4-mini",
+  "gemini-3.8-flash"
+ ],
+ "entries": {
+  "f8412377adedfdc97595e026dd59f79bcd837eda2bccb259f7586fc07b4b2d52": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give the EHLO SIZE limit for the same SMTP service: 5242880 bytes (5 MiB) versus 25 MiB; they differ."
+     },
+     "error": null,
+     "tokensIn": 647,
+     "tokensOut": 176,
+     "ms": 1733
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both describe SMTP EHLO message size limit, but 5 MiB and 25 MiB cannot both be right."
+     },
+     "error": null,
+     "tokensIn": 413,
+     "tokensOut": 102,
+     "ms": 1210
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "5242880 bytes is 5 MiB, which conflicts with 25 MiB advertised in EHLO."
+     },
+     "error": null,
+     "tokensIn": 446,
+     "tokensOut": 48,
+     "ms": 2213
+    }
+   }
+  },
+  "5a4e63719e9af3ab72b50384754966b8b615a9694ea2cd642fd952a1ed57e6b4": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give SQLite-backed Durable Object storage per object, 1 GB versus 10 GB, with no differing scope stated."
+     },
+     "error": null,
+     "tokensIn": 674,
+     "tokensOut": 225,
+     "ms": 2135
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both cite SQLite-backed Durable Object storage limit, but one says 1 GB and the other 10 GB."
+     },
+     "error": null,
+     "tokensIn": 426,
+     "tokensOut": 134,
+     "ms": 1451
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both state the storage limit per SQLite-backed Durable Object, but give conflicting values of 1 GB and 10 GB."
+     },
+     "error": null,
+     "tokensIn": 448,
+     "tokensOut": 46,
+     "ms": 2189
+    }
+   }
+  },
+  "1df09956af7307d813dbff461b49f8abd841b1f45bc375e1cbd032ddfd0c2964": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "5242880 bytes equals 5 MiB, but the other quote says 25 MiB for the same SMTP size limit."
+     },
+     "error": null,
+     "tokensIn": 642,
+     "tokensOut": 142,
+     "ms": 1501
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both state SMTP message size limits for the same service, but give different limits."
+     },
+     "error": null,
+     "tokensIn": 409,
+     "tokensOut": 290,
+     "ms": 2583
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "One quote sets the SMTP SIZE limit at 5 MiB (5242880 bytes), while the other states 25 MiB."
+     },
+     "error": null,
+     "tokensIn": 443,
+     "tokensOut": 52,
+     "ms": 2911
+    }
+   }
+  },
+  "832526a50ee78b92541f81593df7f76314443ee123b0d15c8e39376d0059f9d4": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give the default R2 buckets-per-account limit, but one says 1,000,000 and the other 100,000; both cannot be the default."
+     },
+     "error": null,
+     "tokensIn": 693,
+     "tokensOut": 76,
+     "ms": 978
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both describe R2 per-account bucket limits, but give different default limits."
+     },
+     "error": null,
+     "tokensIn": 450,
+     "tokensOut": 193,
+     "ms": 1804
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the default bucket limit per account for R2, but give different numbers."
+     },
+     "error": null,
+     "tokensIn": 491,
+     "tokensOut": 37,
+     "ms": 1493
+    }
+   }
+  },
+  "2dbd794e3cd3aa1987082db95ff9ba2ebfe01d61d61d89efb6c14aceb0f307f1": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "EHLO advertises 5 MiB (5242880 bytes) while troubleshooting says the limit is 25 MiB for the same SMTP service."
+     },
+     "error": null,
+     "tokensIn": 654,
+     "tokensOut": 222,
+     "ms": 1890
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give SMTP maximum message size limits, but 5 MiB and 25 MiB cannot both be right."
+     },
+     "error": null,
+     "tokensIn": 422,
+     "tokensOut": 397,
+     "ms": 2933
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "The transcript advertises a 5MB limit, whereas the troubleshooting guide states the message limit is 25 MiB."
+     },
+     "error": null,
+     "tokensIn": 457,
+     "tokensOut": 45,
+     "ms": 1966
+    }
+   }
+  },
+  "a7387213bff49d4f9ca92ed7635fa7dc483e20ac1d568d7bb0801f3e5bf17ee0": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give the default R2 bucket limit per account, but one says 1,000,000 and the other 100,000."
+     },
+     "error": null,
+     "tokensIn": 692,
+     "tokensOut": 66,
+     "ms": 769
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both describe the default per-account R2 bucket limit, but give different numbers."
+     },
+     "error": null,
+     "tokensIn": 447,
+     "tokensOut": 457,
+     "ms": 3248
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the default account bucket limit for Cloudflare R2, but state different numbers."
+     },
+     "error": null,
+     "tokensIn": 484,
+     "tokensOut": 38,
+     "ms": 1770
+    }
+   }
+  },
+  "9d69cbc921d7ee9189ebcc19a8a85fc60924258f76fb84b5fac2d0a06596f646": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give the Workers Paid subrequests-per-request limit, but state 1,000 and 10,000, which cannot both be true."
+     },
+     "error": null,
+     "tokensIn": 658,
+     "tokensOut": 324,
+     "ms": 2628
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both mention Workers Paid subrequests, but one is sandbox SDK limits and the other is account plan limits."
+     },
+     "error": null,
+     "tokensIn": 421,
+     "tokensOut": 242,
+     "ms": 1944
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the subrequest limit per request for Workers Paid, but cite 1,000 versus 10,000."
+     },
+     "error": null,
+     "tokensIn": 450,
+     "tokensOut": 49,
+     "ms": 1423
+    }
+   }
+  },
+  "d666be5dc7f46aec6bb0920020a1a62bbd8a0de848bd610c13b69590163ece4e": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "A is uncompressed worker size (64 MiB); B is the compressed script size limit (3 MB), a different measure."
+     },
+     "error": null,
+     "tokensIn": 1336,
+     "tokensOut": 328,
+     "ms": 3160
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Different limits: worker size versus script size, and different features and pages."
+     },
+     "error": null,
+     "tokensIn": 430,
+     "tokensOut": 128,
+     "ms": 1256
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the maximum script/Worker size limit for Workers Free, stating 64 MiB versus 3 MB."
+     },
+     "error": null,
+     "tokensIn": 449,
+     "tokensOut": 44,
+     "ms": 2176
+    }
+   }
+  },
+  "ec079822821644cd7a685de8356011250f21261465143fffd28804287d513a5e": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "A is uncompressed worker size; B's 10MB matches the compressed size limit, so they measure different things."
+     },
+     "error": null,
+     "tokensIn": 1340,
+     "tokensOut": 560,
+     "ms": 4550
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Different limits for different features; one is worker size, the other is workflow script size."
+     },
+     "error": null,
+     "tokensIn": 430,
+     "tokensOut": 117,
+     "ms": 1192
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "One is the general Worker size limit; the other is specific to Workflows script size."
+     },
+     "error": null,
+     "tokensIn": 450,
+     "tokensOut": 38,
+     "ms": 1754
+    }
+   }
+  },
+  "9463a0b3a07e46a01ba87a76b46e5cf96714d1d6032ca5aa6de278acf0eff7df": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both state the open pull request limit for Dependabot security updates; one says 10, the other says no limit."
+     },
+     "error": null,
+     "tokensIn": 681,
+     "tokensOut": 64,
+     "ms": 892
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both discuss security update pull request limits, but one says 10 and the other says unlimited."
+     },
+     "error": null,
+     "tokensIn": 441,
+     "tokensOut": 239,
+     "ms": 1993
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "One quote states a limit of 10 security update PRs, while the other states there is no limit."
+     },
+     "error": null,
+     "tokensIn": 474,
+     "tokensOut": 43,
+     "ms": 1959
+    }
+   }
+  },
+  "f166607b094ea7befca839ceead72e2e51eac292c717ad98847b0e9fd2495715": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": null,
+     "error": "reason is longer than 20 words: {\"same_fact\":true,\"same_scope\":true,\"conflict\":true,\"reason\":\"Both give the search code endpoint's rate limit for authenticated requests, but 9 and 10 requests ",
+     "tokensIn": 1246,
+     "tokensOut": 153,
+     "ms": 1757
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Same endpoint and scope, but the per-minute limits differ."
+     },
+     "error": null,
+     "tokensIn": 409,
+     "tokensOut": 73,
+     "ms": 885
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the rate limit for authenticated search code requests, but state different values."
+     },
+     "error": null,
+     "tokensIn": 432,
+     "tokensOut": 36,
+     "ms": 1636
+    }
+   }
+  },
+  "28a9782c5017f05fb3f7de0472315779617e061572d6241129d81ba744561dca": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give Free-plan Netlify Database backup retention, 3 days versus 7 days; both can't be right."
+     },
+     "error": null,
+     "tokensIn": 725,
+     "tokensOut": 355,
+     "ms": 3330
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "One is on-schedule backup retention; the other is general backup retention for Free plan."
+     },
+     "error": null,
+     "tokensIn": 465,
+     "tokensOut": 410,
+     "ms": 2886
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify Netlify Database backup retention for the Free plan, stating 3 days versus 7 days."
+     },
+     "error": null,
+     "tokensIn": 491,
+     "tokensOut": 41,
+     "ms": 2351
+    }
+   }
+  },
+  "b5426285e34c62d8604d94b17e131d4433106264ab28d711c91bdde8549c8db9": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give Netlify Database backup retention for the Free plan, but one says 3 days and the other 7 days."
+     },
+     "error": null,
+     "tokensIn": 736,
+     "tokensOut": 67,
+     "ms": 760
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both are Free-plan backup retention limits, but one says 3 days and the other 7 days."
+     },
+     "error": null,
+     "tokensIn": 473,
+     "tokensOut": 163,
+     "ms": 1480
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify backup retention for Netlify Database on the Free plan, but give 3 versus 7 days."
+     },
+     "error": null,
+     "tokensIn": 501,
+     "tokensOut": 42,
+     "ms": 1948
+    }
+   }
+  },
+  "26226f10d0672745394a4750d75c0369dc2a869453f215550d3508eb9ab4d4cd": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": null,
+     "error": "reason is longer than 20 words: {\"same_fact\":true,\"same_scope\":false,\"conflict\":false,\"reason\":\"A concerns the migration CLI's request rate (likely a specific endpoint or setting); B is the ge",
+     "tokensIn": 1328,
+     "tokensOut": 989,
+     "ms": 7679
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give production backend API request limits, but the limits differ."
+     },
+     "error": null,
+     "tokensIn": 451,
+     "tokensOut": 327,
+     "ms": 2389
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the Backend API rate limit for production instances, stating contradictory limits (100/s vs 2000/10s)."
+     },
+     "error": null,
+     "tokensIn": 478,
+     "tokensOut": 51,
+     "ms": 2111
+    }
+   }
+  },
+  "17f15ee33eff59fcbd18396834e8351477b526c23472470872ecc7f56e5dcd6d": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give the Free plan's database limit per account, 5 versus 50, so both cannot be current."
+     },
+     "error": null,
+     "tokensIn": 758,
+     "tokensOut": 63,
+     "ms": 848
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both describe Free plan database limits, but one says 5 and the other 50."
+     },
+     "error": null,
+     "tokensIn": 510,
+     "tokensOut": 102,
+     "ms": 1079
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the database limit for the Free plan, but one says 5 and the other 50."
+     },
+     "error": null,
+     "tokensIn": 525,
+     "tokensOut": 42,
+     "ms": 2265
+    }
+   }
+  },
+  "f6885c0588e32d8ea0a9cbf47bb2e82e93de33ce09842815d34bd5886bb05838": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give the free plan's database limit per account: 5 versus 50, which cannot both hold."
+     },
+     "error": null,
+     "tokensIn": 731,
+     "tokensOut": 231,
+     "ms": 2291
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both describe free-plan database limits, but one says 5 and the other says 50."
+     },
+     "error": null,
+     "tokensIn": 494,
+     "tokensOut": 147,
+     "ms": 1829
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the database limit for the free tier, but one says 5 and the other says 50."
+     },
+     "error": null,
+     "tokensIn": 506,
+     "tokensOut": 43,
+     "ms": 2359
+    }
+   }
+  },
+  "c183ac4925eb5a1d0556e9e7508ef507fde332fb681971a633b404429c805df9": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give Product Analytics per-event price just above 1M events monthly, but $0.00005 and $0.000015 cannot both hold."
+     },
+     "error": null,
+     "tokensIn": 671,
+     "tokensOut": 449,
+     "ms": 3908
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One is a specific volume tier; the other is a broader above-one-million pricing rule."
+     },
+     "error": null,
+     "tokensIn": 458,
+     "tokensOut": 289,
+     "ms": 2459
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the per-event price starting above 1 million events, but list different rates."
+     },
+     "error": null,
+     "tokensIn": 505,
+     "tokensOut": 39,
+     "ms": 1975
+    }
+   }
+  },
+  "0827ae67bd0370374f5cb4754f6189105ce6ebb02de6aab8a68a19b0c8d7483b": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both give the Free plan database limit per account on the same page, but say 5 versus 50."
+     },
+     "error": null,
+     "tokensIn": 768,
+     "tokensOut": 60,
+     "ms": 787
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both describe Free plan database limits, but one says 5 and the other 50."
+     },
+     "error": null,
+     "tokensIn": 516,
+     "tokensOut": 373,
+     "ms": 2726
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the database limit for the free plan, but state 5 versus 50."
+     },
+     "error": null,
+     "tokensIn": 531,
+     "tokensOut": 39,
+     "ms": 2011
+    }
+   }
+  },
+  "abbe3cb28eceede5669f6a66043c42c2d7ac1f3338d821178c28df382b55f8ee": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": null,
+     "error": "reason is longer than 20 words: {\"same_fact\":true,\"same_scope\":true,\"conflict\":true,\"reason\":\"Both give how long metrics data is kept for Railway projects, but one says 30 days and the other 9",
+     "tokensIn": 1236,
+     "tokensOut": 152,
+     "ms": 1814
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Project graph data and recorded replica metrics are different scopes and not the same measure."
+     },
+     "error": null,
+     "tokensIn": 419,
+     "tokensOut": 140,
+     "ms": 1380
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify retention duration for project metrics data, claiming 30 days versus 90 days."
+     },
+     "error": null,
+     "tokensIn": 435,
+     "tokensOut": 40,
+     "ms": 1835
+    }
+   }
+  },
+  "581fae35e03981ec897f7def2762b5ddc100ef984c84aa5cec6af6ea7a1e03fb": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": null,
+     "error": "reason is longer than 20 words: {\"same_fact\":true,\"same_scope\":false,\"conflict\":false,\"reason\":\"Both give max replicas per service, but likely for different plans/tiers (comparison table colum",
+     "tokensIn": 1350,
+     "tokensOut": 165,
+     "ms": 2074
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both mention replica limits, but one is general and the other is for a specific comparison column."
+     },
+     "error": null,
+     "tokensIn": 458,
+     "tokensOut": 275,
+     "ms": 1964
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes a general limit or specific tier, while Quote B specifies tiered comparison columns."
+     },
+     "error": null,
+     "tokensIn": 471,
+     "tokensOut": 38,
+     "ms": 1935
+    }
+   }
+  },
+  "b00f73b87a3b48158f258ec5cb02c7cfaf522abb8b091b5f47f3c50b01a5ad8f": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": null,
+     "error": "reason is longer than 20 words: {\"same_fact\":true,\"same_scope\":false,\"conflict\":false,\"reason\":\"Both give maximum replicas per service, but Quote A is one plan tier and Quote B's column 2 is a",
+     "tokensIn": 1350,
+     "tokensOut": 151,
+     "ms": 1863
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both mention replica limits, but for different pricing scopes/tier columns."
+     },
+     "error": null,
+     "tokensIn": 458,
+     "tokensOut": 122,
+     "ms": 1208
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to a specific plan or example while Quote B compares different tier limits."
+     },
+     "error": null,
+     "tokensIn": 472,
+     "tokensOut": 37,
+     "ms": 2782
+    }
+   }
+  },
+  "c324b4ab77b5b1b2a14681d856d2ad22b39a21cc61dea901413f898d5d265185": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": null,
+     "error": "reason is longer than 20 words: {\"same_fact\":true,\"same_scope\":false,\"conflict\":false,\"reason\":\"Both give RAM per replica, but 8 GB and 48 GB likely belong to different plan tiers, so both can",
+     "tokensIn": 1330,
+     "tokensOut": 148,
+     "ms": 1633
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both mention per-replica resources, but likely different service sizes/tiers."
+     },
+     "error": null,
+     "tokensIn": 453,
+     "tokensOut": 242,
+     "ms": 1808
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quotes describe resource limits for different pricing plans or feature tiers on the pricing page."
+     },
+     "error": null,
+     "tokensIn": 467,
+     "tokensOut": 36,
+     "ms": 2802
+    }
+   }
+  },
+  "83d989eca6ba4c0c5402e952a4397c189eb05fbf40d5fa12b765e4cf9e14134d": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both give per-replica vCPU limits, but likely for different plans or tiers (24 vs 48 vCPU); no shared scope stated."
+     },
+     "error": null,
+     "tokensIn": 1342,
+     "tokensOut": 154,
+     "ms": 1912
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both mention per-replica CPU, but for different service sizes."
+     },
+     "error": null,
+     "tokensIn": 457,
+     "tokensOut": 168,
+     "ms": 1448
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "The quotes represent different plan tiers or maximum service limits on the pricing page."
+     },
+     "error": null,
+     "tokensIn": 475,
+     "tokensOut": 35,
+     "ms": 1432
+    }
+   }
+  },
+  "47d1b05787285cc140f77770ec76f3abba2a672eca25b26c0c17c64186f9df0d": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Both describe Temporal Cloud retention; 30-90 days lies within the 1-90 day configurable range, so they are compatible."
+     },
+     "error": null,
+     "tokensIn": 1340,
+     "tokensOut": 159,
+     "ms": 1726
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Both discuss Temporal Cloud retention, and 30-90 days fits within 1-90 days."
+     },
+     "error": null,
+     "tokensIn": 434,
+     "tokensOut": 548,
+     "ms": 3722
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Quote A specifies a minimum retention of 30 days, while Quote B allows down to 1 day."
+     },
+     "error": null,
+     "tokensIn": 455,
+     "tokensOut": 42,
+     "ms": 1838
+    }
+   }
+  },
+  "31101b5f44d9a4bf46794d7991eb9f9dd0dbc10ba27e793bf781e09fc1a1c7fc": {
+   "votes": {
+    "claude-sonnet-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A's unlimited retention is for self-hosted; Quote B's 1-90 day range is for Temporal Cloud namespaces. Different deployments."
+     },
+     "error": null,
+     "tokensIn": 666,
+     "tokensOut": 84,
+     "ms": 982
+    },
+    "gpt-5.4-mini": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both discuss retention, but one is self-hosted unlimited and the other is a namespace limit range."
+     },
+     "error": null,
+     "tokensIn": 431,
+     "tokensOut": 171,
+     "ms": 1916
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to self-hosted Temporal retention, while Quote B describes Temporal Cloud limits."
+     },
+     "error": null,
+     "tokensIn": 450,
+     "tokensOut": 38,
+     "ms": 3393
+    }
+   }
+  }
+ }
+}

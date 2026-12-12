@@ -1,0 +1,1130 @@
+{
+ "label": "gemini38",
+ "promptVersion": "j3",
+ "recordedAt": "2026-12-12T14:12:16.007Z",
+ "members": [
+  "gemini-3.8-flash"
+ ],
+ "entries": {
+  "26283b04fff8849b47743d5b05470c278ef6c3f8bfe92edaccac7b761512ff98": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Quote A refers to total storage capacity, while Quote B specifies maximum SQL statement length."
+     },
+     "error": null,
+     "tokensIn": 456,
+     "tokensOut": 37,
+     "ms": 1168
+    }
+   }
+  },
+  "4fd2f1ebbff794be8f7c9bb66eb53734b2534a90194c77c497b822774aff34b6": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "One is total storage per object, the other is maximum LIKE pattern length."
+     },
+     "error": null,
+     "tokensIn": 463,
+     "tokensOut": 35,
+     "ms": 1367
+    }
+   }
+  },
+  "f21c8cacb126732b0b8daea5c881edc1f9bcbac345a658ebf44c6dc70dae5a00": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Quote A refers to total storage, while Quote B refers to individual row or value size."
+     },
+     "error": null,
+     "tokensIn": 462,
+     "tokensOut": 38,
+     "ms": 1599
+    }
+   }
+  },
+  "5a4e63719e9af3ab72b50384754966b8b615a9694ea2cd642fd952a1ed57e6b4": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both state the storage limit per SQLite-backed Durable Object, but give conflicting values of 1 GB and 10 GB."
+     },
+     "error": null,
+     "tokensIn": 448,
+     "tokensOut": 46,
+     "ms": 2189
+    }
+   }
+  },
+  "f84e7cb75370b68d47e73439dd9c2192dac1a33d8860fb87786b1f3b236704e1": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to SQLite-backed Durable Objects, while Quote B specifies key-value backed Durable Objects."
+     },
+     "error": null,
+     "tokensIn": 458,
+     "tokensOut": 41,
+     "ms": 1272
+    }
+   }
+  },
+  "ca3f56d61c0b878317546061c201889d341e4e92afeaa4105c22a9ceee8bd17e": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Quote A states a storage limit, while Quote B defines the unit gigabyte."
+     },
+     "error": null,
+     "tokensIn": 454,
+     "tokensOut": 36,
+     "ms": 1302
+    }
+   }
+  },
+  "f980e7f0cc33c921c80d5bf448982c74b194948c6cb4e7e27e03de08c2087a38": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Quote A refers to total storage per object, while Quote B refers to SQL statement length limit."
+     },
+     "error": null,
+     "tokensIn": 454,
+     "tokensOut": 39,
+     "ms": 1204
+    }
+   }
+  },
+  "33b717e02bfdb058835864cee1a2771175e60c116337602fa874e52aa9ca8b68": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Quote A refers to total storage per object, while Quote B specifies row/value size limits."
+     },
+     "error": null,
+     "tokensIn": 460,
+     "tokensOut": 39,
+     "ms": 2299
+    }
+   }
+  },
+  "a5bd393a674ac14b94b2f0d17f6f17ac47d2ea9fe701227eda4ac374ce9b0117": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "One describes storage limit per object, while the other describes pattern length limit."
+     },
+     "error": null,
+     "tokensIn": 461,
+     "tokensOut": 35,
+     "ms": 1470
+    }
+   }
+  },
+  "b0a784810ca64e982a1445760c59b5b6f7a99194c16b74cbb7f75825a022dc10": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Total storage per Durable Object differs from the maximum size of a single row or BLOB."
+     },
+     "error": null,
+     "tokensIn": 465,
+     "tokensOut": 38,
+     "ms": 2293
+    }
+   }
+  },
+  "53aa2b5c304f8285dee23a4aba39b05d94e0764cc9ee38a7bf3aee4a1ad99738": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A concerns storage size limit, while Quote B specifies maximum SQL statement length."
+     },
+     "error": null,
+     "tokensIn": 459,
+     "tokensOut": 36,
+     "ms": 2298
+    }
+   }
+  },
+  "659e053e9b4184a704011781ac4f88e0f6aae8745a30e983dd23a21ad1b8616f": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A concerns storage limit, whereas Quote B concerns pattern length limit."
+     },
+     "error": null,
+     "tokensIn": 466,
+     "tokensOut": 34,
+     "ms": 2200
+    }
+   }
+  },
+  "d6fedc31224faff7762b287571fa07aa37f2bff82f904d675c6c54486f49c174": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One applies to SQLite-backed Durable Objects, while the other applies to key-value backed Durable Objects."
+     },
+     "error": null,
+     "tokensIn": 457,
+     "tokensOut": 41,
+     "ms": 1198
+    }
+   }
+  },
+  "2275819d30fec734489625f9631c79d7b62f91cfbf7df29782a2274122d6ca80": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes a storage limit while Quote B defines the byte size of a gigabyte."
+     },
+     "error": null,
+     "tokensIn": 457,
+     "tokensOut": 38,
+     "ms": 2376
+    }
+   }
+  },
+  "3bf820a7281caef0fdf2401c86b4ac3142ed93a1413d63d31d05b81d02b3201f": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A gives the general/Paid limit of 10 GB, while Quote B specifies 1 GB for Free."
+     },
+     "error": null,
+     "tokensIn": 455,
+     "tokensOut": 44,
+     "ms": 2241
+    }
+   }
+  },
+  "976effeb0571e203c901c155e158e997db0175a8c9e4100d20e6645786269c92": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One limits individual row or BLOB size, while the other limits total Durable Object storage capacity."
+     },
+     "error": null,
+     "tokensIn": 469,
+     "tokensOut": 39,
+     "ms": 1062
+    }
+   }
+  },
+  "cc9231d3b0f5761f5b7a8d70fa749fb76ddd87e5035dd609f2893b65a67fd52f": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One limit is for individual row or value size, while the other is total storage per object."
+     },
+     "error": null,
+     "tokensIn": 469,
+     "tokensOut": 39,
+     "ms": 2069
+    }
+   }
+  },
+  "453e80a330f04e6a43fa44d551c3add7a94ace06b3a6c04e8ba3d7c6c36e23ed": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One limit is for row size and the other is for total Durable Object storage capacity."
+     },
+     "error": null,
+     "tokensIn": 467,
+     "tokensOut": 37,
+     "ms": 1833
+    }
+   }
+  },
+  "f28767ad134a4221087a7738baae714debae62b4902c665fa9d59bb2ce630d31": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One measures maximum SQL statement length while the other measures total storage capacity per Durable Object."
+     },
+     "error": null,
+     "tokensIn": 463,
+     "tokensOut": 37,
+     "ms": 1743
+    }
+   }
+  },
+  "a7b608a1e445409d217b291b888587f182e4002a295151b31e3c1110f39e33ba": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One limit is for SQL statement length while the other is for total object storage capacity."
+     },
+     "error": null,
+     "tokensIn": 463,
+     "tokensOut": 37,
+     "ms": 1848
+    }
+   }
+  },
+  "0013ec3e1cf6a27bd22b9345a65f68107f583549940fa1c5c53e38f320cb3752": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One is the maximum SQL statement length; the other is the total storage limit per Durable Object."
+     },
+     "error": null,
+     "tokensIn": 461,
+     "tokensOut": 39,
+     "ms": 1666
+    }
+   }
+  },
+  "f12d16960177c958c6f2107e6d583182663203edc0bd3ba1e9cc140530d128ff": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One limit is for SQL LIKE or GLOB pattern length, while the other is total storage size."
+     },
+     "error": null,
+     "tokensIn": 470,
+     "tokensOut": 39,
+     "ms": 1772
+    }
+   }
+  },
+  "f8412377adedfdc97595e026dd59f79bcd837eda2bccb259f7586fc07b4b2d52": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "5242880 bytes is 5 MiB, which conflicts with 25 MiB advertised in EHLO."
+     },
+     "error": null,
+     "tokensIn": 446,
+     "tokensOut": 48,
+     "ms": 2213
+    }
+   }
+  },
+  "1df09956af7307d813dbff461b49f8abd841b1f45bc375e1cbd032ddfd0c2964": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "One quote sets the SMTP SIZE limit at 5 MiB (5242880 bytes), while the other states 25 MiB."
+     },
+     "error": null,
+     "tokensIn": 443,
+     "tokensOut": 52,
+     "ms": 2911
+    }
+   }
+  },
+  "2dbd794e3cd3aa1987082db95ff9ba2ebfe01d61d61d89efb6c14aceb0f307f1": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "The transcript advertises a 5MB limit, whereas the troubleshooting guide states the message limit is 25 MiB."
+     },
+     "error": null,
+     "tokensIn": 457,
+     "tokensOut": 45,
+     "ms": 1966
+    }
+   }
+  },
+  "a7387213bff49d4f9ca92ed7635fa7dc483e20ac1d568d7bb0801f3e5bf17ee0": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the default account bucket limit for Cloudflare R2, but state different numbers."
+     },
+     "error": null,
+     "tokensIn": 484,
+     "tokensOut": 38,
+     "ms": 1770
+    }
+   }
+  },
+  "832526a50ee78b92541f81593df7f76314443ee123b0d15c8e39376d0059f9d4": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the default bucket limit per account for R2, but give different numbers."
+     },
+     "error": null,
+     "tokensIn": 491,
+     "tokensOut": 37,
+     "ms": 1493
+    }
+   }
+  },
+  "2414726e2ff9a2253df0cd238db28d8208ce836f034306aa7eca3c91b5f44ad2": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One measures LIKE/GLOB pattern length, the other measures maximum total storage limit per Durable Object."
+     },
+     "error": null,
+     "tokensIn": 468,
+     "tokensOut": 39,
+     "ms": 1167
+    }
+   }
+  },
+  "9d69cbc921d7ee9189ebcc19a8a85fc60924258f76fb84b5fac2d0a06596f646": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the subrequest limit per request for Workers Paid, but cite 1,000 versus 10,000."
+     },
+     "error": null,
+     "tokensIn": 450,
+     "tokensOut": 49,
+     "ms": 1423
+    }
+   }
+  },
+  "e32585b5d23d2a38ba29223ef79ff0510fa3d3728678735dca697d00110c05ae": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One limit refers to pattern length in SQL queries, while the other refers to total storage capacity."
+     },
+     "error": null,
+     "tokensIn": 470,
+     "tokensOut": 39,
+     "ms": 2117
+    }
+   }
+  },
+  "5a4e3f5b389089c8d683f479cbb83672ac63664810da97f1327b5fabb2d7485f": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Both quotes state the exact same limit of 5 million dimensions for Workers Free."
+     },
+     "error": null,
+     "tokensIn": 479,
+     "tokensOut": 36,
+     "ms": 1197
+    }
+   }
+  },
+  "78fe36f7348f3df9bffc3c4502b5a18ac91473b449ed01124c8bb66d2c11669c": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Quote A covers general subrequests per request, while Quote B specifies subrequests to internal services."
+     },
+     "error": null,
+     "tokensIn": 451,
+     "tokensOut": 39,
+     "ms": 2087
+    }
+   }
+  },
+  "3c391a005078539c2acd8857fdbc2bb40019dae3a97a4b7dc84544d0a51e6682": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Both quotes state the exact same values for stored vector dimensions."
+     },
+     "error": null,
+     "tokensIn": 482,
+     "tokensOut": 32,
+     "ms": 2128
+    }
+   }
+  },
+  "d666be5dc7f46aec6bb0920020a1a62bbd8a0de848bd610c13b69590163ece4e": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the maximum script/Worker size limit for Workers Free, stating 64 MiB versus 3 MB."
+     },
+     "error": null,
+     "tokensIn": 449,
+     "tokensOut": 44,
+     "ms": 2176
+    }
+   }
+  },
+  "ec079822821644cd7a685de8356011250f21261465143fffd28804287d513a5e": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "One is the general Worker size limit; the other is specific to Workflows script size."
+     },
+     "error": null,
+     "tokensIn": 450,
+     "tokensOut": 38,
+     "ms": 1754
+    }
+   }
+  },
+  "26226f10d0672745394a4750d75c0369dc2a869453f215550d3508eb9ab4d4cd": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the Backend API rate limit for production instances, stating contradictory limits (100/s vs 2000/10s)."
+     },
+     "error": null,
+     "tokensIn": 478,
+     "tokensOut": 51,
+     "ms": 2111
+    }
+   }
+  },
+  "9463a0b3a07e46a01ba87a76b46e5cf96714d1d6032ca5aa6de278acf0eff7df": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "One quote states a limit of 10 security update PRs, while the other states there is no limit."
+     },
+     "error": null,
+     "tokensIn": 474,
+     "tokensOut": 43,
+     "ms": 1959
+    }
+   }
+  },
+  "c123c03439b5128699eb183ed6c89a77598fb71b4f27e56d4e2fbc2fa6cecb21": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": true,
+      "conflict": false,
+      "reason": "Quote A refers to total Worker size, while Quote B specifies maximum script size."
+     },
+     "error": null,
+     "tokensIn": 446,
+     "tokensOut": 36,
+     "ms": 2049
+    }
+   }
+  },
+  "f166607b094ea7befca839ceead72e2e51eac292c717ad98847b0e9fd2495715": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the rate limit for authenticated search code requests, but state different values."
+     },
+     "error": null,
+     "tokensIn": 432,
+     "tokensOut": 36,
+     "ms": 1636
+    }
+   }
+  },
+  "28a9782c5017f05fb3f7de0472315779617e061572d6241129d81ba744561dca": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify Netlify Database backup retention for the Free plan, stating 3 days versus 7 days."
+     },
+     "error": null,
+     "tokensIn": 491,
+     "tokensOut": 41,
+     "ms": 2351
+    }
+   }
+  },
+  "b5426285e34c62d8604d94b17e131d4433106264ab28d711c91bdde8549c8db9": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify backup retention for Netlify Database on the Free plan, but give 3 versus 7 days."
+     },
+     "error": null,
+     "tokensIn": 501,
+     "tokensOut": 42,
+     "ms": 1948
+    }
+   }
+  },
+  "b002864cac0f650ab9f97365f5ad906936b243a55b308d1ea60ca8b818e278a2": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to version updates while Quote B refers to security updates."
+     },
+     "error": null,
+     "tokensIn": 483,
+     "tokensOut": 34,
+     "ms": 1511
+    }
+   }
+  },
+  "c183ac4925eb5a1d0556e9e7508ef507fde332fb681971a633b404429c805df9": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the per-event price starting above 1 million events, but list different rates."
+     },
+     "error": null,
+     "tokensIn": 505,
+     "tokensOut": 39,
+     "ms": 1975
+    }
+   }
+  },
+  "17f15ee33eff59fcbd18396834e8351477b526c23472470872ecc7f56e5dcd6d": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the database limit for the Free plan, but one says 5 and the other 50."
+     },
+     "error": null,
+     "tokensIn": 525,
+     "tokensOut": 42,
+     "ms": 2265
+    }
+   }
+  },
+  "f6885c0588e32d8ea0a9cbf47bb2e82e93de33ce09842815d34bd5886bb05838": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the database limit for the free tier, but one says 5 and the other says 50."
+     },
+     "error": null,
+     "tokensIn": 506,
+     "tokensOut": 43,
+     "ms": 2359
+    }
+   }
+  },
+  "0827ae67bd0370374f5cb4754f6189105ce6ebb02de6aab8a68a19b0c8d7483b": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify the database limit for the free plan, but state 5 versus 50."
+     },
+     "error": null,
+     "tokensIn": 531,
+     "tokensOut": 39,
+     "ms": 2011
+    }
+   }
+  },
+  "abbe3cb28eceede5669f6a66043c42c2d7ac1f3338d821178c28df382b55f8ee": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both specify retention duration for project metrics data, claiming 30 days versus 90 days."
+     },
+     "error": null,
+     "tokensIn": 435,
+     "tokensOut": 40,
+     "ms": 1835
+    }
+   }
+  },
+  "581fae35e03981ec897f7def2762b5ddc100ef984c84aa5cec6af6ea7a1e03fb": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes a general limit or specific tier, while Quote B specifies tiered comparison columns."
+     },
+     "error": null,
+     "tokensIn": 471,
+     "tokensOut": 38,
+     "ms": 1935
+    }
+   }
+  },
+  "b00f73b87a3b48158f258ec5cb02c7cfaf522abb8b091b5f47f3c50b01a5ad8f": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to a specific plan or example while Quote B compares different tier limits."
+     },
+     "error": null,
+     "tokensIn": 472,
+     "tokensOut": 37,
+     "ms": 2782
+    }
+   }
+  },
+  "ca10157d37366067650b9a68874775be492fee05221495a7a40c73d4ca16b91b": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to Netlify plans while Quote B refers to Prisma plans."
+     },
+     "error": null,
+     "tokensIn": 501,
+     "tokensOut": 35,
+     "ms": 1230
+    }
+   }
+  },
+  "c324b4ab77b5b1b2a14681d856d2ad22b39a21cc61dea901413f898d5d265185": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quotes describe resource limits for different pricing plans or feature tiers on the pricing page."
+     },
+     "error": null,
+     "tokensIn": 467,
+     "tokensOut": 36,
+     "ms": 2802
+    }
+   }
+  },
+  "417e81669ee39aabf84bfa979aa74254cdde2c29a5c137c517216197538a5166": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Both state the maximum Worker script size for Workers Paid, but give 64 MiB versus 10 MB."
+     },
+     "error": null,
+     "tokensIn": 447,
+     "tokensOut": 44,
+     "ms": 3627
+    }
+   }
+  },
+  "6005826ab3e31c2f11742423d5ad404f1d15f2229ac87da242b9d95402c81f35": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes a specific or default tier whereas Quote B refers to column 1 tier."
+     },
+     "error": null,
+     "tokensIn": 451,
+     "tokensOut": 38,
+     "ms": 1921
+    }
+   }
+  },
+  "9e54ec9ec22474768ae814b8eac1f3e881dce05c0657062b662499ef5ec5b20a": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "The figures describe limits for different plan tiers or editions on the pricing page."
+     },
+     "error": null,
+     "tokensIn": 471,
+     "tokensOut": 35,
+     "ms": 3167
+    }
+   }
+  },
+  "83d989eca6ba4c0c5402e952a4397c189eb05fbf40d5fa12b765e4cf9e14134d": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "The quotes represent different plan tiers or maximum service limits on the pricing page."
+     },
+     "error": null,
+     "tokensIn": 475,
+     "tokensOut": 35,
+     "ms": 1432
+    }
+   }
+  },
+  "ffc5ac412014235cb602e070e1be08660e6f8a4e160e30ac08a8078f18deb820": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to a specific tier, while Quote B lists retention options across different tiers."
+     },
+     "error": null,
+     "tokensIn": 452,
+     "tokensOut": 38,
+     "ms": 1336
+    }
+   }
+  },
+  "68e399322d76e63ad43f00800cc2553fa04856dec6af4655a2970b7344890dd9": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A reflects a different tier than column 3 in the feature comparison table."
+     },
+     "error": null,
+     "tokensIn": 452,
+     "tokensOut": 36,
+     "ms": 3167
+    }
+   }
+  },
+  "057970a57ef95172c4cac24701570134f8423afcb3f23240baa3667f9467e0f0": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "The figures describe different service configurations or tiers on the pricing page."
+     },
+     "error": null,
+     "tokensIn": 471,
+     "tokensOut": 33,
+     "ms": 2049
+    }
+   }
+  },
+  "99c08fed4adb34c0b563ff2098b4999f28fc035e81aa24c47f19a17d8f9d20e6": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes a specific tier's log retention while Quote B compares multiple retention tiers across columns."
+     },
+     "error": null,
+     "tokensIn": 454,
+     "tokensOut": 40,
+     "ms": 1803
+    }
+   }
+  },
+  "3870265c4ffc3b49673a73bfb64ef5f4c3729e55338e4377e9188bf96a3da8dc": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes a general or higher tier limit while Quote B details tier-specific retention."
+     },
+     "error": null,
+     "tokensIn": 453,
+     "tokensOut": 38,
+     "ms": 3370
+    }
+   }
+  },
+  "e150ed7e898d1a71c313129ec7ac53f08e8ba5363b105b8825ea8ce57d010772": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote B covers multiple tiers with different retention periods, whereas Quote A highlights a specific tier."
+     },
+     "error": null,
+     "tokensIn": 453,
+     "tokensOut": 38,
+     "ms": 2812
+    }
+   }
+  },
+  "5be95cfadc4c6fad82739806e9d28fd8a4d48b32439f102b0a251552261a08fa": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to a general or top-tier limit, while Quote B specifies tiered retention options."
+     },
+     "error": null,
+     "tokensIn": 453,
+     "tokensOut": 40,
+     "ms": 1993
+    }
+   }
+  },
+  "728c7d9faea65a4c1c0c64e4a8d8b63582ac925cef4f50f5ffae09a80d5fb06a": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A highlights the maximum log retention, while Quote B specifies tiered retention across different plans."
+     },
+     "error": null,
+     "tokensIn": 454,
+     "tokensOut": 38,
+     "ms": 1743
+    }
+   }
+  },
+  "5433bc77961caaa3f03672f2c1127a3c33785a23d33cac79be3ed3966d063139": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes a general or top-tier limit, while Quote B specifies retention for a specific tier."
+     },
+     "error": null,
+     "tokensIn": 453,
+     "tokensOut": 41,
+     "ms": 2233
+    }
+   }
+  },
+  "f61c488d6b04fc2656791fdf3a11b7bcba22ab805ac9a754bd99eb84ac69b968": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Audit log retention differs from general application log retention."
+     },
+     "error": null,
+     "tokensIn": 455,
+     "tokensOut": 30,
+     "ms": 1555
+    }
+   }
+  },
+  "787d88375a69cbecdf2c4469a967e6bdf542a6c37883a4a8c171a171e1a25cdb": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Audit log retention differs from general application log retention, and they apply to different tiers."
+     },
+     "error": null,
+     "tokensIn": 455,
+     "tokensOut": 37,
+     "ms": 1442
+    }
+   }
+  },
+  "47d1b05787285cc140f77770ec76f3abba2a672eca25b26c0c17c64186f9df0d": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": true,
+      "conflict": true,
+      "reason": "Quote A specifies a minimum retention of 30 days, while Quote B allows down to 1 day."
+     },
+     "error": null,
+     "tokensIn": 455,
+     "tokensOut": 42,
+     "ms": 1838
+    }
+   }
+  },
+  "31101b5f44d9a4bf46794d7991eb9f9dd0dbc10ba27e793bf781e09fc1a1c7fc": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to self-hosted Temporal retention, while Quote B describes Temporal Cloud limits."
+     },
+     "error": null,
+     "tokensIn": 450,
+     "tokensOut": 38,
+     "ms": 3393
+    }
+   }
+  },
+  "3028fa04492246e65dc45c2ac6b4b590a1be623e46d75c90ffbb5b4b99a8894d": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Audit log retention is different from standard log retention."
+     },
+     "error": null,
+     "tokensIn": 456,
+     "tokensOut": 30,
+     "ms": 2052
+    }
+   }
+  },
+  "53716315b22ed5b0aced93cbc3c5d106aae9a87b60c15c7fe9b46203b378e29b": {
+   "votes": {
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Audit log retention differs from general application log retention."
+     },
+     "error": null,
+     "tokensIn": 456,
+     "tokensOut": 30,
+     "ms": 1697
+    }
+   }
+  }
+ }
+}

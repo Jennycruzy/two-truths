@@ -207,7 +207,7 @@ describe("jury stage", () => {
     expect(clashes).toHaveLength(1);
     expect(clashes[0]).toMatchObject({ verdict: "red", strength: "2of3", agreeing: 2, voted: 3, handChecked: false, fixSide: "b" });
     expect(clashes[0].fixText).toContain("3 days");
-    expect(clashes[0].votes.map((v) => v.model).sort()).toEqual(["claude-haiku-5-5", "gemini-3.5-flash-lite", "gpt-5.4-nano"]);
+    expect(clashes[0].votes.map((v) => v.model).sort()).toEqual(["claude-haiku-5-5", "gemini-3.8-flash", "gpt-5.4-nano"]);
     const scan = await store.lastScan(db, siteId);
     expect(scan).toMatchObject({ reds: 1, greys: 0 });
     expect(scan!.credits).toBeGreaterThan(0);
@@ -261,8 +261,9 @@ describe("hand check gate and escalation", () => {
     text: system.startsWith("You compare") ? answers[member.model] : '{"sentence":"The Free plan keeps database backups for 3 days."}',
     tokensIn: 400, tokensOut: 50, ms: 5,
   });
-  const cheap = { "claude-haiku-5-5": yes, "gpt-5.4-nano": no, "gemini-3.5-flash-lite": no };
-  const strongYes = { "claude-sonnet-5-5": yes, "gpt-5.4-mini": yes, "gemini-3.8-flash": no };
+  const cheap = { "claude-haiku-5-5": yes, "gpt-5.4-nano": no, "gemini-3.8-flash": no };
+  const BIG = [STRONG_MEMBERS[0], STRONG_MEMBERS[1], { id: "gemini" as const, provider: "gemini" as const, model: "gemini-3.5-flash-lite", label: "Gemini" }];
+  const strongYes = { "claude-sonnet-5-5": yes, "gpt-5.4-mini": yes, "gemini-3.5-flash-lite": no };
   const setup = async () => {
     const d = await testDb();
     const crawl = await runCrawl(d, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: noSleep, delayMs: 0 });
@@ -273,7 +274,7 @@ describe("hand check gate and escalation", () => {
 
   it("asks the stronger jury only when the cheap one split, and its verdict decides", async () => {
     const { d, id } = await setup();
-    const r = await runJury(d, id, model, { members: JURY_MEMBERS, strong: STRONG_MEMBERS, call: byModel({ ...cheap, ...strongYes }), budgetUsd: 1, sleep: noSleep });
+    const r = await runJury(d, id, model, { members: JURY_MEMBERS, strong: BIG, call: byModel({ ...cheap, ...strongYes }), budgetUsd: 1, sleep: noSleep });
     expect(r).toMatchObject({ escalated: 1, reds: 1, greys: 0 });
     const [c] = await store.listClashes(d, id);
     expect(c).toMatchObject({ verdict: "red", escalated: true, agreeing: 2 });
@@ -283,14 +284,14 @@ describe("hand check gate and escalation", () => {
 
   it("does not ask the stronger jury when the cheap one is unanimous", async () => {
     const { d, id } = await setup();
-    const r = await runJury(d, id, model, { members: JURY_MEMBERS, strong: STRONG_MEMBERS, call: byModel({ "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.5-flash-lite": yes, ...strongYes }), budgetUsd: 1, sleep: noSleep });
+    const r = await runJury(d, id, model, { members: JURY_MEMBERS, strong: BIG, call: byModel({ "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.8-flash": yes, ...strongYes }), budgetUsd: 1, sleep: noSleep });
     expect(r).toMatchObject({ escalated: 0, reds: 1 });
     await d.close();
   });
 
   it("marks a card hand-checked with a date, and leaves it alone on a re-judge", async () => {
     const { d, id } = await setup();
-    await runJury(d, id, model, { members: JURY_MEMBERS, call: byModel({ "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.5-flash-lite": yes }), budgetUsd: 1, sleep: noSleep });
+    await runJury(d, id, model, { members: JURY_MEMBERS, call: byModel({ "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.8-flash": yes }), budgetUsd: 1, sleep: noSleep });
     const [c] = await store.listClashes(d, id);
     expect(c).toMatchObject({ verdict: "red", handChecked: false, handCheckedAt: null });
     const r = await store.handCheck(d, c.id, { action: "confirm" });
@@ -298,7 +299,7 @@ describe("hand check gate and escalation", () => {
     const [after] = await store.listClashes(d, id);
     expect(after.handChecked).toBe(true);
     expect(after.handCheckedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
-    const again = await runJury(d, id, model, { members: JURY_MEMBERS, rejudge: true, call: byModel({ "claude-haiku-5-5": no, "gpt-5.4-nano": no, "gemini-3.5-flash-lite": no }), budgetUsd: 1, sleep: noSleep });
+    const again = await runJury(d, id, model, { members: JURY_MEMBERS, rejudge: true, call: byModel({ "claude-haiku-5-5": no, "gpt-5.4-nano": no, "gemini-3.8-flash": no }), budgetUsd: 1, sleep: noSleep });
     expect(again.pairsQueued).toBe(0);
     expect((await store.listClashes(d, id))[0].verdict).toBe("red");
     await d.close();
@@ -306,7 +307,7 @@ describe("hand check gate and escalation", () => {
 
   it("moves a card to grey with the note when a person rules it out, and keeps it there on a re-judge", async () => {
     const { d, id } = await setup();
-    await runJury(d, id, model, { members: JURY_MEMBERS, call: byModel({ "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.5-flash-lite": yes }), budgetUsd: 1, sleep: noSleep });
+    await runJury(d, id, model, { members: JURY_MEMBERS, call: byModel({ "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.8-flash": yes }), budgetUsd: 1, sleep: noSleep });
     const [c] = await store.listClashes(d, id);
     const r = await store.handCheck(d, c.id, { action: "not_clash", note: "a base amount and its upgrade options" });
     expect(r).toMatchObject({ verdict: "grey", handChecked: false, checkedNotClash: true });

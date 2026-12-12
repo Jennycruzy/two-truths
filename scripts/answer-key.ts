@@ -10,7 +10,7 @@ import { layoutPage } from "../src/core/page.ts";
 import { buildSnippets, type Snippet } from "../src/core/snippets.ts";
 import { sha256Hex } from "../src/core/text.ts";
 import type { PairCandidate, PairFact } from "../src/core/pair.ts";
-import { decide, decideWithEscalation, JURY_MEMBERS, JURY_PROMPT_VERSION, needsEscalation, pairHash, STRONG_MEMBERS, type FinalVerdict, type JuryPair, type JurySide, type Vote } from "../src/core/jury.ts";
+import { decide, decideWithEscalation, JURY_MEMBERS, JURY_PROMPT_VERSION, needsEscalation, pairHash, type FinalVerdict, type JuryPair, type JurySide, type Vote } from "../src/core/jury.ts";
 import { withinStatedRange } from "../src/core/within.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "answer-key");
@@ -249,7 +249,7 @@ export function replaySetup(recs: JuryRecording[], setup: Setup, pair: JuryPair,
 }
 
 /** The setup the engine runs. */
-export const ENGINE_SETUP: Setup = { name: "engine", cheap: JURY_MEMBERS.map((m) => m.model), strong: STRONG_MEMBERS.map((m) => m.model) };
+export const ENGINE_SETUP: Setup = { name: "engine", cheap: JURY_MEMBERS.map((m) => m.model) };
 
 /** The code rule: a value inside a stated range or list of options is grey before any model is asked. */
 export const ruleGrey = (p: { a: PairFact; b: PairFact }): string | null => withinStatedRange(p.a, p.b);

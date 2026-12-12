@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { findPairs, type PairCandidate } from "../src/core/pair.ts";
-import { juryCandidates, loadJuryRecording, loadKey, matchesSide, pairMatches, replayAll, replayVerdict, toJuryPair, type Replayed } from "../scripts/answer-key.ts";
+import { ENGINE_SETUP, juryCandidates, loadJuryRecordings, loadKey, matchesSide, pairMatches, replayAll, replaySetup, ruleGrey, toJuryPair, type Replayed } from "../scripts/answer-key.ts";
 
 // The pair stage, run on the model's real recorded answers for real docs pages. No model is called.
 // The recorded answers were made once through a deploy preview; see scripts/record-fixtures.ts.
@@ -83,13 +83,15 @@ describe("answer key: the pair stage", () => {
 });
 
 describe("answer key: the red-card stage, on the recorded jury votes", () => {
-  const rec = loadJuryRecording();
+  const recs = loadJuryRecordings();
+  const grey = { verdict: "grey" as const, strength: null, agreeing: 0, voted: 0, escalated: false, votes: [] };
+  // The code rule comes first: a value inside a stated range or list of options is grey before any model is asked.
   const judged = () =>
-    juryCandidates(pairs).map((p) => ({ p, v: rec ? replayVerdict(rec, toJuryPair(p)) : null }));
+    juryCandidates(pairs).map((p) => ({ p, rule: ruleGrey(p), v: ruleGrey(p) ? grey : replaySetup(recs, ENGINE_SETUP, toJuryPair(p), p.level) }));
   const anchors = () => [...key.clashes.map((c) => ({ id: c.id, a: c.a, b: c.b, kind: "clash" as const, inScope: c.inScope })), ...key.falseAlarms.map((f) => ({ id: f.id, a: f.a, b: f.b, kind: "alarm" as const, inScope: true }))];
 
   it("has a recording with votes for every pair the engine puts to the jury", () => {
-    expect(rec, "run scripts/record-jury.ts").not.toBeNull();
+    expect(recs.length, "run scripts/record-jury.ts").toBeGreaterThan(0);
     expect(judged().filter((j) => j.v === null).length, "pairs with no recorded votes: record the jury again").toBe(0);
   });
 
@@ -131,13 +133,21 @@ describe("answer key: the red-card stage, on the recorded jury votes", () => {
     expect(key.falseAlarms.filter((f) => reds.some((j) => pairMatches(j.p, f.a, f.b))).length).toBeLessThanOrEqual(BASELINE_RED_ALARMS);
   });
 
+  it("raises none of the false reds found by hand on real pages", () => {
+    const reds = judged().filter((j) => j.v && j.v.verdict === "red");
+    const perReplica = reds.filter((j) => j.p.a.pageKey === "rw-pricing" && j.p.b.pageKey === "rw-pricing" && /per replica/.test(j.p.a.attribute));
+    const tier = reds.filter((j) => [j.p.a.pageKey, j.p.b.pageKey].sort().join() === "posthog-pricing,posthog-start" && [j.p.a.valueText, j.p.b.valueText].some((v) => v.includes("0.0000343")));
+    expect(perReplica).toEqual([]);
+    expect(tier).toEqual([]);
+  });
+
   it("never marks a hand check: the flag is not set by the engine", () => {
-    expect(JSON.stringify(rec ?? {})).not.toContain("hand_checked");
+    expect(JSON.stringify(recs)).not.toContain("hand_checked");
   });
 });
 
 // Set from the measured results. A change that loses a clash from these lists, or raises more false alarms, fails the test.
 const BASELINE_PAIR_FOUND: string[] = ["01", "02", "03", "04", "05", "07", "08", "10", "11", "12", "13", "14", "15", "16"];
 const BASELINE_PAIR_ALARMS = 0;
-const BASELINE_RED_FOUND: string[] = ["01", "03", "04", "05", "10", "12", "14", "15", "16"];
+const BASELINE_RED_FOUND: string[] = ["01", "03", "04", "05", "08", "10", "11", "12", "14", "15", "16"];
 const BASELINE_RED_ALARMS = 0;

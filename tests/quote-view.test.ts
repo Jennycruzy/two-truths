@@ -49,7 +49,7 @@ describe("jury labels", () => {
   it("maps stored model names to the three seats", () => {
     expect(juryId("claude-haiku-5-5")).toBe("claude");
     expect(juryId("gpt-5.4-nano")).toBe("gpt");
-    expect(juryId("gemini-3.5-flash-lite")).toBe("gemini");
+    expect(juryId("gemini-3.8-flash")).toBe("gemini");
     expect(JURY_LABEL.gpt).toBe("GPT");
   });
   it("words agreement and credits", () => {
