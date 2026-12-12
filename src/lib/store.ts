@@ -311,3 +311,8 @@ export async function listPairs(db: Db, siteId: number): Promise<StoredPair[]> {
 export async function cacheDelete(db: Db, pageSha: string, snippetHash: string, modelKey: string): Promise<void> {
   await db.sql`DELETE FROM model_cache WHERE page_sha = ${pageSha} AND snippet_hash = ${snippetHash} AND model = ${modelKey}`;
 }
+
+/** Marks every page of a site as not yet extracted, so the next extract run reads them all. */
+export async function clearExtractedMarks(db: Db, siteId: number): Promise<void> {
+  await db.sql`UPDATE pages SET extracted_sha = NULL, extracted_model = NULL WHERE site_id = ${siteId}`;
+}

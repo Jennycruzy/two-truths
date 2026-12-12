@@ -106,6 +106,8 @@ export interface ExtractOptions {
   deadline?: number;
   concurrency?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** Read every page again. Answers already in the cache are reused, so this costs only what is new. */
+  force?: boolean;
 }
 
 export interface ExtractResult {
@@ -145,6 +147,7 @@ export async function runExtract(db: Db, opts: ExtractOptions): Promise<ExtractR
     return true;
   };
 
+  if (opts.force) await store.clearExtractedMarks(db, opts.siteId);
   const pending = await store.pendingPages(db, opts.siteId, modelKey);
   await runPool(
     pending,

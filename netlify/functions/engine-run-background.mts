@@ -19,6 +19,7 @@ export default async (req: Request) => {
     census?: boolean;
     model?: string;
     budgetUsd?: number;
+    force?: boolean;
     pages?: RecordPage[];
   };
   const domain = body.domain ?? "docs.netlify.com";
@@ -44,6 +45,7 @@ export default async (req: Request) => {
         siteId: site.id,
         model,
         budgetUsd: body.budgetUsd ?? 0.3,
+        force: body.force === true,
         deadline,
         call: async (system, user, maxTokens) => {
           const reply = await callModel("anthropic", model, user, maxTokens, env, { system });

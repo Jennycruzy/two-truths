@@ -168,3 +168,19 @@ describe("record", () => {
     await db3.close();
   });
 });
+
+describe("extract with force", () => {
+  it("reads every page again when asked, and the cache keeps it free", async () => {
+    const dbf = await testDb();
+    const crawl = await runCrawl(dbf, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "t", fetchImpl: fakeFetch, delayMs: 0 });
+    const model = "claude-haiku-5-5";
+    await runExtract(dbf, { siteId: crawl.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    const none = await runExtract(dbf, { siteId: crawl.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    expect(none.pagesProcessed).toBe(0);
+    const before = modelCalls;
+    const again = await runExtract(dbf, { siteId: crawl.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep, force: true });
+    expect(again.pagesProcessed).toBeGreaterThan(0);
+    expect(modelCalls).toBe(before);
+    await dbf.close();
+  });
+});
