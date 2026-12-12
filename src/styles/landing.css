@@ -512,8 +512,11 @@ table.plain th.num {
 }
 
 .round button.pick {
-  all: unset;
+  appearance: none;
   box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
   display: flex;
   flex-direction: column;
