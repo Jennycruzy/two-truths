@@ -207,3 +207,20 @@ describe("rule: a limit that exists is wired at every call site", () => {
     await d.close();
   }, 30000);
 });
+
+describe("rule: a price is known before any model is called, at every call site", () => {
+  it("the background function checks the prices of the jury it is about to call, including the probe", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("netlify/functions/engine-run-background.mts", "utf8");
+    expect(src.indexOf("requirePrices(members")).toBeGreaterThan(-1);
+    expect(src.indexOf("requirePrices(members")).toBeLessThan(src.indexOf('if (body.stage === "jury-probe")'));
+  });
+  it("every function that calls a model through the engine checks prices first", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/lib/engine.ts", "utf8");
+    for (const fn of ["runExtract", "runRecord", "runJury", "runJuryRecord"]) {
+      const body = src.slice(src.indexOf(`export async function ${fn}(`));
+      expect(body.slice(0, 900), fn).toContain("requirePrices(");
+    }
+  });
+});

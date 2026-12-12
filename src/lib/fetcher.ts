@@ -121,7 +121,7 @@ export async function refusal(url: string, opts: Pick<FetchOptions, "fetchImpl" 
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") return "not an http address";
   if (u.username || u.password) return "address carries a login";
-  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const host = u.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) return "private host name";
   if (isLiteralIp(host)) return isPrivateAddress(host) ? "private address" : null;
   const resolver = opts.resolve ?? (opts.fetchImpl === globalThis.fetch ? dnsResolve : null);

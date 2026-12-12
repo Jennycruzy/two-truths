@@ -1,3 +1,4 @@
+import { requirePrices } from "../../src/lib/extract.ts";
 import type { Config } from "@netlify/functions";
 import { openDb } from "../../src/lib/db.ts";
 import { pageCapFrom, runCrawl, runExtract, runJury, runJuryRecord, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
@@ -71,6 +72,7 @@ export default async (req: Request) => {
       console.log("pair done", JSON.stringify(r));
     } else if (body.stage === "jury" || body.stage === "jury-record" || body.stage === "jury-probe") {
       const members = body.members ?? JURY_MEMBERS.map((m) => (m.id === "gpt" && body.gpt ? { ...m, model: body.gpt } : m));
+      requirePrices(members.map((m) => m.model));
       const call = async (member: JuryMember, system: string, user: string, maxTokens: number) => {
         const reply = await callModel(member.provider, member.model, user, maxTokens, env, { system, short: true });
         return { ok: reply.ok, text: reply.text, tokensIn: reply.tokensIn, tokensOut: reply.tokensOut, ms: reply.ms, error: reply.error };

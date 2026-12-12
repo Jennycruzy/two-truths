@@ -319,3 +319,18 @@ describe("addresses that wrap an IPv4 address", () => {
     for (const ip of ["::ffff:8.8.8.8", "64:ff9b::808:808", "64:ff9b::8.8.8.8", "2002:808:808::1", "::8.8.8.8"]) expect(isPrivateAddress(ip), ip).toBe(false);
   });
 });
+
+describe("rule: an address is judged in its canonical form, whatever way it is written", () => {
+  const none = { fetchImpl: (() => undefined) as never, resolve: async () => ["93.184.216.34"] };
+  it("refuses private hosts written as decimal, hex, octal, short, bracketed-IPv6 or trailing-dot forms", async () => {
+    for (const url of [
+      "http://2130706433/", "http://0x7f000001/", "http://0x7f.1/", "http://017700000001/", "http://127.1/", "http://10.1/",
+      "http://[::ffff:7f00:1]/", "http://[::127.0.0.1]/", "http://[64:ff9b::7f00:1]/", "http://[2002:7f00:1::]/", "http://[::1]/",
+      "http://localhost./", "http://LOCALHOST/", "http://a.localhost./", "http://metadata.internal./", "http://printer.local./",
+    ]) expect(await refusal(url, none), url).not.toBeNull();
+  });
+  it("lets a public host through, with or without a trailing dot", async () => {
+    expect(await refusal("https://docs.example.com./a", none)).toBeNull();
+    expect(await refusal("https://93.184.216.34/", none)).toBeNull();
+  });
+});
