@@ -5,6 +5,7 @@ import type { PageResult } from "./fetcher.ts";
 import { buildSnippets, filterStats, FILTER_VERSION, type Snippet } from "../core/snippets.ts";
 import type { VerifiedFact } from "../core/facts.ts";
 import type { PairCandidate, PairFact } from "../core/pair.ts";
+import { placeFacts } from "../core/position.ts";
 import { parseValueText, type NormQuantity } from "../core/units.ts";
 import type { CallLogEntry } from "./extract.ts";
 import type { JuryPair, Vote } from "../core/jury.ts";
@@ -111,10 +112,10 @@ export async function crawlSummary(db: Db, siteId: number): Promise<CrawlSummary
            coalesce(sum(snippet_count), 0)::int AS snippets,
            coalesce(sum(char_count), 0)::int AS before,
            coalesce(sum(snippet_chars), 0)::int AS after
-    FROM pages WHERE site_id = ${siteId}`;
+    FROM pages WHERE site_id = ${siteId} AND import_batch IS NULL`;
   const reasons = await db.sql<{ reason_code: string; n: number }>`
     SELECT coalesce(reason_code, 'unknown') AS reason_code, count(*)::int AS n FROM pages
-    WHERE site_id = ${siteId} AND status = 'not_read' GROUP BY 1 ORDER BY 2 DESC`;
+    WHERE site_id = ${siteId} AND import_batch IS NULL AND status = 'not_read' GROUP BY 1 ORDER BY 2 DESC`;
   return {
     listed: t.listed,
     read: t.read,
@@ -201,15 +202,16 @@ export async function saveFacts(
   complete: boolean,
 ): Promise<void> {
   await db.sql`DELETE FROM facts WHERE page_id = ${page.id} AND model = ${modelKey}`;
-  for (const f of facts) {
+  const places = placeFacts(facts.map((f) => ({ quote: f.quote, valueText: f.value, unit: f.unit || "", unitNorm: f.norm?.unit ?? null, attribute: f.attribute })));
+  for (const [i, f] of facts.entries()) {
     const pv = parseValueText(f.value);
     const n = f.norm;
     await db.sql`
       INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model,
-                         value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash)
+                         value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash, value_pos, value_occ)
       VALUES (${page.id}, ${page.sha}, ${f.subject}, ${f.attribute}, ${f.scope || null}, ${pv?.lo ?? null}, ${f.unit || null},
               ${n?.lo ?? null}, ${n?.unit ?? null}, ${f.quote}, ${f.quoteOffset}, ${modelKey},
-              ${f.value}, ${pv?.hi ?? null}, ${n?.hi ?? null}, ${n?.qualifier ?? null}, ${n?.dimension ?? null}, ${f.snippetHash})
+              ${f.value}, ${pv?.hi ?? null}, ${n?.hi ?? null}, ${n?.qualifier ?? null}, ${n?.dimension ?? null}, ${f.snippetHash}, ${places[i].pos}, ${places[i].occ})
       ON CONFLICT DO NOTHING`;
   }
   if (complete) {
@@ -439,12 +441,74 @@ export async function saveClash(
 }
 
 /**
- * The pair's identity for a person's check: for each side the page, the verified quote, where the number sits in the quote
- * and the number itself (spacing and thousands commas written one way by code), the two sides in a fixed order. No attribute,
- * scope or value wording from a model is in it, so re-reading the pages with a reworded answer puts each check back, and two
- * facts that share one table-row quote (Free and Pro) stay apart because their numbers sit in different places.
+ * The pair's identity for a person's check: for each side the page, the verified quote, where the fact's OWN number sits in
+ * that quote (found by code, by the unit that follows it; the occurrence index when several fit equally), the number and its
+ * unit as code reads them, the two sides in a fixed order. No attribute, scope or value wording from a model is in it, so a
+ * re-read with a reworded answer puts each check back, and two facts that share one quote and one number ("100 requests per
+ * minute and 100 MB of storage") stay apart because their units sit after different occurrences.
  */
-const PAIR_KEY_SQL = `hand_check_key(hand_check_side2(pa.url, fa.quote, fa.value_text), hand_check_side2(pb.url, fb.quote, fb.value_text))`;
+const SIDE_SQL = (p: string, f: string) => `hand_check_side3(${p}.url, ${f}.quote, ${f}.value_text, ${f}.value_pos, ${f}.value_occ, ${f}.unit_norm)`;
+const PAIR_KEY_SQL = `hand_check_key(${SIDE_SQL("pa", "fa")}, ${SIDE_SQL("pb", "fb")})`;
+const PAIR_KEY_V2_SQL = `hand_check_key(hand_check_side2(pa.url, fa.quote, fa.value_text), hand_check_side2(pb.url, fb.quote, fb.value_text))`;
+
+const rawSql = <T = unknown>(db: Db, text: string, ...values: unknown[]): PromiseLike<T[]> => {
+  const pieces = text.split(/\$\d+/);
+  return (db.sql as unknown as (s: TemplateStringsArray, ...v: unknown[]) => PromiseLike<T[]>)(Object.assign([...pieces], { raw: [...pieces] }) as unknown as TemplateStringsArray, ...values);
+};
+
+/**
+ * Works out, by code, where each fact's own number sits in its quote, for facts saved before that was recorded. Returns how
+ * many facts it filled in. Safe to repeat.
+ */
+export async function backfillValuePositions(db: Db): Promise<number> {
+  let done = 0;
+  for (;;) {
+    const pages = await db.sql<{ page_id: number; model: string }>`SELECT DISTINCT page_id, model FROM facts WHERE value_pos IS NULL LIMIT 200`;
+    if (pages.length === 0) return done;
+    const ids = JSON.stringify(pages.map((p) => [p.page_id, p.model]));
+    const rows = await db.sql<{ id: number; page_id: number; model: string; quote: string; value_text: string | null; unit: string | null; unit_norm: string | null; attribute: string }>`
+      SELECT f.id, f.page_id, f.model, f.quote, f.value_text, f.unit, f.unit_norm, f.attribute FROM facts f
+      WHERE (f.page_id, f.model) IN (SELECT (e->>0)::int, e->>1 FROM jsonb_array_elements(${ids}::jsonb) e) ORDER BY f.page_id, f.model, f.id`;
+    const out: { id: number; pos: number; occ: number }[] = [];
+    let start = 0;
+    while (start < rows.length) {
+      let end = start;
+      while (end < rows.length && rows[end].page_id === rows[start].page_id && rows[end].model === rows[start].model) end++;
+      const group = rows.slice(start, end);
+      const places = placeFacts(group.map((r) => ({ quote: r.quote, valueText: r.value_text ?? "", unit: r.unit ?? "", unitNorm: r.unit_norm, attribute: r.attribute })));
+      group.forEach((r, i) => out.push({ id: r.id, pos: places[i].pos, occ: places[i].occ }));
+      start = end;
+    }
+    await db.sql`UPDATE facts f SET value_pos = v.pos, value_occ = v.occ FROM jsonb_to_recordset(${JSON.stringify(out)}::jsonb) v(id int, pos int, occ int) WHERE f.id = v.id`;
+    done += out.length;
+  }
+}
+
+/**
+ * Puts every check keyed the earlier way (page, quote, first place the number appears) under the key each of its clashes has
+ * now. A check that matched several clashes is copied to each. A check with no clash keeps its old key until its pair is
+ * found again. Nothing is deleted. Safe to repeat.
+ */
+export async function rekeyHandChecks(db: Db): Promise<void> {
+  const [old] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM hand_checks WHERE length(pair_key) - length(replace(pair_key, E'\t', '')) = 6`;
+  if (old.n === 0) return;
+  await rawSql(db, `
+    WITH cur AS (
+      SELECT DISTINCT pr.site_id, ${PAIR_KEY_V2_SQL} AS k2, ${PAIR_KEY_SQL} AS k3
+      FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+      JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.site_id IS NOT NULL),
+    m AS (
+      SELECT h.id AS hid, h.site_id, h.kind, h.note, h.checked_at, cur.k3, row_number() OVER (PARTITION BY h.id ORDER BY cur.k3) AS rn
+      FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = h.pair_key
+      WHERE length(h.pair_key) - length(replace(h.pair_key, E'\t', '')) = 6 AND cur.k3 <> cur.k2),
+    copies AS (
+      INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at)
+      SELECT site_id, k3, kind, note, checked_at FROM m WHERE rn > 1 ON CONFLICT (site_id, pair_key) DO NOTHING RETURNING 1)
+    UPDATE hand_checks h SET pair_key = m.k3 FROM m
+    WHERE m.hid = h.id AND m.rn = 1
+      AND NOT EXISTS (SELECT 1 FROM hand_checks x WHERE x.site_id = h.site_id AND x.pair_key = m.k3)
+      AND m.hid = (SELECT min(m2.hid) FROM m m2 WHERE m2.site_id = m.site_id AND m2.k3 = m.k3 AND m2.rn = 1)`);
+}
 
 async function pairKey(db: Db, pairId: number): Promise<{ siteId: number; key: string } | null> {
   const sql = `SELECT pr.site_id AS site_id, ${PAIR_KEY_SQL} AS key FROM pairs pr
@@ -553,6 +617,8 @@ export async function juryCachePut(db: Db, hash: string, key: string, text: stri
 }
 
 export interface ClashSide {
+  /** The fact row this side is, so cards that share one fact are one card. */
+  factId?: number;
   url: string;
   title: string | null;
   quote: string;
@@ -590,13 +656,13 @@ export interface ClashView {
 
 export async function listClashes(db: Db, siteId: number, page: { offset: number; limit: number } = { offset: 0, limit: 1_000_000 }): Promise<ClashView[]> {
   const rows = await db.sql<{
-    id: number; pair_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
+    id: number; pair_id: number; a_id: number; b_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
     hand_checked: boolean; hand_checked_at: Date | string | null; checked_not_clash: boolean; check_note: string | null; grey_note: string | null; escalated: boolean;
     fix_text: string | null; fix_side: string | null; subject: string; attribute: string;
     a_url: string; a_title: string | null; a_quote: string; a_header: string | null; a_scope: string | null; a_value: string | null; a_unit: string | null; a_vn: number | null; a_un: string | null;
     b_url: string; b_title: string | null; b_quote: string; b_header: string | null; b_scope: string | null; b_value: string | null; b_unit: string | null; b_vn: number | null; b_un: string | null;
   }>`
-    SELECT c.id, c.pair_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.hand_checked_at, c.checked_not_clash,
+    SELECT c.id, c.pair_id, fa.id AS a_id, fb.id AS b_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.hand_checked_at, c.checked_not_clash,
            c.check_note, c.grey_note, c.escalated, c.fix_text, c.fix_side, fa.subject, fa.attribute,
            pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, sa.table_header AS a_header, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit, fa.value_norm AS a_vn, fa.unit_norm AS a_un,
            pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, sb.table_header AS b_header, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit, fb.value_norm AS b_vn, fb.unit_norm AS b_un
@@ -605,7 +671,7 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
     LEFT JOIN snippets sa ON sa.page_id = fa.page_id AND sa.hash = fa.snippet_hash AND sa.page_sha = fa.page_sha
     LEFT JOIN snippets sb ON sb.page_id = fb.page_id AND sb.hash = fb.snippet_hash AND sb.page_sha = fb.page_sha
-    WHERE pr.site_id = ${siteId}
+    WHERE pr.site_id = ${siteId} AND c.import_batch IS NULL AND pr.import_batch IS NULL AND fa.import_batch IS NULL AND fb.import_batch IS NULL
     ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id OFFSET ${page.offset} LIMIT ${page.limit}`;
   const pairIds = JSON.stringify(rows.map((r) => r.pair_id));
   const votes = await db.sql<{ pair_id: number; model: string; same_fact: boolean; same_scope: boolean; conflict: boolean; reason: string | null }>`
@@ -622,8 +688,8 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     handChecked: r.hand_checked, handCheckedAt: r.hand_checked_at ? new Date(r.hand_checked_at).toISOString() : null, checkedNotClash: r.checked_not_clash,
     checkNote: r.check_note, greyNote: r.grey_note, escalated: r.escalated,
     fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute,
-    a: { url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit, valueNorm: r.a_vn, unitNorm: r.a_un },
-    b: { url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit, valueNorm: r.b_vn, unitNorm: r.b_un },
+    a: { factId: r.a_id, url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit, valueNorm: r.a_vn, unitNorm: r.a_un },
+    b: { factId: r.b_id, url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit, valueNorm: r.b_vn, unitNorm: r.b_un },
     votes: byPair.get(r.pair_id) ?? [],
   }));
 }
@@ -650,7 +716,53 @@ export async function saveScan(db: Db, siteId: number, s: { pagesRead: number; p
 
 export async function lastScan(db: Db, siteId: number): Promise<{ reds: number; greys: number; credits: number; ended: string | null; kind: string } | null> {
   const rows = await db.sql<{ reds: number; greys: number; credits_used: number; ended: Date | string | null; kind: string }>`
-    SELECT reds, greys, credits_used, ended, kind FROM scans WHERE site_id = ${siteId} ORDER BY id DESC LIMIT 1`;
+    SELECT reds, greys, credits_used, ended, kind FROM scans WHERE site_id = ${siteId} AND import_batch IS NULL ORDER BY id DESC LIMIT 1`;
   const r = rows[0];
   return r ? { reds: r.reds, greys: r.greys, credits: Number(r.credits_used), ended: r.ended ? new Date(r.ended).toISOString() : null, kind: r.kind } : null;
+}
+
+const wordsOf = (t: string) => new Set((t.toLowerCase().match(/[a-z]{3,}/g) ?? []));
+const share = (fix: Set<string>, quote: string) => {
+  if (fix.size === 0) return 0;
+  const q = wordsOf(quote);
+  let n = 0;
+  for (const w of fix) if (q.has(w)) n++;
+  return n / fix.size;
+};
+
+/**
+ * A fix is a replacement sentence for one side's quote. For clashes whose pair was turned round without its side (an older
+ * migration did that), finds the side the sentence rewords by the words it shares with each quote, and sets fix_side to it
+ * when one quote is clearly closer than the stored side's. Returns how many it corrected. Safe to repeat.
+ */
+export async function repairFixSides(db: Db): Promise<number> {
+  const rows = await db.sql<{ id: number; fix_text: string; fix_side: string; a_quote: string; b_quote: string }>`
+    SELECT c.id, c.fix_text, c.fix_side, fa.quote AS a_quote, fb.quote AS b_quote
+    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id JOIN facts fa ON fa.id = pr.fact_a JOIN facts fb ON fb.id = pr.fact_b
+    WHERE c.fix_text IS NOT NULL AND c.fix_side IS NOT NULL`;
+  const wrong: { id: number; side: string }[] = [];
+  for (const r of rows) {
+    const fix = wordsOf(r.fix_text);
+    const sa = share(fix, r.a_quote);
+    const sb = share(fix, r.b_quote);
+    const closer = sa - sb >= 0.15 ? "a" : sb - sa >= 0.15 ? "b" : null;
+    if (closer && closer !== r.fix_side) wrong.push({ id: r.id, side: closer });
+  }
+  if (wrong.length > 0) await db.sql`UPDATE clashes c SET fix_side = v.side FROM jsonb_to_recordset(${JSON.stringify(wrong)}::jsonb) v(id int, side text) WHERE c.id = v.id`;
+  return wrong.length;
+}
+
+/** Where the next pairing run of a site starts, left by a run that stopped early. */
+export async function getPairCursor(db: Db, siteId: number): Promise<string | null> {
+  const [r] = await db.sql<{ c: string | null }>`SELECT pair_cursor AS c FROM sites WHERE id = ${siteId}`;
+  return r?.c ?? null;
+}
+export async function setPairCursor(db: Db, siteId: number, cursor: string | null): Promise<void> {
+  await db.sql`UPDATE sites SET pair_cursor = ${cursor} WHERE id = ${siteId}`;
+}
+
+/** The pairs already stored for a site, as `pairIdentity` writes them, so a run that stopped early carries on adding new ones. */
+export async function storedPairIdentities(db: Db, siteId: number): Promise<Set<string>> {
+  const rows = await db.sql<{ k: string }>`SELECT fact_a || '-' || fact_b AS k FROM pairs WHERE site_id = ${siteId}`;
+  return new Set(rows.map((r) => r.k));
 }
