@@ -192,7 +192,9 @@ describe("landingDue and the scheduled refresh", () => {
     expect(await landingDue(db, () => t)).toBe(true);
     await refreshLandingIfDue(db, opts(), () => t);
     expect(await landingDue(db, () => t + 3600_000)).toBe(false);
-    expect(await landingDue(db, () => t + 25 * 3600_000)).toBe(true);
+    expect(await landingDue(db, () => t + 19 * 3600_000)).toBe(false);
+    expect(await landingDue(db, () => t + 21 * 3600_000)).toBe(true);
+    expect(await landingDue(db, () => t + 23 * 3600_000)).toBe(true);
     await db.close();
   });
   it("waits longer after each failed attempt in a row", async () => {
@@ -229,6 +231,27 @@ describe("getCensusNumbers", () => {
     const n = await getCensusNumbers(db);
     expect(n.facts).toBe(0);
     expect(n.pagesRead).toBe(3);
+    await db.close();
+  });
+});
+
+describe("the landing refresh schedule", () => {
+  it("runs every hour, so a daily read is renewed after 20 hours and a back-off step of 1 hour can act", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("netlify/functions/landing-refresh.mts", "utf8");
+    expect(src).toContain('schedule: "@hourly"');
+    expect(src).not.toContain("@daily");
+  });
+  it("after three failures in a row waits 4 hours, then 8 hours after a fourth", async () => {
+    const db = await testDb();
+    const t = Date.now();
+    const down = opts({ "https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans.md": 503 });
+    for (let i = 0; i < 3; i++) await refreshLanding(db, down);
+    expect(await landingDue(db, () => t + 3 * 3600_000)).toBe(false);
+    expect(await landingDue(db, () => t + 5 * 3600_000)).toBe(true);
+    await refreshLanding(db, down);
+    expect(await landingDue(db, () => t + 7 * 3600_000)).toBe(false);
+    expect(await landingDue(db, () => t + 9 * 3600_000)).toBe(true);
     await db.close();
   });
 });

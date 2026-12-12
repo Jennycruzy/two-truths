@@ -264,8 +264,9 @@ export async function getCensusNumbers(db: Db): Promise<CensusNumbers> {
   return { sites: r.sites, pagesRead: r.pages, facts: r.facts, pairs: r.pairs };
 }
 
-const DAY = 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
+/** A good read is renewed after 20 hours: the refresh runs every hour, so the card is read about once a day, never every other day. */
+export const REFRESH_AFTER_MS = 20 * HOUR;
 
 /** What a page view shows: the stored card, read from the database and nothing else. */
 export async function loadLandingCard(db: Db): Promise<LandingCard | null> {
@@ -273,7 +274,7 @@ export async function loadLandingCard(db: Db): Promise<LandingCard | null> {
 }
 
 /**
- * Whether the card is due for a refresh: the last good read is over a day old, and the last attempts did not fail
+ * Whether the card is due for a refresh: the last good read is over 20 hours old, and the last attempts did not fail
  * recently. After each failed attempt in a row the wait doubles (1 h, 2 h, 4 h, up to 12 h).
  */
 export async function landingDue(db: Db, now: () => number = Date.now): Promise<boolean> {
@@ -281,7 +282,7 @@ export async function landingDue(db: Db, now: () => number = Date.now): Promise<
     SELECT ended, (stats ? 'error') AS failed FROM runs WHERE stage = 'landing' AND ended IS NOT NULL ORDER BY id DESC LIMIT 8`;
   if (recent.length === 0) return true;
   const last = new Date(recent[0].ended!).getTime();
-  if (!recent[0].failed) return now() - last > DAY;
+  if (!recent[0].failed) return now() - last > REFRESH_AFTER_MS;
   let failures = 0;
   for (const r of recent) {
     if (!r.failed) break;
