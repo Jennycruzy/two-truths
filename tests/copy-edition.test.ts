@@ -17,7 +17,7 @@ const run = promisify(execFile);
 type Db = Awaited<ReturnType<typeof testDb>>;
 
 /** A deployment's two routes over a database, as a local server. */
-function serve(db: Db, opts: { failImportAt?: number } = {}): Promise<{ server: Server; url: string; imports: () => number }> {
+function serve(db: Db, opts: { failImportAt?: number; failAfterWriteAt?: number } = {}): Promise<{ server: Server; url: string; imports: () => number }> {
   let imports = 0;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
@@ -37,7 +37,14 @@ function serve(db: Db, opts: { failImportAt?: number } = {}): Promise<{ server: 
         for await (const c of req) chunks.push(c as Buffer);
         imports++;
         if (opts.failImportAt === imports) return send(500, { ok: false, error: "the import failed" });
-        return send(200, { ok: true, ...(await importRows(db, JSON.parse(Buffer.concat(chunks).toString()))) });
+        const done = await importRows(db, JSON.parse(Buffer.concat(chunks).toString()));
+        // the rows are in, and the answer is lost
+        if (opts.failAfterWriteAt === imports) {
+          // a request that died part way has written rows but never reached the line that keeps its place
+          await db.sql`UPDATE import_batches SET progress = NULL`;
+          return send(500, { ok: false, error: "the request failed part way" });
+        }
+        return send(200, { ok: true, ...done });
       }
       send(404, {});
     } catch (e) {
@@ -579,6 +586,188 @@ describe("a copy that fails does not block a clean rerun, and a long copy keeps 
     expect(second.code).toBe(0);
     expect((await engineStatus(dst)).sites.map((s) => s.domain)).toEqual(["x.test"]);
     for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+describe("the landing card survives a copy whatever version of its pages the copy holds", () => {
+  const slots = [["landing-a", "Free plan on-schedule backup retention", "3 days"], ["landing-b", "Free plan backup retention", "7 days"], ["round-c", "Free plan on-schedule backup retention", "3 days "]] as const;
+
+  /** An edition whose first page also carries the landing card's three code facts, read at `sha` and `when`. */
+  async function withLanding(sha: string, when: string, wording: (slot: string) => string = (s) => s) {
+    const d = await filled();
+    const [pg] = await d.sql<{ id: number }>`SELECT id FROM pages WHERE status = 'read' ORDER BY id LIMIT 1`;
+    await d.sql`UPDATE facts SET page_sha = ${sha} WHERE page_id = ${pg.id}`;
+    await d.sql`UPDATE snippets SET page_sha = ${sha} WHERE page_id = ${pg.id}`;
+    await d.sql`UPDATE pages SET sha256 = ${sha}, fetched_at = ${when}::timestamptz WHERE id = ${pg.id}`;
+    for (const [slot, attr, shown] of slots) {
+      const quote = wording(`${shown.trim()} backup retention ${slot}`);
+      const [f] = await d.sql<{ id: number }>`
+        INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model, value_text, value_hi, value_norm_hi, qualifier, dimension)
+        VALUES (${pg.id}, ${sha}, 'Netlify Database', ${attr}, 'Free plan', 3, 'days', 259200, 's', ${quote}, 0, 'code', ${shown.trim()}, 3, 259200, 'exact', 'time') RETURNING id`;
+      await d.sql`INSERT INTO featured (slot, fact_id, shown) VALUES (${slot}, ${f.id}, ${shown})`;
+    }
+    return d;
+  }
+  const card = async (d: Db) => {
+    const c = await getLandingCard(d);
+    return c ? JSON.stringify([c.a.quote, c.b.quote, c.c?.quote ?? null]) : null;
+  };
+  const featuredCount = (d: Db) => count(d, "SELECT count(*)::int AS n FROM featured");
+
+  it("copy and target read the same version: nothing about the card changes", async () => {
+    const src = await withLanding("same", "2025-01-01T00:00:00Z");
+    const dst = await withLanding("same", "2025-01-01T00:00:00Z");
+    const before = await card(dst);
+    expect(before).not.toBeNull();
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(await card(dst)).toBe(before);
+    expect(await featuredCount(dst)).toBe(3);
+    await src.close();
+    await dst.close();
+  }, 120000);
+
+  it("the copy read an older version: the target keeps its page, card and facts", async () => {
+    const src = await withLanding("older", "2020-01-01T00:00:00Z");
+    const dst = await withLanding("newer", "2025-01-01T00:00:00Z");
+    const before = await card(dst);
+    const r = await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(r.skipped.facts).toBeGreaterThan(0);
+    expect(await card(dst)).toBe(before);
+    expect(await featuredCount(dst)).toBe(3);
+    await src.close();
+    await dst.close();
+  }, 120000);
+
+  it("the copy read a newer version with the same landing facts: the card is pointed at them and is never empty", async () => {
+    const src = await withLanding("fresh", "2026-06-01T00:00:00Z");
+    const dst = await withLanding("stale", "2025-01-01T00:00:00Z");
+    const before = await card(dst);
+    const result = await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(result.skipped.facts ?? 0).toBe(0);
+    expect(await card(dst)).toBe(before);
+    expect(await featuredCount(dst)).toBe(3);
+    // the card stands on the new version's facts, and no fact of the old version is left on that page
+    expect(await count(dst, "SELECT count(*)::int AS n FROM featured ft JOIN facts f ON f.id = ft.fact_id JOIN pages p ON p.id = f.page_id WHERE f.page_sha = p.sha256")).toBe(3);
+    expect(await count(dst, "SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE f.page_sha <> p.sha256")).toBe(0);
+    // a second copy of the same edition changes nothing
+    const snap = async () => JSON.stringify([await card(dst), await dst.sql`SELECT count(*)::int AS n FROM facts`, await dst.sql`SELECT count(*)::int AS n FROM pairs`, await dst.sql`SELECT slot, fact_id FROM featured ORDER BY slot`]);
+    const once = await snap();
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(await snap()).toBe(once);
+    await src.close();
+    await dst.close();
+  }, 120000);
+
+  it("the copy read a newer version that words the landing facts differently: the old facts and rows stay, the card is never empty", async () => {
+    const src = await withLanding("fresh2", "2026-06-01T00:00:00Z", (q) => `${q} reworded`);
+    const dst = await withLanding("stale2", "2025-01-01T00:00:00Z");
+    const before = await card(dst);
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(await card(dst)).toBe(before);
+    expect(await featuredCount(dst)).toBe(3);
+    await src.close();
+    await dst.close();
+  }, 120000);
+
+  it("the script run against such a target exits 0 and leaves the card", async () => {
+    const src = await withLanding("fresh3", "2026-06-01T00:00:00Z");
+    const dst = await withLanding("stale3", "2025-01-01T00:00:00Z");
+    const before = await card(dst);
+    const a = await serve(src);
+    const b = await serve(dst);
+    const r = await script(a.url, b.url, []);
+    expect(r.code, r.out).toBe(0);
+    expect(await card(dst)).toBe(before);
+    for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 120000);
+
+  it("what a copy brings is not in the cost until it is published, and is gone when it is abandoned", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const p = await payload(src);
+    expect(p.tables.model_calls.length).toBeGreaterThan(0);
+    const cost = async () => JSON.stringify((await engineStatus(dst)).model);
+    const empty = await cost();
+    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites, pages: p.tables.pages, runs: p.tables.runs, model_calls: p.tables.model_calls } });
+    expect(await count(dst, "SELECT count(*)::int AS n FROM model_calls WHERE import_batch IS NOT NULL")).toBeGreaterThan(0);
+    expect(await cost()).toBe(empty);
+    const [b] = await listBatches(dst);
+    await abandonBatch(dst, b.id);
+    expect(await count(dst, "SELECT count(*)::int AS n FROM model_calls")).toBe(0);
+    await importRows(dst, { ...p, fresh: true, publish: true });
+    expect(await cost()).not.toBe(empty);
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+
+describe("a first request that fails after it wrote its rows", () => {
+  it("leaves an open copy that --resume continues from the first table, with no loop and an exact message", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const a = await serve(src);
+    const b = await serve(dst, { failAfterWriteAt: 1 });
+    const first = await script(a.url, b.url, []);
+    expect(first.code).toBe(3);
+    expect(first.out).toContain("kept the open copy");
+    expect(first.out).toContain("--resume");
+    expect(await listBatches(dst)).toMatchObject([{ state: "open", progress: null }]);
+    // run again without --resume: refused, and told to resume (the open copy is this source's)
+    const plain = await script(a.url, b.url, []);
+    expect(plain.code).toBe(3);
+    expect(plain.out).toContain("Run the same command with --resume to continue it");
+    const resumed = await script(a.url, b.url, ["--resume"]);
+    expect(resumed.code, resumed.out).toBe(0);
+    expect((await engineStatus(dst)).sites.map((s) => s.domain)).toEqual(["x.test"]);
+    expect(await listBatches(dst)).toMatchObject([{ state: "published" }]);
+    for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 150000);
+
+  it("a failure that wrote nothing says to rerun, and --resume with nothing open starts the copy", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const a = await serve(src);
+    const b = await serve(dst, { failImportAt: 1 });
+    const first = await script(a.url, b.url, []);
+    expect(first.code).toBe(3);
+    expect(first.out).toContain("keeps nothing of this copy");
+    expect(first.out).not.toContain("with --resume to continue");
+    const resumed = await script(a.url, b.url, ["--resume"]);
+    expect(resumed.code, resumed.out).toBe(0);
+    for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 150000);
+});
+
+describe("an abandoned copy that was replacing a page", () => {
+  it("removes the snippets it brought for the page and its staged version, lists its sites, and leaves reads on the page's own snippets", async () => {
+    const src = await filled();
+    const dst = await filled();
+    const [pg] = await src.sql<{ url: string; sha256: string }>`SELECT p.url, p.sha256 FROM pages p WHERE EXISTS (SELECT 1 FROM snippets s WHERE s.page_id = p.id) ORDER BY p.id LIMIT 1`;
+    const [t] = await dst.sql<{ id: number }>`SELECT id FROM pages WHERE url = ${pg.url}`;
+    await dst.sql`UPDATE facts SET page_sha = 'mine' WHERE page_id = ${t.id}`;
+    await dst.sql`UPDATE snippets SET page_sha = 'mine' WHERE page_id = ${t.id}`;
+    await dst.sql`UPDATE pages SET sha256 = 'mine', fetched_at = '2020-01-01'::timestamptz WHERE id = ${t.id}`;
+    const own = JSON.stringify((await store.loadSnippets(dst, t.id)).map((s) => s.hash));
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites, pages: p.tables.pages, snippets: p.tables.snippets } });
+    const [open] = await listBatches(dst);
+    expect(open.sites).toEqual(["x.test"]);
+    expect(await count(dst, `SELECT count(*)::int AS n FROM snippets WHERE page_id = ${t.id} AND page_sha = '${pg.sha256}'`)).toBeGreaterThan(0);
+    // a read of the page sees only the snippets of the version the page holds
+    expect(JSON.stringify((await store.loadSnippets(dst, t.id)).map((s) => s.hash))).toBe(own);
+    await abandonBatch(dst, open.id);
+    expect(await count(dst, `SELECT count(*)::int AS n FROM snippets WHERE page_id = ${t.id} AND page_sha = '${pg.sha256}'`)).toBe(0);
+    expect(await count(dst, "SELECT count(*)::int AS n FROM import_page_swaps")).toBe(0);
+    expect(JSON.stringify((await store.loadSnippets(dst, t.id)).map((s) => s.hash))).toBe(own);
     await src.close();
     await dst.close();
   }, 120000);

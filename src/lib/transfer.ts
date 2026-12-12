@@ -49,7 +49,7 @@ export const TABLES: TableSpec[] = [
   { name: "runs", key: ["id"], batch: true, fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.stage", "{x}.started"] },
   { name: "model_cache", key: ["page_sha", "snippet_hash", "model"] },
   {
-    name: "model_calls", key: ["id"], fks: { run_id: "runs", page_id: "pages" }, soft: ["run_id", "page_id"],
+    name: "model_calls", key: ["id"], batch: true, fks: { run_id: "runs", page_id: "pages" }, soft: ["run_id", "page_id"],
     match: ["{x}.run_id", "{x}.model", "{x}.purpose", "{x}.at", "{x}.tokens_in", "{x}.tokens_out"],
   },
   { name: "featured", key: ["slot"], fks: { fact_id: "facts" } },
@@ -166,6 +166,8 @@ export interface BatchRow {
   last_seen: string;
   state: "open" | "stale" | "published" | "abandoned";
   rows: number;
+  /** The sites the copy brought in or holds. */
+  sites: string[];
   /** Where the copy has got to, as the script sent it. */
   progress: Record<string, unknown> | null;
 }
@@ -177,7 +179,9 @@ export async function listBatches(db: Db): Promise<BatchRow[]> {
            CASE WHEN b.published_at IS NOT NULL THEN 'published' WHEN b.abandoned_at IS NOT NULL THEN 'abandoned'
                 WHEN b.last_seen < NOW() - INTERVAL '${STALE_MINUTES} minutes' THEN 'stale' ELSE 'open' END AS state,
            ((SELECT count(*) FROM pages WHERE import_batch = b.id) + (SELECT count(*) FROM facts WHERE import_batch = b.id)
-            + (SELECT count(*) FROM pairs WHERE import_batch = b.id) + (SELECT count(*) FROM clashes WHERE import_batch = b.id))::int AS rows
+            + (SELECT count(*) FROM pairs WHERE import_batch = b.id) + (SELECT count(*) FROM clashes WHERE import_batch = b.id)
+            + (SELECT count(*) FROM model_calls WHERE import_batch = b.id))::int AS rows,
+           COALESCE((SELECT jsonb_agg(d ORDER BY d) FROM (SELECT s.domain AS d FROM sites s WHERE s.import_batch = b.id OR s.id IN (SELECT site_id FROM import_locks WHERE batch_id = b.id)) q), '[]'::jsonb) AS sites
     FROM import_batches b ORDER BY b.id DESC LIMIT 100`);
 }
 
@@ -186,11 +190,13 @@ const BATCH_TABLES = TABLES.filter((t) => t.batch).map((t) => t.name);
 /** Throws away what an unfinished copy brought in (rows tagged with it) and frees its sites. Rows the target already had are untouched. */
 export async function abandonBatch(db: Db, id: number): Promise<boolean> {
   const n = Math.trunc(id);
-  const dels = ["clashes", "pairs", "facts", "pages", "scans", "runs"].map((t, i) => `d${i} AS (DELETE FROM ${t} WHERE import_batch = ${n} AND EXISTS (SELECT 1 FROM b))`).join(", ");
+  const dels = ["clashes", "pairs", "facts", "model_calls", "pages", "scans", "runs"].map((t, i) => `d${i} AS (DELETE FROM ${t} WHERE import_batch = ${n} AND EXISTS (SELECT 1 FROM b))`).join(", ");
   const [r] = await query<{ n: number; source: string | null }>(db, `
     WITH b AS (UPDATE import_batches SET abandoned_at = NOW() WHERE id = ${n} AND published_at IS NULL AND abandoned_at IS NULL RETURNING id, source),
     ${dels},
     s AS (DELETE FROM sites WHERE import_batch = ${n} AND published_at IS NULL AND EXISTS (SELECT 1 FROM b)),
+    ds AS (DELETE FROM snippets x USING import_page_swaps sw WHERE sw.batch_id = ${n} AND x.page_id = sw.page_id AND x.page_sha = sw.row->>'sha256' AND EXISTS (SELECT 1 FROM b)),
+    dw AS (DELETE FROM import_page_swaps WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b)),
     l AS (DELETE FROM import_locks WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b))
     SELECT (SELECT count(*) FROM b)::int AS n, (SELECT source FROM b) AS source`);
   if (r.n === 0) return false;
@@ -209,17 +215,32 @@ async function publishBatch(db: Db, id: number): Promise<void> {
     s AS (UPDATE sites SET published_at = COALESCE(published_at, NOW()), import_batch = NULL WHERE import_batch = ${n} AND EXISTS (SELECT 1 FROM b)),
     sw AS (SELECT page_id, jsonb_populate_record(NULL::pages, row) AS r FROM import_page_swaps WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b)),
     swp AS (UPDATE pages p SET ${swapCols} FROM sw WHERE p.id = sw.page_id),
-    swf AS (DELETE FROM facts f USING sw WHERE f.page_id = sw.page_id AND f.page_sha IS DISTINCT FROM (sw.r).sha256),
+    -- A page a public card stands on (the landing card's facts are featured rows) keeps its card through a swap: each featured row
+    -- is pointed at the copy's matching fact on the new version; with no match the old fact and its row stay as they are.
+    fm AS (
+      SELECT DISTINCT ON (ft.slot) ft.slot, nf.id AS new_id
+      FROM featured ft JOIN facts o ON o.id = ft.fact_id JOIN sw ON sw.page_id = o.page_id
+      JOIN facts nf ON nf.page_id = o.page_id AND nf.page_sha = (sw.r).sha256 AND nf.model = o.model AND nf.quote = o.quote
+                   AND nf.attribute = o.attribute AND COALESCE(nf.scope, '') = COALESCE(o.scope, '')
+      WHERE o.page_sha IS DISTINCT FROM (sw.r).sha256 ORDER BY ft.slot, nf.id),
+    fp AS (UPDATE featured ft SET fact_id = fm.new_id, set_at = NOW() FROM fm WHERE ft.slot = fm.slot),
+    swf AS (DELETE FROM facts f USING sw WHERE f.page_id = sw.page_id AND f.page_sha IS DISTINCT FROM (sw.r).sha256
+              AND NOT EXISTS (SELECT 1 FROM featured ft WHERE ft.fact_id = f.id)),
     sws AS (DELETE FROM snippets x USING sw WHERE x.page_id = sw.page_id AND x.page_sha IS DISTINCT FROM (sw.r).sha256),
     ${clear},
     l AS (DELETE FROM import_locks WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b))
     SELECT count(*)::int AS n FROM b`);
+  // The old versions' facts that no featured row stands on any more (those rows were just pointed at the new facts).
+  await query(db, `
+    DELETE FROM facts f USING pages p
+    WHERE p.id = f.page_id AND p.id IN (SELECT page_id FROM import_page_swaps WHERE batch_id = ${n})
+      AND f.page_sha IS DISTINCT FROM p.sha256 AND NOT EXISTS (SELECT 1 FROM featured ft WHERE ft.fact_id = f.id)`);
 }
 
 /** True when a batch has brought in no row at all. */
 async function batchIsEmpty(db: Db, id: number): Promise<boolean> {
   const n = Math.trunc(id);
-  const [r] = await query<{ n: number }>(db, `SELECT (${["sites", "pages", "facts", "pairs", "clashes", "scans", "runs"].map((t) => `(SELECT count(*) FROM ${t} WHERE import_batch = ${n})`).join(" + ")} + (SELECT count(*) FROM import_page_swaps WHERE batch_id = ${n}))::int AS n`);
+  const [r] = await query<{ n: number }>(db, `SELECT (${["sites", "pages", "facts", "pairs", "clashes", "scans", "runs", "model_calls"].map((t) => `(SELECT count(*) FROM ${t} WHERE import_batch = ${n})`).join(" + ")} + (SELECT count(*) FROM import_page_swaps WHERE batch_id = ${n}))::int AS n`);
   return r.n === 0;
 }
 

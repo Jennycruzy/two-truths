@@ -4,7 +4,7 @@ import { testDb } from "./helpers/db.ts";
 import * as store from "../src/lib/store.ts";
 
 /** The tables whose rows a copy tags with its batch, and so must be filtered by every query a public page or route runs. */
-const TAGGED = "pages|facts|pairs|clashes|scans|runs";
+const TAGGED = "pages|facts|pairs|clashes|scans|runs|model_calls";
 const KEYWORDS = new Set(["ON", "WHERE", "JOIN", "LEFT", "ORDER", "GROUP", "AND", "USING", "INNER", "SET"]);
 
 /** The text of one exported function, or a whole file. */
@@ -39,7 +39,8 @@ describe("every query a public page or route runs ignores rows of an unpublished
     ["src/lib/store.ts", "lastScan", "the latest scan numbers"],
     ["src/lib/landing.ts", "getLandingCard", "the landing card"],
     ["src/lib/landing.ts", "getCensusNumbers", "the census numbers"],
-    ["src/lib/status.ts", undefined, "the status"],
+    ["src/lib/store.ts", "callTotals", "the cost the engine counts"],
+    ["src/lib/status.ts", undefined, "the status and its cost"],
     ["src/pages/api/engine/status.ts", undefined, "the status route"],
   ];
   for (const [file, fn, what] of queries) {

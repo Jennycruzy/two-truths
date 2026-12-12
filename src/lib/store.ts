@@ -151,7 +151,7 @@ export async function pendingPages(db: Db, siteId: number, modelKey: string): Pr
 
 export async function loadSnippets(db: Db, pageId: number): Promise<Snippet[]> {
   const rows = await db.sql<{ idx: number; hash: string; kind: Snippet["kind"]; heading_path: string[]; table_header: string | null; text: string; text_offset: number; lead: string | null }>`
-    SELECT idx, hash, kind, heading_path, table_header, text, text_offset, lead FROM snippets WHERE page_id = ${pageId} ORDER BY idx`;
+    SELECT idx, hash, kind, heading_path, table_header, text, text_offset, lead FROM snippets WHERE page_id = ${pageId} AND page_sha = (SELECT sha256 FROM pages WHERE id = ${pageId}) ORDER BY idx`;
   return rows.map((r) => ({
     idx: r.idx,
     hash: r.hash,
@@ -190,7 +190,7 @@ export interface CallTotals {
 export async function callTotals(db: Db, model: string): Promise<CallTotals> {
   const [r] = await db.sql<{ calls: number; tin: number; tout: number }>`
     SELECT count(*)::int AS calls, coalesce(sum(tokens_in), 0)::int AS tin, coalesce(sum(tokens_out), 0)::int AS tout
-    FROM model_calls WHERE model = ${model} AND purpose = 'extract'`;
+    FROM model_calls WHERE model = ${model} AND purpose = 'extract' AND import_batch IS NULL`;
   return { calls: r.calls, tokensIn: r.tin, tokensOut: r.tout };
 }
 
@@ -209,10 +209,10 @@ export async function saveFacts(
     const n = f.norm;
     await db.sql`
       INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model,
-                         value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash, value_pos, value_occ)
+                         value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash, value_pos, value_occ, pos_version)
       VALUES (${page.id}, ${page.sha}, ${f.subject}, ${f.attribute}, ${f.scope || null}, ${pv?.lo ?? null}, ${f.unit || null},
               ${n?.lo ?? null}, ${n?.unit ?? null}, ${f.quote}, ${f.quoteOffset}, ${modelKey},
-              ${f.value}, ${pv?.hi ?? null}, ${n?.hi ?? null}, ${n?.qualifier ?? null}, ${n?.dimension ?? null}, ${f.snippetHash}, ${places[i].pos}, ${places[i].occ})
+              ${f.value}, ${pv?.hi ?? null}, ${n?.hi ?? null}, ${n?.qualifier ?? null}, ${n?.dimension ?? null}, ${f.snippetHash}, ${places[i].pos}, ${places[i].occ}, ${POSITION_VERSION})
       ON CONFLICT DO NOTHING`;
   }
   if (complete) {
@@ -448,6 +448,9 @@ export async function saveClash(
  * re-read with a reworded answer puts each check back, and two facts that share one quote and one number ("100 requests per
  * minute and 100 MB of storage") stay apart because their units sit after different occurrences.
  */
+/** Bumped when the rules that place a fact's own number change; facts placed by older rules are placed again. */
+export const POSITION_VERSION = 2;
+
 const SIDE_SQL = (p: string, f: string) => `hand_check_side4(${p}.url, ${f}.quote, ${f}.value_text, ${f}.value_pos, ${f}.value_occ, ${f}.unit_norm, ${f}.attribute, ${f}.scope)`;
 const PAIR_KEY_SQL = `hand_check_key(${SIDE_SQL("pa", "fa")}, ${SIDE_SQL("pb", "fb")})`;
 const PAIR_KEY_V2_SQL = `hand_check_key(hand_check_side2(pa.url, fa.quote, fa.value_text), hand_check_side2(pb.url, fb.quote, fb.value_text))`;
@@ -463,9 +466,17 @@ const rawSql = <T = unknown>(db: Db, text: string, ...values: unknown[]): Promis
  */
 export async function backfillValuePositions(db: Db): Promise<number> {
   let done = 0;
+  // The key of every pair that has a fact to place again, taken before any place changes (kept if an earlier run stopped half way).
+  await rawSql(db, `
+    INSERT INTO pair_keys_before (pair_id, site_id, k)
+    SELECT pr.id, pr.site_id, ${PAIR_KEY_SQL}
+    FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    WHERE pr.site_id IS NOT NULL AND (fa.pos_version < ${POSITION_VERSION} OR fb.pos_version < ${POSITION_VERSION})
+    ON CONFLICT (pair_id) DO NOTHING`);
   for (;;) {
-    const pages = await db.sql<{ page_id: number; model: string }>`SELECT DISTINCT page_id, model FROM facts WHERE value_pos IS NULL LIMIT 200`;
-    if (pages.length === 0) return done;
+    const pages = await db.sql<{ page_id: number; model: string }>`SELECT DISTINCT page_id, model FROM facts WHERE pos_version < ${POSITION_VERSION} LIMIT 200`;
+    if (pages.length === 0) break;
     const ids = JSON.stringify(pages.map((p) => [p.page_id, p.model]));
     const rows = await db.sql<{ id: number; page_id: number; model: string; quote: string; value_text: string | null; unit: string | null; unit_norm: string | null; attribute: string; subject: string; scope: string | null; header: string | null }>`
       SELECT f.id, f.page_id, f.model, f.quote, f.value_text, f.unit, f.unit_norm, f.attribute, f.subject, f.scope, sn.table_header AS header FROM facts f
@@ -481,9 +492,37 @@ export async function backfillValuePositions(db: Db): Promise<number> {
       group.forEach((r, i) => out.push({ id: r.id, pos: places[i].pos, occ: places[i].occ }));
       start = end;
     }
-    await db.sql`UPDATE facts f SET value_pos = v.pos, value_occ = v.occ FROM jsonb_to_recordset(${JSON.stringify(out)}::jsonb) v(id int, pos int, occ int) WHERE f.id = v.id`;
+    await db.sql`UPDATE facts f SET value_pos = v.pos, value_occ = v.occ, pos_version = ${POSITION_VERSION} FROM jsonb_to_recordset(${JSON.stringify(out)}::jsonb) v(id int, pos int, occ int) WHERE f.id = v.id`;
     done += out.length;
   }
+  await moveChecksToNewKeys(db);
+  return done;
+}
+
+/**
+ * Moves each hand check from the key its pair had before its facts were placed again to the key it has now. A check whose old
+ * key now fits several pairs stays on one and is copied to the others; nothing is deleted.
+ */
+async function moveChecksToNewKeys(db: Db): Promise<void> {
+  const [t] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM pair_keys_before`;
+  if (t.n === 0) return;
+  await rawSql(db, `
+    WITH cur AS (
+      SELECT DISTINCT bf.site_id, bf.k AS k2, ${PAIR_KEY_SQL} AS k3
+      FROM pair_keys_before bf JOIN pairs pr ON pr.id = bf.pair_id
+      JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+      JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id),
+    m AS (
+      SELECT h.id AS hid, h.site_id, h.kind, h.note, h.checked_at, cur.k3,
+             row_number() OVER (PARTITION BY h.id ORDER BY (cur.k3 <> cur.k2), cur.k3) AS rn
+      FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = h.pair_key),
+    copies AS (
+      INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at)
+      SELECT site_id, k3, kind, note, checked_at FROM m WHERE rn > 1 ON CONFLICT (site_id, pair_key) DO NOTHING RETURNING 1)
+    UPDATE hand_checks h SET pair_key = m.k3 FROM m
+    WHERE m.hid = h.id AND m.rn = 1 AND m.k3 <> h.pair_key
+      AND NOT EXISTS (SELECT 1 FROM hand_checks x WHERE x.site_id = h.site_id AND x.pair_key = m.k3)`);
+  await db.sql`DELETE FROM pair_keys_before`;
 }
 
 /**

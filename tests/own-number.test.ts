@@ -95,7 +95,7 @@ describe("a hand check belongs to the fact's own number, not the first place tha
     await store.handCheck(d, t.mb, { action: "confirm" });
     const keyNow = (await d.sql<{ pair_key: string }>`SELECT pair_key FROM hand_checks`)[0].pair_key;
     // as it was before: no positions, and a key made from the first place the number appears
-    await d.sql`UPDATE facts SET value_pos = NULL, value_occ = NULL`;
+    await d.sql`UPDATE facts SET value_pos = NULL, value_occ = NULL, pos_version = 0`;
     const [{ old }] = await d.sql<{ old: string }>`
       SELECT hand_check_key(hand_check_side2(pa.url, fa.quote, fa.value_text), hand_check_side2(pb.url, fb.quote, fb.value_text)) AS old
       FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.id = ${t.mbPair}`;
@@ -218,4 +218,94 @@ describe("the own occurrence is chosen by code from the text, never from the ord
       parts.forEach((p, i) => { if (base[i].occ === 0) expect(quote.toLowerCase().slice(base[i].pos - 1).startsWith(p.n)).toBe(true); });
     }
   });
+});
+
+describe("clauses: a number takes the words of its own clause, subject first", () => {
+  const norm = (value: string, unit: string, attribute: string) => normaliseFactValue(value, unit, attribute)?.unit ?? null;
+  const fact = (quote: string, attribute: string, value: string, unit: string, extra: Partial<Parameters<typeof placeFacts>[0][number]> = {}) => ({ quote, valueText: value, unit, unitNorm: norm(value, unit, attribute), attribute, ...extra });
+  const at = (quote: string, needle: string) => quote.toLowerCase().indexOf(needle) + 1;
+
+  it("words that start the next clause do not count for the number before them", () => {
+    const q = "Logs are kept 7 days, metrics 7 days";
+    for (const order of [[0, 1], [1, 0]]) {
+      const f = [fact(q, "logs retention", "7", "days"), fact(q, "metrics retention", "7", "days")];
+      const placed = placeFacts(order.map((i) => f[i]));
+      order.forEach((i, k) => expect(placed[k], `order ${order}`).toEqual({ pos: i === 0 ? at(q, "7 days,") : at(q, "7 days") + q.toLowerCase().slice(q.toLowerCase().indexOf("7 days,") + 7).indexOf("7 days") + 7, occ: 0 }));
+    }
+  });
+  it("two clauses joined by while: the subject before each number wins", () => {
+    const q = "Free keeps backups 7 days while Pro keeps snapshots 7 days";
+    const placed = placeFacts([fact(q, "snapshots kept", "7", "days"), fact(q, "backups kept", "7", "days")]);
+    expect(placed[0]).toEqual({ pos: q.toLowerCase().lastIndexOf("7 days") + 1, occ: 0 });
+    expect(placed[1]).toEqual({ pos: q.toLowerCase().indexOf("7 days") + 1, occ: 0 });
+  });
+  it("attack: random two-clause sentences with one value, any order, each fact on its own clause", () => {
+    let seed = 5;
+    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const nouns = ["backups", "snapshots", "archives", "journals", "metrics", "traces"];
+    const glue = [", ", "; ", " and ", " while ", " whereas ", ". "];
+    for (let i = 0; i < 200; i++) {
+      const a = nouns[rnd(3)];
+      const b = nouns[3 + rnd(3)];
+      const q = `${a} are kept 30 days${glue[rnd(glue.length)]}${b} are kept 30 days`;
+      const fa = fact(q, `${a} kept`, "30", "days");
+      const fb = fact(q, `${b} kept`, "30", "days");
+      const [pa, pb] = placeFacts(rnd(2) ? [fa, fb] : [fb, fa]).map((x, k, all) => x);
+      const swapped = placeFacts([fb, fa]);
+      expect(placeFacts([fa, fb])[0], q).toEqual(swapped[1]);
+      expect(placeFacts([fa, fb])[0].pos, q).toBeLessThan(placeFacts([fa, fb])[1].pos);
+      expect(pa.occ + pb.occ).toBe(0);
+    }
+  });
+  it("a column matches by whole header word: Pro is not Production", () => {
+    const q = "Retention | 7 days | 7 days";
+    const header = "Feature | Production | Pro";
+    const pro = fact(q, "retention", "7", "days", { scope: "Pro plan", tableHeader: header });
+    expect(placeFacts([pro])[0]).toEqual({ pos: q.toLowerCase().lastIndexOf("7 days") + 1, occ: 0 });
+  });
+  it("125k and 2M are found where they stand", () => {
+    const q = "Free: 125k requests and 125 MB of storage";
+    expect(placeFacts([fact(q, "requests", "125k", "requests")])[0].pos).toBe(at(q, "125k"));
+    expect(placeFacts([fact(q, "storage", "125", "MB")])[0].pos).toBe(at(q, "125 mb"));
+  });
+});
+
+
+describe("facts placed by older rules are placed again and their checks move with them", () => {
+  it("a stale place is corrected for every fact, the check follows the new key, and nothing is deleted", async () => {
+    const d = await testDb();
+    const t = await sharedNumber(d);
+    await store.handCheck(d, t.mb, { action: "not_clash", note: "kept" });
+    const [{ k: keyNow }] = await d.sql<{ k: string }>`SELECT pair_key AS k FROM hand_checks`;
+    const placesNow = JSON.stringify(await d.sql`SELECT id, value_pos, value_occ FROM facts ORDER BY id`);
+    // placed by the earlier rules: a wrong place on every fact, and the check keyed by it
+    await d.sql`UPDATE facts SET value_pos = value_pos + 1, pos_version = 1`;
+    const [{ stale }] = await d.sql<{ stale: string }>`
+      SELECT hand_check_key(hand_check_side4(pa.url, fa.quote, fa.value_text, fa.value_pos, fa.value_occ, fa.unit_norm, fa.attribute, fa.scope), hand_check_side4(pb.url, fb.quote, fb.value_text, fb.value_pos, fb.value_occ, fb.unit_norm, fb.attribute, fb.scope)) AS stale
+      FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.id = ${t.mbPair}`;
+    expect(stale).not.toBe(keyNow);
+    await d.sql`UPDATE hand_checks SET pair_key = ${stale}`;
+    expect(await store.backfillValuePositions(d)).toBeGreaterThan(0);
+    expect(JSON.stringify(await d.sql`SELECT id, value_pos, value_occ FROM facts ORDER BY id`)).toBe(placesNow);
+    const rows = await d.sql<{ pair_key: string; note: string }>`SELECT pair_key, note FROM hand_checks`;
+    expect(rows).toEqual([{ pair_key: keyNow, note: "kept" }]);
+    expect((await d.sql`SELECT 1 FROM pair_keys_before`).length).toBe(0);
+    expect((await t.list()).find((c) => c.id === t.mb)).toMatchObject({ checkedNotClash: true });
+    expect(await store.backfillValuePositions(d)).toBe(0);
+    await d.close();
+  }, 30000);
+});
+
+describe("migration 0023 can be run again", () => {
+  it("leaves the facts, positions and hand checks exactly as they were", async () => {
+    const { readFileSync } = await import("node:fs");
+    const d = await testDb();
+    const t = await sharedNumber(d);
+    await store.handCheck(d, t.mb, { action: "not_clash", note: "n" });
+    const snap = async () => JSON.stringify([await d.sql`SELECT id, value_pos, value_occ, pos_version FROM facts ORDER BY id`, await d.sql`SELECT pair_key, kind, note FROM hand_checks ORDER BY id`]);
+    const before = await snap();
+    await d.exec(readFileSync("netlify/database/migrations/0023_position_version_call_batch.sql", "utf8"));
+    expect(await snap()).toBe(before);
+    await d.close();
+  }, 30000);
 });

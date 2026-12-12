@@ -3,7 +3,13 @@
 // owns that occurrence. When the unit does not settle it, the table column or the nearest attribute words do.
 import { normaliseFactValue, parseValueText } from "./units.ts";
 
-const NUMBER = /\d+(?:,\d{3})*(?:\.\d+)?/g;
+// A number, with a glued k or M suffix ("125k", "2M") but not a unit that starts with those letters ("5MB").
+const NUMBER = /\d+(?:,\d{3})*(?:\.\d+)?(?:[kKmM](?![a-zA-Z]))?/g;
+const valueOf = (hit: string): number[] => {
+  const m = /^(\d+(?:,\d{3})*(?:\.\d+)?)([kKmM])?$/.exec(hit)!;
+  const n = Number(m[1].replace(/,/g, ""));
+  return m[2] ? [n * (m[2].toLowerCase() === "k" ? 1e3 : 1e6), n] : [n];
+};
 
 /** The quote as the key writes it: lower case, runs of spaces made one. */
 export const foldQuote = (q: string): string => q.toLowerCase().replace(/\s+/g, " ");
@@ -66,6 +72,9 @@ function unitScore(after: string, token: string, f: PlaceInput): number {
 
 const wordsOf = (s: string) => (s.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !["that", "this", "with", "from", "their", "which", "each", "plan", "tier"].includes(w));
 
+/** The words of a header cell or a scope, case-folded; a column matches a scope by whole words, never by part of one ("pro" is not "production"). */
+const tokensOf = (t: string): string[] => (t.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+
 function cellIndex(nq: string, at: number): number {
   return nq.slice(0, at).split(" | ").length - 1;
 }
@@ -73,7 +82,7 @@ function cellIndex(nq: string, at: number): number {
 function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: boolean } {
   const v = parseValueText(f.valueText);
   if (!v) return { spots: [], settled: true };
-  const hits = [...nq.matchAll(NUMBER)].filter((m) => Number(m[0].replace(/,/g, "")) === v.lo);
+  const hits = [...nq.matchAll(NUMBER)].filter((m) => valueOf(m[0]).includes(v.lo));
   if (hits.length === 0) return { spots: [], settled: true };
   const scored = hits.map((m) => ({ at: m.index!, score: unitScore(nq.slice(m.index! + m[0].length), m[0], f) }));
   const best = Math.max(...scored.map((h) => h.score));
@@ -87,36 +96,36 @@ function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: bool
   if (cells.length > 1 && header.length === cells.length && scope) {
     const byColumn = pick.filter((at) => {
       const h = header[cellIndex(nq, at)] ?? "";
-      return h !== "" && (scope.includes(h) || h.includes(scope));
+      return h !== "" && (h === scope || tokensOf(h).every((t) => tokensOf(scope).includes(t)));
     });
     if (byColumn.length === 1) return { spots: byColumn, settled: true };
     if (byColumn.length > 1) pick = byColumn;
   }
 
-  // prose: each word of the fact's own attribute or subject belongs to the occurrence it stands closest to (measured from the edge
-  // of "number unit"); the occurrence that owns the most of the fact's words, and then stands nearest them, is the fact's own
+  // prose: a number's own words are the ones in its own clause (clauses end at "," ";" "." and, while, whereas, but, or a table
+  // cell), and the subject usually comes before the value, so words before the number rank first
   const words = [...new Set([...wordsOf(f.attribute), ...wordsOf(f.subject ?? "")])];
-  const spans = pick.map((at) => ({ at, end: at + (/^\S+(?:\s+\S+)?/.exec(nq.slice(at))?.[0].length ?? 1) }));
-  const dist = (w: number, h: { at: number; end: number }) => (w < h.at ? h.at - w : Math.max(0, w - h.end));
-  const owned = spans.map(() => ({ n: 0, d: 0 }));
-  for (const w of words) {
-    for (const m of nq.matchAll(new RegExp(`\\b${w}`, "g"))) {
-      const ds = spans.map((h) => dist(m.index!, h));
-      const best = Math.min(...ds);
-      const owners = ds.flatMap((d, i) => (d === best ? [i] : []));
-      if (owners.length === 1) {
-        owned[owners[0]].n++;
-        owned[owners[0]].d += best;
+  const cuts = [...nq.matchAll(/[,;.|]|\b(?:and|while|whereas|but)\b/g)].map((m) => m.index!);
+  const clauseOf = (i: number) => cuts.filter((c) => c < i).length;
+  const own = pick.map((at) => {
+    const c = clauseOf(at);
+    let before = 0;
+    let after = 0;
+    for (const w of words) {
+      for (const m of nq.matchAll(new RegExp(`\\b${w}`, "g"))) {
+        if (clauseOf(m.index!) !== c) continue;
+        if (m.index! < at) before++;
+        else after++;
       }
     }
-  }
-  if (owned.some((o) => o.n > 0)) {
-    const top = Math.max(...owned.map((o) => o.n));
-    const lead = owned.flatMap((o, i) => (o.n === top ? [i] : []));
-    const nearest = Math.min(...lead.map((i) => owned[i].d));
-    const winners = lead.filter((i) => owned[i].d === nearest);
-    if (winners.length === 1) return { spots: [spans[winners[0]].at], settled: true };
-    pick = winners.map((i) => spans[i].at);
+    return { at, before, after };
+  });
+  if (own.some((o) => o.before + o.after > 0)) {
+    const score = (o: { before: number; after: number }) => (o.before > 0 ? 1000 + o.before : 0) + o.after;
+    const top = Math.max(...own.map(score));
+    const winners = own.filter((o) => score(o) === top);
+    if (winners.length === 1) return { spots: [winners[0].at], settled: true };
+    pick = winners.map((o) => o.at);
   }
   return { spots: pick, settled: false };
 }

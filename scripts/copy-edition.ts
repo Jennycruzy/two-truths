@@ -65,8 +65,12 @@ let resuming = false;
 if (args.includes("--resume")) {
   const open = await openBatch();
   const saved = open?.progress ?? null;
-  if (!saved) console.log("\nThe target has no open copy from this source to resume; starting from the first table.");
-  else if (saved.newestScan !== sourceBefore.newestScan) {
+  if (!open) console.log("\nThe target has no open copy from this source to resume; starting from the first table.");
+  else if (!saved) {
+    // The first request failed after it had written rows: the open copy has no place kept yet, so it goes on from the first table.
+    resuming = true;
+    console.log("\nThe open copy on the target has not reported a place yet; resuming from the first table.");
+  } else if (saved.newestScan !== sourceBefore.newestScan) {
     console.error(`\nThe source has changed since the earlier copy stopped (a newer scan), so it cannot be resumed. Abandon the open copy (POST ${to}/api/engine/import-batches with {"abandon": ${open!.id}}) and run without --resume.`);
     process.exit(1);
   } else {
@@ -85,7 +89,6 @@ let rowsInBatch = 0;
 let endsAt: Progress | null = null;
 const sent: Record<string, { inserted: number; existing: number }> = {};
 let firstRequest = !resuming;
-let accepted = false;
 
 async function flush(last = false) {
   if (rowsInBatch === 0 && !last) return;
@@ -94,7 +97,6 @@ async function flush(last = false) {
     existing: Record<string, number>;
   };
   firstRequest = false;
-  accepted = true;
   for (const t of Object.keys(r.inserted)) {
     sent[t] ??= { inserted: 0, existing: 0 };
     sent[t].inserted += r.inserted[t];
@@ -130,8 +132,16 @@ try {
   const msg = e instanceof Error ? e.message : String(e);
   console.error(`\nThe copy stopped: ${msg}`);
   if (/answered 409/.test(msg)) {
-    console.error("\nThe target already has an open copy that blocks this one. Run the same command with --resume to continue it, or abandon it and run again (see the message above).");
-    process.exit(3);
+    let mine: OpenBatch | null = null;
+    try {
+      mine = await openBatch();
+    } catch {
+      // the target cannot be asked; the plain text below still tells what to do
+    }
+    console.error(mine
+      ? "\nThe target has an open copy from this source. Run the same command with --resume to continue it."
+      : `\nAnother copy holds one of these sites on the target. Wait for it, or abandon it (POST ${to}/api/engine/import-batches with {"abandon": <batch id>}, ids from GET ${to}/api/engine/import-batches), then run the same command again.`);
+  process.exit(3);
   }
   console.error("Nothing the copy brought in is shown on the public pages until its last request succeeds.");
   try {
@@ -139,9 +149,16 @@ try {
   } catch {
     console.error("The target could not be read to show its counts.");
   }
-  console.error(accepted || resuming
-    ? "\nThe target kept the open copy and where it got to. Run the same command with --resume to continue."
-    : "\nNo request was accepted and the target keeps nothing of this copy. Fix the cause and run the same command again.");
+  // Say what is true on the target now: an open copy can be resumed, and with none a plain rerun is the way.
+  let open: OpenBatch | null = null;
+  try {
+    open = await openBatch();
+  } catch {
+    console.error("The target could not be asked whether it keeps an open copy; run the same command with --resume, which starts again if there is none.");
+  }
+  console.error(open
+    ? "\nThe target kept the open copy. Run the same command with --resume to continue it."
+    : "\nThe target keeps nothing of this copy. Fix the cause and run the same command again.");
   process.exit(3);
 }
 const targetAfter = await counts(to, toToken);

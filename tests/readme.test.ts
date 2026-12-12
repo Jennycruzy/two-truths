@@ -39,6 +39,10 @@ describe("README claims", () => {
     expect(readme).toContain("hand_check_side3");
     expect(readme).toContain("every request of a copy renews its lock");
     expect(readme).toContain("no scheduled job does it");
+    expect(readme).toContain("except for two facts that nothing in the text tells apart");
+    expect(readme).toContain("one that fails after it wrote rows leaves an open copy");
+    expect(readme).toContain("the model-call cost and credits");
+    expect(readme).toContain("the landing card is kept");
     expect(readme).toContain("even when one bucket alone is bigger than a run's budget");
     expect(readme).not.toContain("gives its first part each run");
     expect(readme).not.toContain("where the number sits in the quote");

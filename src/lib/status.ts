@@ -69,7 +69,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
   }
   const perModel = await db.sql<{ model: string; calls: number; tin: number; tout: number }>`
     SELECT model, count(*)::int AS calls, coalesce(sum(tokens_in), 0)::int AS tin, coalesce(sum(tokens_out), 0)::int AS tout
-    FROM model_calls GROUP BY model ORDER BY model`;
+    FROM model_calls WHERE import_batch IS NULL GROUP BY model ORDER BY model`;
   const priced = sumCostUsd(perModel.map((m) => ({ model: m.model, tokensIn: m.tin, tokensOut: m.tout })));
   const usd = priced.usd;
   const byModel = perModel.map((m) => ({ model: m.model, calls: m.calls, tokensIn: m.tin, tokensOut: m.tout, priced: hasPrice(m.model.split("/")[0]) }));
