@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildRound, dayValues, getCensusNumbers, getLandingCard, lastLandingCheck, loadLandingCard, refreshLanding, SOURCES } from "../src/lib/landing.ts";
+import { buildRound, dayValues, getCensusNumbers, getLandingCard, landingDue, lastLandingCheck, loadLandingCard, refreshLanding, refreshLandingIfDue, SOURCES } from "../src/lib/landing.ts";
 import { parseMarkdown } from "../src/core/markdown.ts";
 import { layoutPage } from "../src/core/page.ts";
 import { testDb } from "./helpers/db.ts";
@@ -137,38 +137,82 @@ describe("refreshLanding", () => {
     expect(await getLandingCard(db)).toBeNull();
   });
 
-  it("hides the card when the figure is no longer on a page", async () => {
+  it("keeps the card when the figure is no longer on a page", async () => {
     await refreshLanding(db, opts());
-    expect(await getLandingCard(db)).not.toBeNull();
+    const before = JSON.stringify(await getLandingCard(db));
     const r = await refreshLanding(db, opts({ "https://docs.netlify.com/build/data-and-storage/netlify-database/backup-and-recovery.md": "# Backup\n\nNo table." }));
     expect(r.found).toBe(false);
-    expect(await getLandingCard(db)).toBeNull();
+    expect(JSON.stringify(await getLandingCard(db))).toBe(before);
+  });
+
+  it("keeps the card when the database write fails part way", async () => {
+    await refreshLanding(db, opts());
+    const quotes = async () => { const c = await getLandingCard(db); return JSON.stringify([c?.a.quote, c?.b.quote, c?.c?.quote]); };
+    const before = await quotes();
+    // A statement that fails after the pages were read: the stored card must not change and the run must be logged.
+    const broken = { sql: ((s: TemplateStringsArray, ...v: unknown[]) => (s.join("?").includes("WITH input AS") ? Promise.reject(new Error("write failed")) : db.sql(s, ...v))) as typeof db.sql };
+    const r = await refreshLanding(broken, opts());
+    expect(r.found).toBe(false);
+    expect(await quotes()).toBe(before);
+    expect(before).toContain("7-day");
+    const [run] = await db.sql<{ stats: { error?: string } }>`SELECT stats FROM runs WHERE stage = 'landing' ORDER BY id DESC LIMIT 1`;
+    expect(run.stats.error).toBe("write failed");
+  });
+
+  it("replaces the rows in one write and leaves no old code facts behind", async () => {
+    await refreshLanding(db, opts());
+    const [n] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts WHERE model = 'code'`;
+    expect(n.n).toBe(3);
   });
 });
 
 describe("loadLandingCard", () => {
-  it("reads the live pages only when the last check is older than a day", async () => {
+  it("only reads the database: no page is fetched for a view", async () => {
     const db = await testDb();
     let fetches = 0;
-    const counting = { ...opts(), fetchImpl: ((...a: Parameters<typeof fetch>) => {
-      fetches++;
-      return routes()(...a);
-    }) as typeof fetch };
-    const t = Date.now();
-    await loadLandingCard(db, counting, () => t);
-    const first = fetches;
-    expect(first).toBeGreaterThan(0);
-    await loadLandingCard(db, counting, () => t + 3600_000);
-    expect(fetches).toBe(first);
-    await loadLandingCard(db, counting, () => t + 25 * 3600_000);
-    expect(fetches).toBeGreaterThan(first);
+    await refreshLanding(db, { ...opts(), fetchImpl: ((...a: Parameters<typeof fetch>) => { fetches++; return routes()(...a); }) as typeof fetch });
+    const afterRefresh = fetches;
+    for (let i = 0; i < 3; i++) expect(await loadLandingCard(db)).not.toBeNull();
+    expect(fetches).toBe(afterRefresh);
     await db.close();
   });
 
-  it("returns null and does not throw when nothing can be read and nothing is stored", async () => {
+  it("returns null and does not throw when nothing is stored", async () => {
     const db = await testDb();
-    const dead = { ...opts(), fetchImpl: (async () => { throw new Error("offline"); }) as typeof fetch };
-    expect(await loadLandingCard(db, dead)).toBeNull();
+    expect(await loadLandingCard(db)).toBeNull();
+    await db.close();
+  });
+});
+
+describe("landingDue and the scheduled refresh", () => {
+  const down = (over = {}) => opts({ "https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans.md": 503, ...over });
+  it("is due on an empty database and not for a day after a good read", async () => {
+    const db = await testDb();
+    const t = Date.now();
+    expect(await landingDue(db, () => t)).toBe(true);
+    await refreshLandingIfDue(db, opts(), () => t);
+    expect(await landingDue(db, () => t + 3600_000)).toBe(false);
+    expect(await landingDue(db, () => t + 25 * 3600_000)).toBe(true);
+    await db.close();
+  });
+  it("waits longer after each failed attempt in a row", async () => {
+    const db = await testDb();
+    const t = Date.now();
+    await refreshLanding(db, down());
+    expect(await landingDue(db, () => t + 30 * 60_000)).toBe(false);
+    expect(await landingDue(db, () => t + 90 * 60_000)).toBe(true);
+    await refreshLanding(db, down());
+    expect(await landingDue(db, () => t + 90 * 60_000)).toBe(false);
+    expect(await landingDue(db, () => t + 150 * 60_000)).toBe(true);
+    await db.close();
+  });
+  it("does not fetch while backing off", async () => {
+    const db = await testDb();
+    await refreshLanding(db, down());
+    let fetches = 0;
+    const counting = { ...opts(), fetchImpl: ((...a: Parameters<typeof fetch>) => { fetches++; return routes()(...a); }) as typeof fetch };
+    expect(await refreshLandingIfDue(db, counting, () => Date.now() + 60_000)).toBeNull();
+    expect(fetches).toBe(0);
     await db.close();
   });
 });

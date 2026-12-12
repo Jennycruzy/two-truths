@@ -125,9 +125,22 @@ export interface RefreshResult {
   reason?: string;
 }
 
-/** Reads the three pages, stores their quotes, and records whether the pages still disagree. */
+/**
+ * Reads the three pages, stores their quotes, and records whether the pages still disagree. Any failure (a page that
+ * cannot be read, a figure that is gone, an error from the database) leaves the stored card exactly as it was. The
+ * card is only removed when all three pages were read and they now agree. The new rows are written in one statement.
+ */
 export async function refreshLanding(db: Db, fetchOpts: FetchOptions): Promise<RefreshResult> {
   const runId = await store.startRun(db, null, "landing", false);
+  try {
+    return await readAndStore(db, fetchOpts, runId);
+  } catch (e) {
+    await store.finishRun(db, runId, { found: false, error: e instanceof Error ? e.message.slice(0, 200) : "failed" });
+    return { found: false, slots: [], reason: "the refresh failed; the stored card is unchanged" };
+  }
+}
+
+async function readAndStore(db: Db, fetchOpts: FetchOptions, runId: number): Promise<RefreshResult> {
   const siteRows = await db.sql<{ id: number }>`
     INSERT INTO sites (domain, source, base_url) VALUES (${DOMAIN}, 'llms', ${DOCS})
     ON CONFLICT (domain) DO UPDATE SET base_url = EXCLUDED.base_url RETURNING id`;
@@ -135,14 +148,12 @@ export async function refreshLanding(db: Db, fetchOpts: FetchOptions): Promise<R
 
   const picked: { source: Source; quote: string; shown: string; days: number; pageId: number; sha: string; offset: number }[] = [];
   let reason: string | undefined;
-  let fetchFailed = false;
   for (const source of SOURCES) {
     const res = await readPage({ url: source.url, mdUrl: source.mdUrl, origin: "llms" }, {
       opts: fetchOpts, robots: { rules: [] }, mdStyle: null,
     });
     if (!res.ok) {
       reason = `${source.url}: ${res.reason}`;
-      fetchFailed = true;
       break;
     }
     const hit = source.pick(res.page);
@@ -155,34 +166,48 @@ export async function refreshLanding(db: Db, fetchOpts: FetchOptions): Promise<R
     picked.push({ source, quote: at.text, shown: hit.shown, days: hit.days, pageId: saved.pageId, sha: res.sha256, offset: at.start });
   }
 
-  const a = picked.find((p) => p.source.slot === "landing-a");
-  const b = picked.find((p) => p.source.slot === "landing-b");
-  const differ = a && b && compareQuantities(normaliseFactValue(String(a.days), "days")!, normaliseFactValue(String(b.days), "days")!) === "differ";
-
-  // A page that could not be fetched keeps the last good card and is tried again soon.
-  if (fetchFailed) {
+  // A page that could not be read, or a figure that is gone, keeps the last good card and is tried again later.
+  if (picked.length < SOURCES.length) {
     await store.finishRun(db, runId, { found: false, error: reason });
     return { found: false, slots: [], reason };
   }
-  await db.sql`DELETE FROM featured WHERE slot IN ('landing-a', 'landing-b', 'round-c')`;
+
+  const a = picked.find((p) => p.source.slot === "landing-a");
+  const b = picked.find((p) => p.source.slot === "landing-b");
+  const differ = a && b && compareQuantities(normaliseFactValue(String(a.days), "days")!, normaliseFactValue(String(b.days), "days")!) === "differ";
   if (!differ) {
-    await store.finishRun(db, runId, { found: false, reason: reason ?? "the pages now agree" });
-    return { found: false, slots: [], reason: reason ?? "the pages now agree" };
+    // All three pages were read and they agree: there is no clash to show.
+    await db.sql`DELETE FROM featured WHERE slot IN ('landing-a', 'landing-b', 'round-c')`;
+    await store.finishRun(db, runId, { found: false, reason: "the pages now agree" });
+    return { found: false, slots: [], reason: "the pages now agree" };
   }
 
-  const slots: string[] = [];
-  for (const p of picked) {
+  const rows = picked.map((p) => {
     const norm = normaliseFactValue(String(p.days), "days")!;
-    await db.sql`DELETE FROM facts WHERE page_id = ${p.pageId} AND model = 'code'`;
-    const rows = await db.sql<{ id: number }>`
+    return { slot: p.source.slot, attribute: p.source.attribute, page_id: p.pageId, sha: p.sha, days: p.days, quote: p.quote, offset: p.offset, shown: p.shown, norm_lo: norm.lo, norm_hi: norm.hi, unit_norm: norm.unit, dimension: norm.dimension };
+  });
+  // One statement: new facts, the featured rows pointing at them, and the old facts of those pages removed. It either
+  // all happens or none of it does, and a card is never empty in between.
+  await db.sql`
+    WITH input AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+        AS x(slot text, attribute text, page_id int, sha text, days double precision, quote text, "offset" int, shown text,
+             norm_lo double precision, norm_hi double precision, unit_norm text, dimension text)
+    ), nf AS (
       INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model,
                          value_text, value_hi, value_norm_hi, qualifier, dimension)
-      VALUES (${p.pageId}, ${p.sha}, 'Netlify Database', ${p.source.attribute}, 'Free plan', ${p.days}, 'days', ${norm.lo}, ${norm.unit}, ${p.quote}, ${p.offset}, 'code',
-              ${String(p.days)}, ${p.days}, ${norm.hi}, 'exact', ${norm.dimension})
-      RETURNING id`;
-    await db.sql`INSERT INTO featured (slot, fact_id, shown) VALUES (${p.source.slot}, ${rows[0].id}, ${p.shown})`;
-    slots.push(p.source.slot);
-  }
+      SELECT page_id, sha, 'Netlify Database', attribute, 'Free plan', days, 'days', norm_lo, unit_norm, quote, "offset", 'code',
+             days::text, days, norm_hi, 'exact', dimension FROM input
+      ON CONFLICT (page_sha, model, quote, attribute, COALESCE(scope, ''), COALESCE(value_text, '')) DO UPDATE SET value_num = EXCLUDED.value_num
+      RETURNING id, page_id
+    ), fe AS (
+      INSERT INTO featured (slot, fact_id, shown)
+      SELECT i.slot, nf.id, i.shown FROM input i JOIN nf ON nf.page_id = i.page_id
+      ON CONFLICT (slot) DO UPDATE SET fact_id = EXCLUDED.fact_id, shown = EXCLUDED.shown, set_at = NOW()
+      RETURNING slot
+    )
+    DELETE FROM facts WHERE model = 'code' AND page_id IN (SELECT page_id FROM input) AND id NOT IN (SELECT id FROM nf)`;
+  const slots = picked.map((p) => p.source.slot);
   await store.finishRun(db, runId, { found: true, slots });
   return { found: true, slots };
 }
@@ -240,21 +265,33 @@ export async function getCensusNumbers(db: Db): Promise<CensusNumbers> {
 }
 
 const DAY = 24 * 3600 * 1000;
+const HOUR = 3600 * 1000;
 
-let inflight: Promise<unknown> | null = null;
-
-/** Returns the card, reading the live pages first when the last check is older than a day. */
-export async function loadLandingCard(
-  db: Db,
-  fetchOpts: FetchOptions,
-  now: () => number = Date.now,
-): Promise<LandingCard | null> {
-  const last = await lastLandingCheck(db);
-  if (!last || now() - last.getTime() > DAY) {
-    inflight ??= refreshLanding(db, fetchOpts).catch(() => undefined).finally(() => {
-      inflight = null;
-    });
-    await inflight;
-  }
+/** What a page view shows: the stored card, read from the database and nothing else. */
+export async function loadLandingCard(db: Db): Promise<LandingCard | null> {
   return getLandingCard(db);
+}
+
+/**
+ * Whether the card is due for a refresh: the last good read is over a day old, and the last attempts did not fail
+ * recently. After each failed attempt in a row the wait doubles (1 h, 2 h, 4 h, up to 12 h).
+ */
+export async function landingDue(db: Db, now: () => number = Date.now): Promise<boolean> {
+  const recent = await db.sql<{ ended: Date | string | null; failed: boolean }>`
+    SELECT ended, (stats ? 'error') AS failed FROM runs WHERE stage = 'landing' AND ended IS NOT NULL ORDER BY id DESC LIMIT 8`;
+  if (recent.length === 0) return true;
+  const last = new Date(recent[0].ended!).getTime();
+  if (!recent[0].failed) return now() - last > DAY;
+  let failures = 0;
+  for (const r of recent) {
+    if (!r.failed) break;
+    failures++;
+  }
+  return now() - last > Math.min(2 ** (failures - 1), 12) * HOUR;
+}
+
+/** Reads the live pages when the card is due. Called by the daily scheduled function; never by a page view. */
+export async function refreshLandingIfDue(db: Db, fetchOpts: FetchOptions, now: () => number = Date.now): Promise<RefreshResult | null> {
+  if (!(await landingDue(db, now))) return null;
+  return refreshLanding(db, fetchOpts);
 }

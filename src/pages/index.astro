@@ -16,12 +16,7 @@ let ratio = 0;
 try {
   const db = openDb();
   const siteUrl = Astro.url.origin;
-  card = await loadLandingCard(db, {
-    userAgent: userAgent(siteUrl),
-    timeoutMs: 6000,
-    maxBytes: 3_000_000,
-    fetchImpl: fetch,
-  });
+  card = await loadLandingCard(db);
   census = await getCensusNumbers(db);
   const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'docs.netlify.com'`;
   if (site) ratio = (await crawlSummary(db, site.id)).reductionRatio;

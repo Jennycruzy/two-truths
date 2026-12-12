@@ -8,12 +8,7 @@ import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../../lib/quote-v
 
 let card: LandingCard | null = null;
 try {
-  card = await loadLandingCard(openDb(), {
-    userAgent: userAgent(Astro.url.origin),
-    timeoutMs: 6000,
-    maxBytes: 3_000_000,
-    fetchImpl: fetch,
-  });
+  card = await loadLandingCard(openDb());
 } catch {
   card = null;
 }
