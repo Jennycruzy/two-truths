@@ -1,5 +1,6 @@
 // Reads and writes for the engine, over the tables in the migrations. Every function takes
 // the database handle, so the same code runs on Netlify Database and in offline tests.
+import { clearFlags, FLAGS_TO_HIDE } from "./engagement.ts";
 import type { Db } from "./db.ts";
 import type { PageResult } from "./fetcher.ts";
 import { buildSnippets, filterStats, FILTER_VERSION, type Snippet } from "../core/snippets.ts";
@@ -683,6 +684,8 @@ export async function handCheck(db: Db, clashId: number, a: HandAction): Promise
           WHERE id = ${clashId} RETURNING id, verdict, hand_checked, checked_not_clash`;
   const r = rows[0];
   if (!r) return null;
+  // a person has looked again: reports made before this are closed and the card shows again
+  await clearFlags(db, r.id);
   const [c] = await db.sql<{ pair_id: number; at: Date | string }>`SELECT pair_id, hand_checked_at AS at FROM clashes WHERE id = ${r.id}`;
   const k = await pairKey(db, c.pair_id);
   if (k) {
@@ -740,7 +743,10 @@ export interface ClashView {
   votes: { model: string; sameFact: boolean; sameScope: boolean; conflict: boolean; reason: string | null }[];
 }
 
-export async function listClashes(db: Db, siteId: number, page: { offset: number; limit: number } = { offset: 0, limit: 1_000_000 }): Promise<ClashView[]> {
+/** A card with two open reports from different callers is left out until a person re-checks it, unless `includeHidden` is set. */
+export async function listClashes(db: Db, siteId: number, page: { offset: number; limit: number; id?: number; includeHidden?: boolean } = { offset: 0, limit: 1_000_000 }): Promise<ClashView[]> {
+  const only = page.id ?? null;
+  const showHidden = page.includeHidden ?? false;
   const rows = await db.sql<{
     id: number; pair_id: number; a_id: number; b_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
     hand_checked: boolean; hand_checked_at: Date | string | null; checked_not_clash: boolean; check_note: string | null; grey_note: string | null; escalated: boolean;
@@ -758,6 +764,8 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     LEFT JOIN snippets sa ON sa.page_id = fa.page_id AND sa.hash = fa.snippet_hash AND sa.page_sha = fa.page_sha
     LEFT JOIN snippets sb ON sb.page_id = fb.page_id AND sb.hash = fb.snippet_hash AND sb.page_sha = fb.page_sha
     WHERE pr.site_id = ${siteId} AND c.import_batch IS NULL AND pr.import_batch IS NULL AND fa.import_batch IS NULL AND fb.import_batch IS NULL AND pa.import_batch IS NULL AND pb.import_batch IS NULL
+      AND (${only}::int IS NULL OR c.id = ${only}::int)
+      AND (${showHidden}::boolean OR (SELECT count(*) FROM flags fl WHERE fl.clash_id = c.id AND fl.cleared_at IS NULL AND fl.bucket IS NOT NULL) < ${FLAGS_TO_HIDE}::int)
     ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id OFFSET ${page.offset} LIMIT ${page.limit}`;
   const pairIds = JSON.stringify(rows.map((r) => r.pair_id));
   const votes = await db.sql<{ pair_id: number; model: string; same_fact: boolean; same_scope: boolean; conflict: boolean; reason: string | null }>`

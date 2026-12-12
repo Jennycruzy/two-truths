@@ -40,6 +40,8 @@ describe("every query a public page or route runs ignores rows of an unpublished
     ["src/lib/landing.ts", "getLandingCard", "the landing card"],
     ["src/lib/landing.ts", "getCensusNumbers", "the census numbers"],
     ["src/lib/store.ts", "callTotals", "the cost the engine counts"],
+    ["src/lib/engagement.ts", "addFlag", "a reader report"],
+    ["src/lib/engagement.ts", "submitFix", "a pasted fix link"],
     ["src/lib/status.ts", undefined, "the status and its cost"],
     ["src/pages/api/engine/status.ts", undefined, "the status route"],
   ];
@@ -53,7 +55,7 @@ describe("every query a public page or route runs ignores rows of an unpublished
     expect(unfiltered("SELECT 1 FROM pages WHERE site_id = 1")).toEqual(["pages"]);
   });
   it("the site lookups of the pages use the published flag", () => {
-    for (const f of ["src/pages/app/check.astro", "src/pages/index.astro", "src/pages/api/engine/status.ts"]) expect(readFileSync(f, "utf8")).toContain("published_at IS NOT NULL");
+    for (const f of ["src/lib/site-lookup.ts", "src/pages/app/check.astro", "src/pages/index.astro", "src/pages/api/engine/status.ts"]) expect(readFileSync(f, "utf8")).toContain("published_at IS NOT NULL");
   });
 
   it("a pair, a clash and their votes that belong to an unpublished batch are not listed or counted", async () => {

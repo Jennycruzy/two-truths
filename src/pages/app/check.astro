@@ -103,7 +103,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                     {st === "awaiting" ? "Red — awaiting hand check" : st === "checked" ? `Checked by hand${c.handCheckedAt ? ` · ${dateOf(c.handCheckedAt)}` : ""}` : c.strength === "3of3" ? "Strong: 3 of 3 models agree" : `${agreeLabel(c.agreeing, c.voted)} models agree`}
                     {st !== "checked" && st !== "awaiting" ? "" : ` · ${c.strength === "3of3" ? "3 of 3" : agreeLabel(c.agreeing, c.voted)} models agree`}
                   </p>
-                  <h3>{plain(c)}</h3>
+                  <h3><a class="card-link" href={`/app/site/${site?.domain}/clash/${c.id}`}>{plain(c)}</a></h3>
                   <p class="vs mono">{groupHeadline(g)}</p>
                 </header>
                 <div class="sides">

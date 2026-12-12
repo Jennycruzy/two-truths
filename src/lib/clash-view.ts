@@ -128,3 +128,14 @@ export function groupHeadline(g: ClashGroup): string {
   const [m, n] = [pages(g.majority), pages(g.minority)];
   return `${m} ${plural(m, "page says", "pages say")} ${v(g.majority[0])} · ${n} ${plural(n, "page says", "pages say")} ${v(g.minority[0])}`;
 }
+
+/** The card's fact in plain words, with the scope when both quotes share one. */
+export const plainTitle = (c: Pick<ClashView, "subject" | "attribute" | "a" | "b">): string =>
+  `${c.subject}: ${c.attribute}${c.a.scope && c.a.scope === c.b.scope ? ` (${c.a.scope})` : ""}`;
+
+/** "7 days" from a side's value and unit, without saying the unit twice. */
+export const valueText = (x: { value: string | null; unit: string | null }): string => {
+  const value = (x.value ?? "").trim();
+  const unit = (x.unit ?? "").trim();
+  return unit && !value.toLowerCase().endsWith(unit.toLowerCase()) ? `${value} ${unit}`.trim() : value;
+};
