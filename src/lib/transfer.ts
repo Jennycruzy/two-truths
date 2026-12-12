@@ -1,6 +1,7 @@
 // Moving an edition between two databases: the engine tables out as JSON, and back in with ids kept.
 // Visitor data (plays, flags) and the daily budget are not part of an edition and are never moved.
 import type { Db } from "./db.ts";
+import { backfillHandChecks } from "./store.ts";
 
 export interface TableSpec {
   name: string;
@@ -152,5 +153,7 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
     if (spec(name).key.join() !== "id") continue;
     await query(db, `SELECT setval(pg_get_serial_sequence('${name}', 'id'), GREATEST((SELECT max(id) FROM ${name}), 1))`);
   }
+  // An export from before checks had their own table carries them on the clash rows only.
+  if (names.includes("clashes")) await backfillHandChecks(db);
   return result;
 }

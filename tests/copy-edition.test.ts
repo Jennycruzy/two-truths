@@ -140,3 +140,19 @@ describe("scripts/copy-edition.ts", () => {
     await dst.close();
   }, 60000);
 });
+
+describe("an export from before checks had their own table", () => {
+  it("records the hand checks on the clash rows in hand_checks after the import", async () => {
+    const src = await filled();
+    const [c] = await store.listClashes(src, 1);
+    await store.handCheck(src, c.id, { action: "confirm" });
+    const tables: Record<string, Record<string, unknown>[]> = {};
+    for (const t of TABLES) if (t.name !== "hand_checks") tables[t.name] = await exportRows(src, t.name, 0, 5000);
+    const dst = await testDb();
+    await importRows(dst, { newestScan: (await manifest(src)).newestScan, tables });
+    const rows = await dst.sql<{ kind: string }>`SELECT kind FROM hand_checks`;
+    expect(rows).toEqual([{ kind: "confirm" }]);
+    await src.close();
+    await dst.close();
+  }, 60000);
+});

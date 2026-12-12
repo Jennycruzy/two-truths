@@ -443,6 +443,18 @@ async function pairKey(db: Db, pairId: number): Promise<{ siteId: number; key: s
   return rows[0]?.site_id ? { siteId: rows[0].site_id, key: rows[0].key } : null;
 }
 
+/** Records the checks already on clash rows in hand_checks, for rows that came in by an import. Safe to repeat. */
+export async function backfillHandChecks(db: Db): Promise<void> {
+  const sql = `INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at)
+    SELECT pr.site_id, ${PAIR_KEY_SQL}, CASE WHEN c.checked_not_clash THEN 'not_clash' ELSE 'confirm' END, c.check_note, COALESCE(c.hand_checked_at, NOW())
+    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    WHERE (c.hand_checked OR c.checked_not_clash) AND pr.site_id IS NOT NULL
+    ON CONFLICT (site_id, pair_key) DO NOTHING`;
+  await (db.sql as unknown as (s: TemplateStringsArray) => PromiseLike<unknown>)(Object.assign([sql], { raw: [sql] }) as unknown as TemplateStringsArray);
+}
+
 /**
  * Puts a person's earlier check back on a clash after the pair was found again. A pair a person ruled out stays grey
  * with their note; a pair they confirmed and the jury still calls red is hand-checked again with the original date.
