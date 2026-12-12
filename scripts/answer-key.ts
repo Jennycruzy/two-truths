@@ -107,7 +107,6 @@ export function loadRecording(id: string): { entries: Record<string, { subject: 
 
 import { extractPage, emptyStats, type PageExtractionStats } from "../src/lib/extract.ts";
 import type { ExtractedFact } from "../src/core/facts.ts";
-import type { PairFact } from "../src/core/pair.ts";
 
 export interface Replayed {
   facts: PairFact[];
