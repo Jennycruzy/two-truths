@@ -736,6 +736,8 @@ export interface ClashView {
   escalated: boolean;
   fixText: string | null;
   fixSide: string | null;
+  /** When the card was first raised. */
+  firstSeen?: string;
   a: ClashSide;
   b: ClashSide;
   attribute: string;
@@ -750,12 +752,12 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
   const rows = await db.sql<{
     id: number; pair_id: number; a_id: number; b_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
     hand_checked: boolean; hand_checked_at: Date | string | null; checked_not_clash: boolean; check_note: string | null; grey_note: string | null; escalated: boolean;
-    fix_text: string | null; fix_side: string | null; subject: string; attribute: string;
+    fix_text: string | null; fix_side: string | null; subject: string; attribute: string; first_seen: Date | string;
     a_url: string; a_title: string | null; a_quote: string; a_header: string | null; a_scope: string | null; a_value: string | null; a_unit: string | null; a_vn: number | null; a_un: string | null;
     b_url: string; b_title: string | null; b_quote: string; b_header: string | null; b_scope: string | null; b_value: string | null; b_unit: string | null; b_vn: number | null; b_un: string | null;
   }>`
     SELECT c.id, c.pair_id, fa.id AS a_id, fb.id AS b_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.hand_checked_at, c.checked_not_clash,
-           c.check_note, c.grey_note, c.escalated, c.fix_text, c.fix_side, fa.subject, fa.attribute,
+           c.check_note, c.grey_note, c.escalated, c.fix_text, c.fix_side, fa.subject, fa.attribute, c.first_seen,
            pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, sa.table_header AS a_header, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit, fa.value_norm AS a_vn, fa.unit_norm AS a_un,
            pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, sb.table_header AS b_header, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit, fb.value_norm AS b_vn, fb.unit_norm AS b_un
     FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
@@ -781,7 +783,7 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     id: r.id, pairId: r.pair_id, verdict: r.verdict, strength: r.strength, agreeing: r.agreeing ?? 0, voted: r.voted ?? 0, level: r.level ?? "strict",
     handChecked: r.hand_checked, handCheckedAt: r.hand_checked_at ? new Date(r.hand_checked_at).toISOString() : null, checkedNotClash: r.checked_not_clash,
     checkNote: r.check_note, greyNote: r.grey_note, escalated: r.escalated,
-    fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute,
+    fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute, firstSeen: new Date(r.first_seen).toISOString(),
     a: { factId: r.a_id, url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit, valueNorm: r.a_vn, unitNorm: r.a_un },
     b: { factId: r.b_id, url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit, valueNorm: r.b_vn, unitNorm: r.b_un },
     votes: byPair.get(r.pair_id) ?? [],
@@ -859,4 +861,39 @@ export async function setPairCursor(db: Db, siteId: number, cursor: string | nul
 export async function storedPairIdentities(db: Db, siteId: number): Promise<Set<string>> {
   const rows = await db.sql<{ k: string }>`SELECT fact_a || '-' || fact_b AS k FROM pairs WHERE site_id = ${siteId}`;
   return new Set(rows.map((r) => r.k));
+}
+
+export interface DeskScan {
+  id: number;
+  kind: string;
+  started: string;
+  ended: string | null;
+  pagesRead: number;
+  pagesSkipped: number;
+  facts: number;
+  reds: number;
+  greys: number;
+  credits: number;
+}
+
+export interface DeskPage {
+  url: string;
+  title: string | null;
+  reasonCode: string;
+  reason: string | null;
+}
+
+/** What the site desk shows besides the cards: the scans so far (newest first) and the pages that could not be read, with the reason. */
+export async function siteDesk(db: Db, siteId: number, limits: { scans?: number; pages?: number } = {}): Promise<{ scans: DeskScan[]; notRead: DeskPage[] }> {
+  const scans = await db.sql<{ id: number; kind: string; started: Date | string; ended: Date | string | null; pages_read: number; pages_skipped: number; facts: number; reds: number; greys: number; credits_used: number }>`
+    SELECT s.id, s.kind, s.started, s.ended, s.pages_read, s.pages_skipped, s.facts, s.reds, s.greys, s.credits_used
+    FROM scans s WHERE s.site_id = ${siteId} AND s.import_batch IS NULL ORDER BY s.id DESC LIMIT ${limits.scans ?? 20}`;
+  const pages = await db.sql<{ url: string; title: string | null; reason_code: string | null; reason: string | null }>`
+    SELECT p.url, p.title, p.reason_code, p.reason FROM pages p
+    WHERE p.site_id = ${siteId} AND p.import_batch IS NULL AND p.status = 'not_read' ORDER BY p.reason_code NULLS LAST, p.url LIMIT ${limits.pages ?? 200}`;
+  const iso = (d: Date | string) => new Date(d).toISOString();
+  return {
+    scans: scans.map((s) => ({ id: s.id, kind: s.kind, started: iso(s.started), ended: s.ended ? iso(s.ended) : null, pagesRead: s.pages_read, pagesSkipped: s.pages_skipped, facts: s.facts, reds: s.reds, greys: s.greys, credits: Number(s.credits_used) })),
+    notRead: pages.map((p) => ({ url: p.url, title: p.title, reasonCode: p.reason_code ?? "unknown", reason: p.reason })),
+  };
 }

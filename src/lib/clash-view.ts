@@ -139,3 +139,7 @@ export const valueText = (x: { value: string | null; unit: string | null }): str
   const unit = (x.unit ?? "").trim();
   return unit && !value.toLowerCase().endsWith(unit.toLowerCase()) ? `${value} ${unit}`.trim() : value;
 };
+
+/** A red card that is shown to people and agents by default: a person checked it by hand, or all three models agreed. */
+export const isSolidRed = (c: Pick<ClashView, "verdict" | "handChecked" | "checkedNotClash" | "strength">): boolean =>
+  c.verdict === "red" && !c.checkedNotClash && (c.handChecked || c.strength === "3of3");

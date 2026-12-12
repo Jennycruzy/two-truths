@@ -1,0 +1,137 @@
+---
+import Base from "../../../../layouts/Base.astro";
+import "../../../../styles/landing.css";
+import { openDb } from "../../../../lib/db";
+import { crawlSummary, lastScan, listClashes, siteDesk, type ClashView, type DeskPage, type DeskScan } from "../../../../lib/store";
+import { findSite } from "../../../../lib/site-lookup";
+import { creditsLabel, seenLabel, shortUrl } from "../../../../lib/quote-view";
+import { cardState, groupHeadline, groupReds, notClashNote, plainTitle, valueText, type ClashGroup } from "../../../../lib/clash-view";
+
+const { domain } = Astro.params;
+let site: Awaited<ReturnType<typeof findSite>> = null;
+let clashes: ClashView[] = [];
+let scans: DeskScan[] = [];
+let notRead: DeskPage[] = [];
+let crawl: Awaited<ReturnType<typeof crawlSummary>> | null = null;
+let scan: Awaited<ReturnType<typeof lastScan>> = null;
+let failed = false;
+try {
+  const db = openDb();
+  site = await findSite(db, domain);
+  if (site) {
+    clashes = await listClashes(db, site.id);
+    ({ scans, notRead } = await siteDesk(db, site.id));
+    crawl = await crawlSummary(db, site.id);
+    scan = await lastScan(db, site.id);
+  }
+} catch {
+  failed = true;
+}
+if (!site && !failed) return Astro.rewrite("/404");
+if (failed) Astro.response.status = 500;
+
+const edition = scan?.kind !== "live";
+const groups = groupReds(clashes);
+const stateOf = (g: ClashGroup) => (g.members.every((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
+const greys = clashes.filter((c) => c.verdict === "grey");
+const when = site?.lastScanAt ?? scan?.ended ?? null;
+const n = (x: number) => x.toLocaleString("en-US");
+const byReason = new Map<string, DeskPage[]>();
+for (const p of notRead) byReason.set(p.reasonCode, [...(byReason.get(p.reasonCode) ?? []), p]);
+const kindLabel: Record<string, string> = { live: "live check", nightly: "nightly scan", census: "census edition" };
+Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
+---
+<Base title={site ? `${site.domain} desk` : "Site"} description={site ? `What Two Truths found in the docs of ${site.domain}: every clash, the pages it read and the ones it could not.` : "This site could not be read right now."}>
+  <Fragment slot="head">
+    {site && <link rel="alternate" type="application/rss+xml" title={`Red cards for ${site.domain}`} href={`/app/site/${site.domain}/feed.xml`} />}
+    {!site && <meta name="robots" content="noindex" />}
+  </Fragment>
+  <section class="page-head wrap">
+    <p class="eyebrow">Site desk</p>
+    <h1>{site ? site.domain : "This site could not be read right now."}</h1>
+    {site && <p class="lede">{when ? `Last scan ${seenLabel(when)}.` : "Not scanned yet."} <a href={`/app/site/${site.domain}/feed.xml`}>RSS feed of the red cards</a>.</p>}
+  </section>
+  {site && (
+    <section class="wrap" style="padding-bottom: 80px">
+      <div class="stack">
+        <div class="card panel">
+          <h2>At a glance</h2>
+          <dl class="kv">
+            <div><dt>last scan</dt><dd>{when ? seenLabel(when) : "never"}</dd></div>
+            {crawl && <div><dt>pages listed</dt><dd>{n(crawl.listed)}</dd></div>}
+            {crawl && <div><dt>pages read</dt><dd>{n(crawl.read)}</dd></div>}
+            {crawl && crawl.notRead > 0 && <div><dt>pages not read</dt><dd>{n(crawl.notRead)}</dd></div>}
+            <div><dt>red cards</dt><dd class="red-n">{n(groups.length)}</dd></div>
+            <div><dt>grey</dt><dd>{n(greys.length)}</dd></div>
+            {scan && scan.credits > 0 && <div><dt>last scan cost</dt><dd>{creditsLabel(scan.credits)}</dd></div>}
+          </dl>
+        </div>
+
+        <div class="stack" aria-label="Red cards">
+          <h2 class="cards-title">Red cards <span class="mono count">{groups.length}</span></h2>
+          {groups.length === 0 && <p class="lede">No red cards for this site.</p>}
+          <ul class="desk-list">
+            {groups.map((g) => {
+              const st = stateOf(g);
+              return (
+                <li class="card desk-card">
+                  <p class="eyebrow">{st === "checked" ? "Checked by hand" : st === "awaiting" ? "Red, awaiting hand check" : "Red"}</p>
+                  <h3><a href={`/app/site/${site!.domain}/clash/${g.lead.id}`}>{plainTitle(g.lead)}</a></h3>
+                  <p class="mono desk-vs">{groupHeadline(g)}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        {greys.length > 0 && (
+          <details class="card panel greys">
+            <summary>Worded differently or different scope <span class="mono count">{greys.length}</span></summary>
+            <ul class="grey-list">
+              {greys.map((c) => (
+                <li>
+                  <p class="g-title"><a href={`/app/site/${site!.domain}/clash/${c.id}`}>{plainTitle(c)}</a> <span class="mono">{valueText(c.a)} vs {valueText(c.b)}</span></p>
+                  {c.checkedNotClash && <p class="g-note">{notClashNote(c.checkNote)}</p>}
+                  {!c.checkedNotClash && c.greyNote && <p class="g-note">{c.greyNote}</p>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        <div class="card panel" id="pages">
+          <h2>Pages read and not read</h2>
+          {crawl && <p class="lede" style="font-size:0.95rem">{n(crawl.read)} of {n(crawl.listed)} listed pages were read{crawl.notRead > 0 ? `; ${n(crawl.notRead)} could not be, and each one is listed with its reason.` : "."}</p>}
+          {[...byReason.entries()].map(([code, pages]) => (
+            <details class="not-read">
+              <summary><span class="mono">{code}</span> <span class="mono count">{pages.length}</span></summary>
+              <ul class="grey-list">
+                {pages.map((p) => (
+                  <li><a class="mono" href={p.url} rel="noopener">{shortUrl(p.url)}</a>{p.reason && <span class="g-note"> {p.reason}</span>}</li>
+                ))}
+              </ul>
+            </details>
+          ))}
+        </div>
+
+        <div class="card panel" id="history">
+          <h2>Scan history</h2>
+          {scans.length === 0 && <p class="lede" style="font-size:0.95rem">No scans yet.</p>}
+          {scans.length > 0 && (
+            <div class="table-scroll">
+              <table class="history">
+                <thead><tr><th>When</th><th>Kind</th><th>Pages read</th><th>Skipped</th><th>Facts</th><th>Red</th><th>Grey</th></tr></thead>
+                <tbody>
+                  {scans.map((s) => (
+                    <tr><td>{seenLabel(s.ended ?? s.started)}</td><td>{kindLabel[s.kind] ?? s.kind}</td><td>{n(s.pagesRead)}</td><td>{n(s.pagesSkipped)}</td><td>{n(s.facts)}</td><td>{n(s.reds)}</td><td>{n(s.greys)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  )}
+</Base>

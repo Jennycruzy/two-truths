@@ -85,7 +85,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
             {scan && scan.credits > 0 && <div><dt>this check cost</dt><dd>{creditsLabel(scan.credits)}</dd></div>}
           </dl>
           {site.jury && site.jury.waiting > 0 && <p class="lede" style="margin-top:14px;font-size:0.95rem">{n(site.jury.waiting)} pairs are still waiting for the jury.</p>}
-          <p class="lede" style="margin-top:18px;font-size:0.95rem">Every number on this page is read from the database when the page loads. <a href="/api/engine/status">The same numbers as JSON.</a></p>
+          <p class="lede" style="margin-top:18px;font-size:0.95rem">Every number on this page is read from the database when the page loads. <a href="/api/engine/status">The same numbers as JSON.</a> <a href={`/app/site/${site.domain}`}>The site desk</a>, with the scan history and an RSS feed.</p>
         </div>
       )}
 

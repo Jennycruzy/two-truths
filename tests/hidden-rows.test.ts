@@ -40,6 +40,7 @@ describe("every query a public page or route runs ignores rows of an unpublished
     ["src/lib/landing.ts", "getLandingCard", "the landing card"],
     ["src/lib/landing.ts", "getCensusNumbers", "the census numbers"],
     ["src/lib/store.ts", "callTotals", "the cost the engine counts"],
+    ["src/lib/store.ts", "siteDesk", "the site desk"],
     ["src/lib/engagement.ts", "addFlag", "a reader report"],
     ["src/lib/engagement.ts", "submitFix", "a pasted fix link"],
     ["src/lib/status.ts", undefined, "the status and its cost"],
