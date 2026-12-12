@@ -6,7 +6,8 @@ import { listPairs } from "../../../lib/store";
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
 
 // Public, read-only numbers from the engine. With ?site=<domain>&pairs=1 it also lists the
-// pairs found for that site, with both quotes word for word.
+// pairs found for that site, with both quotes word for word. ?site=<domain>&facts=<part of a page address>
+// lists the facts read from matching pages.
 export const GET: APIRoute = async ({ url }) => {
   try {
     const db = openDb();
@@ -16,6 +17,15 @@ export const GET: APIRoute = async ({ url }) => {
       const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
       const pairs = site ? await listPairs(db, site.id) : [];
       return new Response(JSON.stringify({ ...status, pairs }, null, 2), { headers });
+    }
+    const fragment = url.searchParams.get("facts");
+    if (domain && fragment) {
+      const rows = await db.sql`
+        SELECT p.url, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.qualifier, f.dimension, f.value_norm, f.value_norm_hi
+        FROM facts f JOIN pages p ON p.id = f.page_id JOIN sites s ON s.id = p.site_id
+        WHERE s.domain = ${domain} AND p.url LIKE ${"%" + fragment + "%"} AND f.page_sha = p.sha256
+        ORDER BY f.id LIMIT 200`;
+      return new Response(JSON.stringify({ facts: rows }, null, 2), { headers });
     }
     return new Response(JSON.stringify(status, null, 2), { headers });
   } catch (err) {
