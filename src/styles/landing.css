@@ -878,3 +878,7 @@ table.plain th.num {
     grid-row: auto;
   }
 }
+
+.hl {
+  white-space: nowrap;
+}
