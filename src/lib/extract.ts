@@ -1,0 +1,232 @@
+// Fact extraction for one page: batches the snippets that have no cached answer, asks the
+// model, retries bad JSON once, and checks every returned quote against the page text.
+import {
+  buildUserPrompt, parseExtractionOutput, verifyFact, PROMPT_VERSION, SYSTEM_PROMPT,
+  type ExtractedFact, type ModelSnippet, type Rejection, type VerifiedFact,
+} from "../core/facts.ts";
+import type { Snippet } from "../core/snippets.ts";
+
+export interface ModelCallResult {
+  ok: boolean;
+  text: string;
+  tokensIn: number;
+  tokensOut: number;
+  ms: number;
+  error?: string;
+}
+
+export interface ExtractCache {
+  get(pageSha: string, snippetHash: string): Promise<ExtractedFact[] | null>;
+  put(pageSha: string, snippetHash: string, facts: ExtractedFact[]): Promise<void>;
+}
+
+export interface CallLogEntry {
+  purpose: "extract";
+  snippets: number;
+  tokensIn: number;
+  tokensOut: number;
+  ms: number;
+  ok: boolean;
+  retry: boolean;
+  note?: string;
+}
+
+export interface ExtractDeps {
+  call(system: string, user: string, maxTokens: number): Promise<ModelCallResult>;
+  cache: ExtractCache;
+  log?(entry: CallLogEntry): Promise<void> | void;
+  /** Called before each model call; returning false stops further calls (budget or deadline). */
+  allowCall?(): boolean;
+  sleep?(ms: number): Promise<void>;
+}
+
+export interface PageExtractionStats {
+  snippets: number;
+  cacheHits: number;
+  calls: number;
+  retries: number;
+  tokensIn: number;
+  tokensOut: number;
+  factsReturned: number;
+  factsInvalid: number;
+  rejected: Record<Rejection, number>;
+  /** Snippets that could not be answered (bad JSON after retry, call failed, or stopped). */
+  unanswered: number;
+}
+
+export interface PageExtraction {
+  facts: (VerifiedFact & { snippetHash: string })[];
+  stats: PageExtractionStats;
+}
+
+const BATCH_CHARS = 12000;
+const BATCH_MAX = 40;
+const MAX_OUT = 8000;
+
+export const emptyStats = (): PageExtractionStats => ({
+  snippets: 0, cacheHits: 0, calls: 0, retries: 0, tokensIn: 0, tokensOut: 0, factsReturned: 0, factsInvalid: 0,
+  rejected: { quote_not_on_page: 0, value_not_in_quote: 0 }, unanswered: 0,
+});
+
+export function addStats(into: PageExtractionStats, from: PageExtractionStats): void {
+  into.snippets += from.snippets;
+  into.cacheHits += from.cacheHits;
+  into.calls += from.calls;
+  into.retries += from.retries;
+  into.tokensIn += from.tokensIn;
+  into.tokensOut += from.tokensOut;
+  into.factsReturned += from.factsReturned;
+  into.factsInvalid += from.factsInvalid;
+  into.rejected.quote_not_on_page += from.rejected.quote_not_on_page;
+  into.rejected.value_not_in_quote += from.rejected.value_not_in_quote;
+  into.unanswered += from.unanswered;
+}
+
+function sizeOf(s: Snippet): number {
+  return s.text.length + (s.tableHeader?.length ?? 0) + s.headingPath.join(" > ").length + 40;
+}
+
+export function makeBatches(snippets: Snippet[]): Snippet[][] {
+  const batches: Snippet[][] = [];
+  let cur: Snippet[] = [];
+  let chars = 0;
+  for (const s of snippets) {
+    if (cur.length > 0 && (chars + sizeOf(s) > BATCH_CHARS || cur.length >= BATCH_MAX)) {
+      batches.push(cur);
+      cur = [];
+      chars = 0;
+    }
+    cur.push(s);
+    chars += sizeOf(s);
+  }
+  if (cur.length > 0) batches.push(cur);
+  return batches;
+}
+
+interface BatchOutcome {
+  answered: Map<string, ExtractedFact[]>;
+}
+
+async function askBatch(
+  deps: ExtractDeps,
+  page: { url: string; title: string | null },
+  batch: Snippet[],
+  stats: PageExtractionStats,
+  depth = 0,
+): Promise<BatchOutcome> {
+  const answered = new Map<string, ExtractedFact[]>();
+  const forModel: ModelSnippet[] = batch.map((s, i) => ({ id: i + 1, text: s.text, headingPath: s.headingPath, tableHeader: s.tableHeader }));
+  const base = buildUserPrompt(page, forModel);
+  let user = base;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (deps.allowCall && !deps.allowCall()) return { answered };
+    const res = await deps.call(SYSTEM_PROMPT, user, MAX_OUT);
+    stats.calls++;
+    stats.tokensIn += res.tokensIn;
+    stats.tokensOut += res.tokensOut;
+    const retry = attempt > 0;
+    if (retry) stats.retries++;
+    if (!res.ok) {
+      await deps.log?.({ purpose: "extract", snippets: batch.length, tokensIn: res.tokensIn, tokensOut: res.tokensOut, ms: res.ms, ok: false, retry, note: res.error?.slice(0, 160) });
+      if (/429|rate|overloaded|529|503/i.test(res.error ?? "")) await (deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(4000);
+      continue;
+    }
+    const parsed = parseExtractionOutput(res.text);
+    await deps.log?.({
+      purpose: "extract", snippets: batch.length, tokensIn: res.tokensIn, tokensOut: res.tokensOut, ms: res.ms,
+      ok: parsed.ok, retry, note: parsed.ok ? undefined : parsed.error,
+    });
+    if (!parsed.ok) {
+      user = `${base}\n\nYour previous reply was rejected (${parsed.error}). Reply with only the JSON object described.`;
+      continue;
+    }
+    for (let i = 0; i < batch.length; i++) {
+      const got = parsed.bySnippet.get(i + 1);
+      if (!got) continue;
+      stats.factsInvalid += got.invalid;
+      answered.set(batch[i].hash, got.facts);
+    }
+    break;
+  }
+
+  // Anything still unanswered from a multi-snippet batch is asked again in halves, once.
+  const missing = batch.filter((s) => !answered.has(s.hash));
+  if (missing.length > 0 && batch.length > 1 && depth < 2 && (!deps.allowCall || deps.allowCall())) {
+    const mid = Math.ceil(missing.length / 2);
+    for (const half of [missing.slice(0, mid), missing.slice(mid)]) {
+      if (half.length === 0) continue;
+      const sub = await askBatch(deps, page, half, stats, depth + 1);
+      for (const [k, v] of sub.answered) answered.set(k, v);
+    }
+  }
+  return { answered };
+}
+
+/** Extracts the facts of one page. Cached snippets cost nothing. */
+export async function extractPage(
+  deps: ExtractDeps,
+  page: { url: string; title: string | null; sha: string },
+  snippets: Snippet[],
+): Promise<PageExtraction> {
+  const stats = emptyStats();
+  stats.snippets = snippets.length;
+  const raw = new Map<string, ExtractedFact[]>();
+  const todo: Snippet[] = [];
+  for (const s of snippets) {
+    const hit = await deps.cache.get(page.sha, s.hash);
+    if (hit) {
+      raw.set(s.hash, hit);
+      stats.cacheHits++;
+    } else todo.push(s);
+  }
+
+  for (const batch of makeBatches(todo)) {
+    const { answered } = await askBatch(deps, page, batch, stats);
+    for (const [hash, facts] of answered) {
+      await deps.cache.put(page.sha, hash, facts);
+      raw.set(hash, facts);
+    }
+  }
+
+  const facts: PageExtraction["facts"] = [];
+  const seen = new Set<string>();
+  for (const s of snippets) {
+    const got = raw.get(s.hash);
+    if (!got) {
+      stats.unanswered++;
+      continue;
+    }
+    stats.factsReturned += got.length;
+    for (const f of got) {
+      const v = verifyFact(f, s);
+      if (!v.ok) {
+        stats.rejected[v.reason]++;
+        continue;
+      }
+      const key = `${s.hash}|${v.fact.attribute}|${v.fact.scope}|${v.fact.value}|${v.fact.quote}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      facts.push({ ...v.fact, snippetHash: s.hash });
+    }
+  }
+  return { facts, stats };
+}
+
+export const MODEL_KEY = (model: string) => `${model}/${PROMPT_VERSION}`;
+
+/** Dollars for a call at the model's published per-million-token rates. */
+export const PRICES_PER_MILLION: Record<string, { in: number; out: number }> = {
+  "claude-haiku-5-5": { in: 0.1, out: 0.5 },
+  "gpt-5.4-nano": { in: 0.2, out: 1.25 },
+  "gemini-3.5-flash-lite": { in: 0.3, out: 2.5 },
+};
+
+export function costUsd(model: string, tokensIn: number, tokensOut: number): number {
+  const p = PRICES_PER_MILLION[model];
+  if (!p) return 0;
+  return (tokensIn * p.in + tokensOut * p.out) / 1e6;
+}
+
+/** Netlify converts $1 of model use to 180 credits. */
+export const creditsFor = (usd: number): number => usd * 180;
