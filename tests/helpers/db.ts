@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Db } from "../../src/lib/db.ts";
 
-export async function testDb(): Promise<Db & { close(): Promise<void> }> {
+export async function testDb(): Promise<Db & { close(): Promise<void>; exec(text: string): Promise<void> }> {
   const pg = new PGlite();
   const dir = join(process.cwd(), "netlify/database/migrations");
   for (const f of readdirSync(dir).filter((n) => n.endsWith(".sql")).sort()) {
@@ -17,5 +17,5 @@ export async function testDb(): Promise<Db & { close(): Promise<void> }> {
     const res = await pg.query(text, values as never[]);
     return res.rows;
   }) as unknown as Db["sql"];
-  return { sql, close: () => pg.close() };
+  return { sql, close: () => pg.close(), exec: async (text: string) => void (await pg.exec(text)) };
 }

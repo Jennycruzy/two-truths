@@ -1,0 +1,94 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { testDb } from "./helpers/db.ts";
+import * as store from "../src/lib/store.ts";
+
+type Db = Awaited<ReturnType<typeof testDb>>;
+
+/** A table row "On-schedule backup retention | 3 days | 7 days | 30 days" holds one quote and several facts. */
+async function planTable(d: Db) {
+  const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('t.test', 'llms', 'https://t.test') RETURNING id`;
+  const page = async (url: string) => (await d.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${site.id}, ${url}, 'read', ${"sha" + url}, 'T') RETURNING id`)[0].id;
+  const rowPage = await page("https://t.test/billing");
+  const otherPage = await page("https://t.test/plans");
+  const row = "On-schedule backup retention | 3 days | 7 days | 30 days";
+  const fact = async (pageId: number, sha: string, quote: string, scope: string, value: string, off: number) =>
+    (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm)
+      VALUES (${pageId}, ${sha}, 'DB', 'backup retention', ${scope}, ${quote}, ${off}, 'm', ${value}, 'exact', 'time', 's') RETURNING id`)[0].id;
+  const free = await fact(rowPage, "shahttps://t.test/billing", row, "Free plan", "3", 0);
+  const pro = await fact(rowPage, "shahttps://t.test/billing", row, "Pro plan", "30", 0);
+  const otherFree = await fact(otherPage, "shahttps://t.test/plans", "Free: 7-day backup retention", "Free plan", "7", 10);
+  const otherPro = await fact(otherPage, "shahttps://t.test/plans", "Pro: 7-day backup retention", "Pro plan", "7", 40);
+  const pair = async (a: number, b: number) => (await d.sql<{ id: number }>`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${a}, ${b}, TRUE, 'differs', 'strict', ${site.id}) RETURNING id`)[0].id;
+  const pFree = await pair(free, otherFree);
+  const pPro = await pair(pro, otherPro);
+  const red = { verdict: "red" as const, strength: "3of3" as const, agreeing: 3, voted: 3 };
+  await store.saveClash(d, pFree, red, null);
+  await store.saveClash(d, pPro, red, null);
+  const clashes = await store.listClashes(d, site.id);
+  const byPair = (p: number) => clashes.find((c) => c.pairId === p)!;
+  return { site: site.id, pFree, pPro, free: byPair(pFree).id, pro: byPair(pPro).id, red };
+}
+
+describe("a hand check belongs to one fact, not to the quote it sits in", () => {
+  it("confirming the Free card does not mark the Pro card checked", async () => {
+    const d = await testDb();
+    const t = await planTable(d);
+    await store.handCheck(d, t.free, { action: "confirm" });
+    const cl = await store.listClashes(d, t.site);
+    expect(cl.find((c) => c.id === t.free)).toMatchObject({ handChecked: true });
+    expect(cl.find((c) => c.id === t.pro)).toMatchObject({ handChecked: false, verdict: "red" });
+    // judging the Pro pair again must not pick up the Free check
+    await store.saveClash(d, t.pPro, t.red, null);
+    expect((await store.listClashes(d, t.site)).find((c) => c.id === t.pro)!.handChecked).toBe(false);
+    await d.close();
+  });
+
+  it("ruling out the Pro card leaves the confirmed Free red alone, also after both are judged again", async () => {
+    const d = await testDb();
+    const t = await planTable(d);
+    await store.handCheck(d, t.free, { action: "confirm" });
+    await store.handCheck(d, t.pro, { action: "not_clash" , note: "Pro plan is a different tier" });
+    await store.saveClash(d, t.pFree, t.red, null);
+    await store.saveClash(d, t.pPro, t.red, null);
+    const cl = await store.listClashes(d, t.site);
+    expect(cl.find((c) => c.id === t.free)).toMatchObject({ verdict: "red", handChecked: true, checkedNotClash: false });
+    expect(cl.find((c) => c.id === t.pro)).toMatchObject({ verdict: "grey", checkedNotClash: true, checkNote: "Pro plan is a different tier" });
+    expect(await d.sql`SELECT 1 FROM hand_checks`).toHaveLength(2);
+    await d.close();
+  });
+
+  it("writes the same key for the same facts in either order and with different spacing or case", async () => {
+    const d = await testDb();
+    const [a] = await d.sql<{ k: string }>`SELECT hand_check_key(hand_check_side('u', 'A  Quote', 'Backup Retention', 'Free  Plan', '3'), hand_check_side('v', 'b', 'x', NULL, '7')) AS k`;
+    const [b] = await d.sql<{ k: string }>`SELECT hand_check_key(hand_check_side('v', 'b', 'X', '', '7'), hand_check_side('u', 'a quote', 'backup retention', 'free plan', '3')) AS k`;
+    expect(a.k).toBe(b.k);
+    await d.close();
+  });
+});
+
+describe("migration 0013 rebuilds the keys", () => {
+  it("keeps checks that are unambiguous and lists, instead of guessing, two clashes with the same facts that were checked differently", async () => {
+    const d = await testDb();
+    const t = await planTable(d);
+    await store.handCheck(d, t.free, { action: "confirm" });
+    // a second model reads the same facts again, so a second clash has the same key but was ruled out
+    const [pf] = await d.sql<{ fa: number; fb: number }>`SELECT fact_a AS fa, fact_b AS fb FROM pairs WHERE id = ${t.pFree}`;
+    const copy = async (id: number) => (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm)
+      SELECT page_id, page_sha, subject, attribute, scope, quote, quote_offset, 'm2', value_text, qualifier, dimension, unit_norm FROM facts WHERE id = ${id} RETURNING id`)[0].id;
+    const p2 = (await d.sql<{ id: number }>`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${await copy(pf.fa)}, ${await copy(pf.fb)}, TRUE, 'differs', 'strict', ${t.site}) RETURNING id`)[0].id;
+    await store.saveClash(d, p2, t.red, null);
+    const [c2] = await d.sql<{ id: number }>`SELECT id FROM clashes WHERE pair_id = ${p2}`;
+    await d.sql`UPDATE clashes SET verdict = 'grey', checked_not_clash = TRUE, check_note = 'other' WHERE id = ${c2.id}`;
+    await store.handCheck(d, t.pro, { action: "confirm" });
+    // run the migration again over this state
+    const sql = readFileSync("netlify/database/migrations/0013_hand_check_keys.sql", "utf8")
+      .replace(/CREATE FUNCTION/g, "CREATE OR REPLACE FUNCTION")
+      .replace("CREATE TABLE hand_check_conflicts", "DROP TABLE hand_check_conflicts; CREATE TABLE hand_check_conflicts");
+    await d.exec(sql);
+    const kept = await d.sql<{ kind: string }>`SELECT kind FROM hand_checks`;
+    expect(kept).toEqual([{ kind: "confirm" }]);
+    expect(await d.sql<{ note: string }>`SELECT note FROM hand_check_conflicts`).toHaveLength(1);
+    await d.close();
+  }, 30000);
+});
