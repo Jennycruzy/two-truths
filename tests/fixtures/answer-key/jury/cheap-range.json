@@ -1,0 +1,212 @@
+{
+ "label": "cheap-range",
+ "promptVersion": "j3",
+ "recordedAt": "2026-12-12T14:53:14.812Z",
+ "members": [
+  "claude-haiku-5-5",
+  "gpt-5.4-nano",
+  "gemini-3.8-flash"
+ ],
+ "entries": {
+  "1f048686a04a2d88301e324b9dc6aa13e168ea14b6a0776ee95c036c7cf31c5a": {
+   "votes": {
+    "claude-haiku-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A is the general per-object limit; Quote B narrows it to SQLite-backed objects, so both can hold."
+     },
+     "error": null,
+     "tokensIn": 665,
+     "tokensOut": 186,
+     "ms": 1264
+    },
+    "gpt-5.4-nano": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One is general up to 10 GB per Durable Object; the other is with SQLite, 1 GB."
+     },
+     "error": null,
+     "tokensIn": 428,
+     "tokensOut": 110,
+     "ms": 1685
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A provides the general limit while Quote B specifies the limit with SQLite."
+     },
+     "error": null,
+     "tokensIn": 449,
+     "tokensOut": 35,
+     "ms": 1652
+    }
+   }
+  },
+  "13aa6e262628efdbbffa6244d44cb6235fe5e4a44fe8bc327a760746316e6a0c": {
+   "votes": {
+    "claude-haiku-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both give per-object storage, but Quote B limits 1 GB to the Free plan; Quote A names no plan."
+     },
+     "error": null,
+     "tokensIn": 683,
+     "tokensOut": 346,
+     "ms": 2003
+    },
+    "gpt-5.4-nano": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both describe per-Durable-Object max storage, but one is general while other splits by Free vs Paid."
+     },
+     "error": null,
+     "tokensIn": 432,
+     "tokensOut": 140,
+     "ms": 1339
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to the general maximum or Paid tier, while Quote B specifies the Free plan limit."
+     },
+     "error": null,
+     "tokensIn": 456,
+     "tokensOut": 40,
+     "ms": 1693
+    }
+   }
+  },
+  "0ad7aa52bacbfe7f9a2631fece2553b0015d1defc8177dd1e2b48f9787154d7c": {
+   "votes": {
+    "claude-haiku-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both give max replicas per service, but Quote B's 6 is for one plan column; Quote A names no plan."
+     },
+     "error": null,
+     "tokensIn": 675,
+     "tokensOut": 513,
+     "ms": 2746
+    },
+    "gpt-5.4-nano": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both are replica limits, but Quote B’s limit is for a different pricing table column."
+     },
+     "error": null,
+     "tokensIn": 458,
+     "tokensOut": 157,
+     "ms": 1533
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to the highest tier, while Quote B specifies limits across different plans."
+     },
+     "error": null,
+     "tokensIn": 475,
+     "tokensOut": 37,
+     "ms": 1979
+    }
+   }
+  },
+  "034471f9a19851ccbe730e22ab826809154155c80891b518711a212c59a7b234": {
+   "votes": {
+    "claude-haiku-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both give max replicas per service, but Quote A names no plan and Quote B's 42 is one tier's column."
+     },
+     "error": null,
+     "tokensIn": 674,
+     "tokensOut": 462,
+     "ms": 2273
+    },
+    "gpt-5.4-nano": {
+     "vote": {
+      "same_fact": false,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "One states up to 50 replicas overall; the other shows up to 42 in a specific plan column."
+     },
+     "error": null,
+     "tokensIn": 458,
+     "tokensOut": 98,
+     "ms": 1165
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A describes overall maximum compute limits, whereas Quote B lists specific plan tier limits."
+     },
+     "error": null,
+     "tokensIn": 476,
+     "tokensOut": 37,
+     "ms": 1360
+    }
+   }
+  },
+  "2b07fa74b7739e1ce830211efb5273b2595da982d6ebff1120a8a9e354d76a7b": {
+   "votes": {
+    "claude-haiku-5-5": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both give replica limits, but Quote B splits them by plan column while Quote A names no plan."
+     },
+     "error": null,
+     "tokensIn": 674,
+     "tokensOut": 513,
+     "ms": 2789
+    },
+    "gpt-5.4-nano": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Both describe replica limits, but quote B is for a specific plan column, not the same scope as quote A."
+     },
+     "error": null,
+     "tokensIn": 458,
+     "tokensOut": 123,
+     "ms": 1902
+    },
+    "gemini-3.8-flash": {
+     "vote": {
+      "same_fact": true,
+      "same_scope": false,
+      "conflict": false,
+      "reason": "Quote A refers to overall platform maximums while Quote B breaks down limits by specific plan tiers."
+     },
+     "error": null,
+     "tokensIn": 475,
+     "tokensOut": 39,
+     "ms": 1846
+    }
+   }
+  }
+ }
+}

@@ -337,7 +337,7 @@ describe("hand check gate and escalation", () => {
       (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, unit, quote, quote_offset, model, value_text, qualifier, dimension, value_norm, value_norm_hi, unit_norm, snippet_hash)
         VALUES (${pid}, 'sha1', 'Credit-based plans', 'monthly credits', 'Pro plan', ${unit}, ${quote}, ${off}, ${MODEL_KEY(model)}, ${value}, 'exact', 'count', 1, 1, 'credit', ${"h" + off}) RETURNING id`)[0].id;
     const a = await mk("offers other monthly credit options, from 5,000 to 20,000", "5,000 to 20,000", "credits/month", 10);
-    const b = await mk("3,000 credits/month with auto recharge option", "3,000", "credits/month", 9000);
+    const b = await mk("15,000 credits/month", "15,000", "credits/month", 9000);
     await d.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${a}, ${b}, TRUE, 'differs', 'strict', ${sid})`;
     let asked = 0;
     const r = await runJury(d, sid, model, { members: JURY_MEMBERS, call: async () => { asked++; return { ok: true, text: yes, tokensIn: 1, tokensOut: 1, ms: 1 }; }, budgetUsd: 1, sleep: noSleep });

@@ -35,6 +35,11 @@ const wanted: JuryMember[] = (arg("--members") ?? JURY_MEMBERS.map((m) => m.mode
 const key = loadKey();
 const replay = await replayAll(key);
 let candidates = juryCandidates(findPairs(replay.facts, { levels: ["strict", "loose", "candidate"] })).filter((p) => !ruleGrey(p));
+if (args.includes("--missing")) {
+  // Only pairs the recordings made so far have no vote for, from the models being asked.
+  const recs = loadJuryRecordings();
+  candidates = candidates.filter((p) => replaySetup(recs, { name: "x", cheap: wanted.map((m) => m.model) }, toJuryPair(p), p.level) === null);
+}
 if (arg("--subset") === "needed") {
   const recs = loadJuryRecordings();
   const cheapModels = JURY_MEMBERS.map((m) => m.model);
