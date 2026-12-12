@@ -281,7 +281,8 @@
       "b": {
         "page": "nl-credit-based-pricing-plans",
         "quote": "3 databases, 20 active branches, 7-day backup retention"
-      }
+      },
+      "inScope": true
     },
     {
       "id": "02",
@@ -299,7 +300,8 @@
         "page": "cf-workers-limits",
         "quote": "Worker size (uncompressed) | 64 MiB"
       },
-      "report": "cloudflare/cloudflare-docs#36317"
+      "report": "cloudflare/cloudflare-docs#36317",
+      "inScope": true
     },
     {
       "id": "03",
@@ -318,7 +320,8 @@
         "quote": "Subrequests | 50/request | 10,000/request"
       },
       "report": "cloudflare/cloudflare-docs#36318",
-      "note": "Fixed on the live page on 11 Dec 2026; the Sandbox page is a pre-fix copy."
+      "note": "Fixed on the live page on 11 Dec 2026; the Sandbox page is a pre-fix copy.",
+      "inScope": true
     },
     {
       "id": "04",
@@ -336,7 +339,8 @@
         "page": "cf-do-limits",
         "quote": "Storage per Durable Object | 10 GB"
       },
-      "report": "cloudflare/cloudflare-docs#36344"
+      "report": "cloudflare/cloudflare-docs#36344",
+      "inScope": true
     },
     {
       "id": "05",
@@ -354,7 +358,8 @@
         "page": "cf-r2-limits",
         "quote": "default limit of 100,000"
       },
-      "report": "cloudflare/cloudflare-docs#36345"
+      "report": "cloudflare/cloudflare-docs#36345",
+      "inScope": true
     },
     {
       "id": "06",
@@ -373,7 +378,9 @@
         "quote": "Workers Free"
       },
       "report": "cloudflare/cloudflare-docs#36346",
-      "note": "A plan-availability claim with no number in it."
+      "note": "A plan-availability claim with no number in it.",
+      "inScope": false,
+      "outOfScopeReason": "Out of scope: the contradiction is in wording only. Neither sentence holds a number, and the engine compares hard values."
     },
     {
       "id": "07",
@@ -390,7 +397,8 @@
         "page": "rw-pricing",
         "quote": "Replicas per service"
       },
-      "note": "Both figures are on the live pricing page: the Hobby card says 5 and the plan table says 6."
+      "note": "Both figures are on the live pricing page: the Hobby card says 5 and the plan table says 6.",
+      "inScope": true
     },
     {
       "id": "08",
@@ -407,7 +415,8 @@
       "b": {
         "page": "rw-metrics",
         "quote": "Up to 30 days of data"
-      }
+      },
+      "inScope": true
     },
     {
       "id": "09",
@@ -426,7 +435,9 @@
         "quote": "shared-cpu-1x with 256MB RAM"
       },
       "report": "superfly/docs#2734",
-      "note": "Confirming it needs arithmetic (Machine plus 10 GB of volume), so this one is expected to be hard."
+      "note": "Confirming it needs arithmetic (Machine plus 10 GB of volume), so this one is expected to be hard.",
+      "inScope": false,
+      "outOfScopeReason": "Out of scope: showing it takes arithmetic (a Machine price plus a volume price), and the two facts are about different things."
     },
     {
       "id": "10",
@@ -443,7 +454,8 @@
         "page": "prisma-vercel",
         "quote": "50 databases"
       },
-      "report": "prisma/docs#9106"
+      "report": "prisma/docs#9106",
+      "inScope": true
     },
     {
       "id": "11",
@@ -461,7 +473,8 @@
         "page": "clerk-limits",
         "quote": "Production instances"
       },
-      "report": "clerk/clerk-docs#3554"
+      "report": "clerk/clerk-docs#3554",
+      "inScope": true
     },
     {
       "id": "12",
@@ -479,7 +492,8 @@
         "page": "posthog-pricing",
         "quote": "1,000,001"
       },
-      "report": "PostHog/posthog.com#23572"
+      "report": "PostHog/posthog.com#23572",
+      "inScope": true
     },
     {
       "id": "13",
@@ -497,7 +511,8 @@
         "page": "temporal-limits",
         "quote": "between 1 and 90 days"
       },
-      "report": "temporalio/documentation#5959"
+      "report": "temporalio/documentation#5959",
+      "inScope": true
     },
     {
       "id": "14",
@@ -515,7 +530,8 @@
         "quote": "10 requests per minute"
       },
       "report": "github/docs#43865",
-      "note": "Pre-fix copy. Fixed in July 2026."
+      "note": "Pre-fix copy. Fixed in July 2026.",
+      "inScope": true
     },
     {
       "id": "15",
@@ -534,7 +550,8 @@
         "quote": "Security update pull requests: 10"
       },
       "report": "github/docs#46116",
-      "note": "Pre-fix copies. Fixed in October 2026."
+      "note": "Pre-fix copies. Fixed in October 2026.",
+      "inScope": true
     },
     {
       "id": "16",
@@ -552,7 +569,8 @@
         "quote": "SIZE advertised in EHLO | 25 MiB"
       },
       "report": "cloudflare/cloudflare-docs#35760",
-      "note": "Pre-fix copy. The 5242880 is inside a code block."
+      "note": "Pre-fix copy. The 5242880 is inside a code block.",
+      "inScope": true
     }
   ],
   "falseAlarms": [
