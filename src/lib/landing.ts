@@ -267,6 +267,11 @@ export async function getCensusNumbers(db: Db): Promise<CensusNumbers> {
 const HOUR = 3600 * 1000;
 /** A good read is renewed after 20 hours: the refresh runs every hour, so the card is read about once a day, never every other day. */
 export const REFRESH_AFTER_MS = 20 * HOUR;
+/**
+ * A run ends a few seconds after the hourly tick that started it, so the next tick finds a wait of 1 h minus those seconds.
+ * Waits are met within this slack so a one-hour back-off lands on the next tick and not the one after.
+ */
+export const TICK_SLACK_MS = 5 * 60 * 1000;
 
 /** What a page view shows: the stored card, read from the database and nothing else. */
 export async function loadLandingCard(db: Db): Promise<LandingCard | null> {
@@ -282,16 +287,16 @@ export async function landingDue(db: Db, now: () => number = Date.now): Promise<
     SELECT ended, (stats ? 'error') AS failed FROM runs WHERE stage = 'landing' AND ended IS NOT NULL ORDER BY id DESC LIMIT 8`;
   if (recent.length === 0) return true;
   const last = new Date(recent[0].ended!).getTime();
-  if (!recent[0].failed) return now() - last > REFRESH_AFTER_MS;
+  if (!recent[0].failed) return now() - last >= REFRESH_AFTER_MS - TICK_SLACK_MS;
   let failures = 0;
   for (const r of recent) {
     if (!r.failed) break;
     failures++;
   }
-  return now() - last > Math.min(2 ** (failures - 1), 12) * HOUR;
+  return now() - last >= Math.min(2 ** (failures - 1), 12) * HOUR - TICK_SLACK_MS;
 }
 
-/** Reads the live pages when the card is due. Called by the daily scheduled function; never by a page view. */
+/** Reads the live pages when the card is due. Called by the hourly scheduled function; never by a page view. */
 export async function refreshLandingIfDue(db: Db, fetchOpts: FetchOptions, now: () => number = Date.now): Promise<RefreshResult | null> {
   if (!(await landingDue(db, now))) return null;
   return refreshLanding(db, fetchOpts);

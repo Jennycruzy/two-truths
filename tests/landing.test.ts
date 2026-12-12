@@ -280,3 +280,38 @@ describe("rule: a schedule and its due-check are designed together", () => {
     await db.close();
   });
 });
+
+describe("attack: hourly cron ticks with run end times a few seconds after the tick", () => {
+  const insertRun = async (db: Awaited<ReturnType<typeof testDb>>, endedMs: number, failed: boolean) =>
+    db.sql`INSERT INTO runs (stage, census, started, ended, stats) VALUES ('landing', FALSE, ${new Date(endedMs - 5000).toISOString()}, ${new Date(endedMs).toISOString()}, ${JSON.stringify(failed ? { error: "down" } : { found: true })}::jsonb)`;
+  const HOUR = 3600_000;
+  it("lands retries on ticks 1, 2, 4, 8, 12 and 12 hours apart when every read fails", async () => {
+    const db = await testDb();
+    const t0 = Date.UTC(2026, 11, 12, 0, 0, 0);
+    const ran: number[] = [];
+    for (let k = 0; k <= 45; k++) {
+      const tick = t0 + k * HOUR;
+      if (await landingDue(db, () => tick)) {
+        ran.push(k);
+        await insertRun(db, tick + 7000, true);
+      }
+    }
+    expect(ran.slice(1).map((k, i) => k - ran[i])).toEqual([1, 2, 4, 8, 12, 12]);
+    await db.close();
+  });
+  it("renews a good read at the first tick after 20 hours, and at no earlier tick", async () => {
+    const db = await testDb();
+    const t0 = Date.UTC(2026, 11, 12, 0, 0, 0);
+    await insertRun(db, t0 + 9000, false);
+    const ran: number[] = [];
+    for (let k = 1; k <= 60; k++) {
+      const tick = t0 + k * HOUR;
+      if (await landingDue(db, () => tick)) {
+        ran.push(k);
+        await insertRun(db, tick + 9000, false);
+      }
+    }
+    expect(ran.slice(0, 3)).toEqual([20, 40, 60]);
+    await db.close();
+  });
+});
