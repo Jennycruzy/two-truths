@@ -15,6 +15,8 @@ vi.mock("../src/lib/db.ts", async (orig) => ({
 const { GET: statusGet } = await import("../src/pages/api/engine/status.ts");
 const { POST: handCheckPost } = await import("../src/pages/api/engine/hand-check.ts");
 const { GET: handChecksGet } = await import("../src/pages/api/engine/hand-checks.ts");
+const { GET: batchesGet, POST: batchesPost } = await import("../src/pages/api/engine/import-batches.ts");
+const { POST: repairPost } = await import("../src/pages/api/engine/repair.ts");
 const { GET: exportGet } = await import("../src/pages/api/engine/export.ts");
 const { POST: importPost } = await import("../src/pages/api/engine/import.ts");
 const background = (await import("../netlify/functions/engine-run-background.mts")).default;
@@ -184,5 +186,30 @@ describe("/api/engine/hand-checks", () => {
     expect(j.conflicts).toMatchObject([{ domain: "big.test", kind: "confirm" }]);
     const n = (await (await call(handChecksGet as never, "/api/engine/hand-checks", { "x-probe-token": TOKEN })).json()) as { conflicts: number };
     expect(n.conflicts).toBe(1);
+  });
+});
+
+describe("/api/engine/import-batches and /api/engine/repair", () => {
+  const post = (h: never, path: string, body: unknown, headers: Record<string, string> = {}) => call(h, path, { "content-type": "application/json", ...headers }, "1.2.3.4", { method: "POST", body: JSON.stringify(body) });
+  it("answer the engine token only", async () => {
+    expect((await call(batchesGet as never, "/api/engine/import-batches")).status).toBe(401);
+    expect((await post(batchesPost as never, "/api/engine/import-batches", { abandon: 1 })).status).toBe(401);
+    expect((await post(repairPost as never, "/api/engine/repair", { what: "fix_sides" })).status).toBe(401);
+  });
+  it("list a copy that is running, abandon it, and refuse a request that names nothing", async () => {
+    const [b] = await db.sql<{ id: number }>`INSERT INTO import_batches (source) VALUES ('route-test') RETURNING id`;
+    const list = (await (await call(batchesGet as never, "/api/engine/import-batches", { "x-probe-token": TOKEN })).json()) as { batches: { id: number; state: string }[] };
+    expect(list.batches.find((x) => x.id === b.id)).toMatchObject({ state: "open" });
+    expect((await post(batchesPost as never, "/api/engine/import-batches", { abandon: "x" }, { "x-probe-token": TOKEN })).status).toBe(400);
+    const done = (await (await post(batchesPost as never, "/api/engine/import-batches", { abandon: b.id }, { "x-probe-token": TOKEN })).json()) as { abandoned: boolean };
+    expect(done.abandoned).toBe(true);
+    const after = (await (await call(batchesGet as never, "/api/engine/import-batches", { "x-probe-token": TOKEN })).json()) as { batches: { id: number; state: string }[] };
+    expect(after.batches.find((x) => x.id === b.id)).toMatchObject({ state: "abandoned" });
+  });
+  it("repair says how many fixes it corrected", async () => {
+    const r = await post(repairPost as never, "/api/engine/repair", { what: "fix_sides" }, { "x-probe-token": TOKEN });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as { corrected: number }).corrected).toBeGreaterThanOrEqual(0);
+    expect((await post(repairPost as never, "/api/engine/repair", { what: "other" }, { "x-probe-token": TOKEN })).status).toBe(400);
   });
 });

@@ -3,12 +3,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testDb } from "./helpers/db.ts";
-import { exportRows, importRows, manifest, TABLES, TransferError } from "../src/lib/transfer.ts";
+import { abandonBatch, exportRows, importRows, listBatches, manifest, TABLES, TransferError } from "../src/lib/transfer.ts";
 import { runCrawl, runExtract, runPair, runJury } from "../src/lib/engine.ts";
 import { JURY_MEMBERS } from "../src/core/jury.ts";
 import * as store from "../src/lib/store.ts";
 import { fakeFetch, fakeModel } from "./helpers/fakes.ts";
 import { engineStatus } from "../src/lib/status.ts";
+import { listClashes } from "../src/lib/store.ts";
 import { getCensusNumbers, getLandingCard, landingDue } from "../src/lib/landing.ts";
 
 const run = promisify(execFile);
@@ -91,7 +92,7 @@ describe("copying an edition into a database that has its own rows", () => {
     const dst = await testDb();
     const own = await ownRows(dst);
     const ownBefore = await count(dst, "SELECT count(*)::int AS n FROM facts WHERE page_sha = 'ownsha'");
-    const first = await importRows(dst, { ...(await payload(src)), fresh: true });
+    const first = await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
     const m = (await manifest(src)).tables;
     expect(first.inserted.sites).toBe(m.sites);
     expect(first.inserted.clashes).toBe(m.clashes);
@@ -114,9 +115,9 @@ describe("copying an edition into a database that has its own rows", () => {
     const dst = await testDb();
     await ownRows(dst);
     const p = { ...(await payload(src)), fresh: true };
-    await importRows(dst, p);
+    await importRows(dst, { ...p, publish: true });
     const before = (await manifest(dst)).tables;
-    const again = await importRows(dst, p);
+    const again = await importRows(dst, { ...p, publish: true });
     expect(Object.values(again.inserted).every((n) => n === 0)).toBe(true);
     expect((await manifest(dst)).tables).toEqual(before);
     await dst.close();
@@ -129,9 +130,9 @@ describe("copying an edition into a database that has its own rows", () => {
     const p2 = await payload(d2);
     await d2.close();
     // the target's copy was read on its own, so its ids differ from the source's and its hand check is its own
-    await importRows(dst, { ...p2, source: "other", fresh: true });
+    await importRows(dst, { ...p2, source: "other", fresh: true, publish: true });
     const before = (await manifest(dst)).tables;
-    const r = await importRows(dst, { ...(await payload(src)), fresh: true });
+    const r = await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
     // the edition itself is not doubled; only the history of the other database (runs, scans, calls) comes in as its own rows
     for (const t of ["sites", "pages", "snippets", "facts", "pairs", "votes", "clashes", "hand_checks"]) {
       expect(r.inserted[t] ?? 0, t).toBe(0);
@@ -147,7 +148,7 @@ describe("copying an edition into a database that has its own rows", () => {
     await store.handCheck(dst, mine.id, { action: "not_clash", note: "ruled out here" });
     const p = { ...(await payload(src)), fresh: true };
     expect(p.tables.hand_checks.length).toBe(0);
-    await importRows(dst, p);
+    await importRows(dst, { ...p, publish: true });
     const [after] = await store.listClashes(dst, 1);
     expect(after).toMatchObject({ verdict: "grey", checkedNotClash: true, checkNote: "ruled out here" });
     await dst.close();
@@ -159,7 +160,7 @@ describe("copying an edition into a database that has its own rows", () => {
     await store.handCheck(dst, mine.id, { action: "not_clash", note: "mine" });
     await dst.sql`DELETE FROM clashes`;
     const p = { ...(await payload(src)), fresh: true };
-    await importRows(dst, p);
+    await importRows(dst, { ...p, publish: true });
     const [after] = await store.listClashes(dst, 1);
     expect(after).toMatchObject({ verdict: "grey", checkedNotClash: true, checkNote: "mine" });
     await dst.close();
@@ -172,7 +173,7 @@ describe("copying an edition into a database that has its own rows", () => {
     await dst.sql`UPDATE hand_checks SET id = id + 500`;
     const sc = await store.listClashes(src, 1);
     await store.handCheck(src, sc[0].id, { action: "confirm" });
-    await importRows(dst, { ...(await payload(src)), fresh: true });
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
     expect(await count(dst, "SELECT count(*)::int AS n FROM hand_checks")).toBe(1);
     await dst.sql`DELETE FROM hand_checks`;
     await src.sql`DELETE FROM hand_checks`;
@@ -189,7 +190,7 @@ describe("copying an edition into a database that has its own rows", () => {
     await dst.sql`DELETE FROM facts`;
     await dst.sql`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model, value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash)
       SELECT page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model, value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash FROM keep ORDER BY id DESC`;
-    await importRows(dst, { ...(await payload(src)), fresh: true });
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
     const bad = await count(dst, "SELECT count(*)::int AS n FROM pairs WHERE fact_a >= fact_b");
     expect(bad).toBe(0);
     const before = await count(dst, "SELECT count(*)::int AS n FROM pairs");
@@ -265,7 +266,7 @@ describe("an export from before checks had their own table", () => {
     const tables: Record<string, Record<string, unknown>[]> = {};
     for (const t of TABLES) if (t.name !== "hand_checks") tables[t.name] = await exportRows(src, t.name, 0, 5000);
     const dst = await testDb();
-    await importRows(dst, { source: "old", tables });
+    await importRows(dst, { source: "old", tables, publish: true });
     const rows = await dst.sql<{ kind: string }>`SELECT kind FROM hand_checks`;
     expect(rows).toEqual([{ kind: "confirm" }]);
     await src.close();
@@ -280,8 +281,8 @@ describe("hand check conflicts travel with an edition", () => {
     await src.sql`INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, old_key) VALUES (${site.id}, 'k', 'n', 'confirm', 'o')`;
     expect(TABLES.map((t) => t.name)).toContain("hand_check_conflicts");
     const dst = await testDb();
-    await importRows(dst, { ...(await payload(src)), fresh: true });
-    await importRows(dst, { ...(await payload(src)), fresh: true });
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
     expect(await count(dst, "SELECT count(*)::int AS n FROM hand_check_conflicts")).toBe(1);
     await src.close();
     await dst.close();
@@ -308,13 +309,16 @@ describe("a half-finished copy shows nothing new", () => {
     await dst.close();
   }, 60000);
 
-  it("hides a site the target already showed while rows are added to it, and shows it again when published", async () => {
+  it("never hides what the target already showed: a copy that stops after one request leaves the card, census and status as they were", async () => {
     const src = await filled();
     const dst = await filled();
-    expect(await visible(dst)).toEqual(["x.test"]);
+    const before = JSON.stringify([await visible(dst), await getCensusNumbers(dst), await getLandingCard(dst)]);
+    const siteId = (await dst.sql<{ id: number }>`SELECT id FROM sites`)[0].id;
+    const clashesBefore = (await listClashes(dst, siteId)).length;
     const p = await payload(src);
-    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites, pages: p.tables.pages } });
-    expect(await visible(dst)).toEqual([]);
+    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites, pages: p.tables.pages, facts: p.tables.facts } });
+    expect(JSON.stringify([await visible(dst), await getCensusNumbers(dst), await getLandingCard(dst)])).toBe(before);
+    expect((await listClashes(dst, siteId)).length).toBe(clashesBefore);
     await importRows(dst, { source: "src", publish: true, tables: {} });
     expect(await visible(dst)).toEqual(["x.test"]);
     await src.close();
@@ -345,6 +349,114 @@ describe("a half-finished copy shows nothing new", () => {
     expect(second.code).toBe(0);
     expect(await visible(dst)).toEqual(["x.test"]);
     for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+const visible = async (d: Db) => (await engineStatus(d)).sites.map((s) => s.domain);
+
+describe("a copy never blanks or changes a public page until it is published", () => {
+  const surfaces = async (d: Db, siteId: number) =>
+    JSON.stringify([await visible(d), await getCensusNumbers(d), await getLandingCard(d), (await listClashes(d, siteId)).map((c) => c.id), await store.lastScan(d, siteId)]);
+
+  /** A target that already shows x.test with its own pages, and a source that has the whole edition. */
+  async function showingTarget() {
+    const src = await filled();
+    const dst = await testDb();
+    const [site] = await dst.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('x.test', 'llms', 'https://x.test') RETURNING id`;
+    await dst.sql`INSERT INTO pages (site_id, url, status, sha256, title, snippet_count) VALUES (${site.id}, 'https://x.test/own', 'read', 'ownsha', 'Own', 1)`;
+    return { src, dst, siteId: site.id };
+  }
+  const tablesUpTo = (p: Awaited<ReturnType<typeof payload>>, names: string[]) => Object.fromEntries(names.map((n) => [n, p.tables[n]]));
+
+  it("copy dies after the first request: the card, census, status, clashes and scan are exactly as before, then --resume publishes", async () => {
+    const { src, dst, siteId } = await showingTarget();
+    const before = await surfaces(dst, siteId);
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: tablesUpTo(p, ["sites", "pages", "facts", "pairs", "clashes", "scans", "runs"]) });
+    expect(await surfaces(dst, siteId)).toBe(before);
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM clashes WHERE import_batch IS NOT NULL`)[0].n).toBeGreaterThan(0);
+    // the first request died; the next one carries on in the same batch and its last request publishes
+    await importRows(dst, { source: "src", publish: true, tables: tablesUpTo(p, ["votes", "fixes"]) });
+    expect(await surfaces(dst, siteId)).not.toBe(before);
+    expect((await listClashes(dst, siteId)).length).toBe((await listClashes(src, (await src.sql<{ id: number }>`SELECT id FROM sites`)[0].id)).length);
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM clashes WHERE import_batch IS NOT NULL`)[0].n).toBe(0);
+    await src.close();
+    await dst.close();
+  }, 90000);
+
+  it("two copies into one site cannot interleave: the second is refused until the first is published, and a quiet one expires after 30 minutes", async () => {
+    const { src, dst, siteId } = await showingTarget();
+    const p = await payload(src);
+    await importRows(dst, { source: "one", fresh: true, tables: tablesUpTo(p, ["sites", "pages"]) });
+    await expect(importRows(dst, { source: "two", fresh: true, tables: tablesUpTo(p, ["sites", "pages"]) })).rejects.toMatchObject({ status: 409 });
+    await expect(importRows(dst, { source: "one", fresh: true, tables: tablesUpTo(p, ["sites"]) })).rejects.toMatchObject({ status: 409 });
+    // the first goes quiet for 31 minutes
+    await dst.sql`UPDATE import_batches SET last_seen = NOW() - INTERVAL '31 minutes' WHERE source = 'one'`;
+    await importRows(dst, { source: "two", fresh: true, tables: tablesUpTo(p, ["sites", "pages"]) });
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM import_locks`)[0].n).toBe(1);
+    const batches = await listBatches(dst);
+    expect(batches.find((b) => b.source === "one")).toMatchObject({ state: "abandoned", rows: 0 });
+    expect(batches.filter((b) => b.state === "open").map((b) => b.source)).toEqual(["two"]);
+    // rows the quiet copy brought in are gone, rows the target had are not
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM pages WHERE url = 'https://x.test/own'`)[0].n).toBe(1);
+    await importRows(dst, { source: "two", publish: true, tables: {} });
+    await importRows(dst, { source: "one", fresh: true, tables: tablesUpTo(p, ["sites"]) });
+    expect(siteId).toBeGreaterThan(0);
+    await src.close();
+    await dst.close();
+  }, 90000);
+
+  it("abandoning a batch removes only what it brought in and frees its sites", async () => {
+    const { src, dst, siteId } = await showingTarget();
+    const before = await surfaces(dst, siteId);
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: tablesUpTo(p, ["sites", "pages", "facts", "pairs", "clashes"]) });
+    const [b] = await listBatches(dst);
+    expect(b.rows).toBeGreaterThan(0);
+    expect(await abandonBatch(dst, b.id)).toBe(true);
+    expect(await abandonBatch(dst, b.id)).toBe(false);
+    expect((await listBatches(dst))[0]).toMatchObject({ state: "abandoned", rows: 0 });
+    expect(await surfaces(dst, siteId)).toBe(before);
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts`)[0].n).toBe(0);
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM import_locks`)[0].n).toBe(0);
+    await src.close();
+    await dst.close();
+  }, 90000);
+
+  it("a source that holds an unpublished batch does not export it", async () => {
+    const { src, dst } = await showingTarget();
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: tablesUpTo(p, ["sites", "pages", "facts"]) });
+    expect((await exportRows(dst, "facts", 0, 1000)).length).toBe(0);
+    await importRows(dst, { source: "src", publish: true, tables: {} });
+    expect((await exportRows(dst, "facts", 0, 1000)).length).toBeGreaterThan(0);
+    await src.close();
+    await dst.close();
+  }, 90000);
+});
+
+describe("a pair that swaps its facts in a copy swaps the side its fix rewords", () => {
+  it("shows the fix under the same page as in the source, for every clash, when the target numbered its facts the other way round", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const crawl = await runCrawl(dst, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: async () => undefined, delayMs: 0 });
+    await runExtract(dst, { siteId: crawl.siteId, model: "claude-haiku-5-5", call: fakeModel, budgetUsd: 1, sleep: async () => undefined });
+    await dst.sql`CREATE TEMP TABLE keep AS SELECT * FROM facts`;
+    await dst.sql`DELETE FROM facts`;
+    await dst.sql`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model, value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash)
+      SELECT page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model, value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash FROM keep ORDER BY id DESC`;
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    const fixUrl = (c: Awaited<ReturnType<typeof listClashes>>[number]) => `${[c.a.quote, c.b.quote].sort().join("||")} -> ${(c.fixSide === "a" ? c.a : c.b).url}`;
+    const srcSite = (await src.sql<{ id: number }>`SELECT id FROM sites`)[0].id;
+    const dstSite = (await dst.sql<{ id: number }>`SELECT id FROM sites`)[0].id;
+    const fromSrc = (await listClashes(src, srcSite)).filter((c) => c.fixSide).map(fixUrl).sort();
+    const fromDst = (await listClashes(dst, dstSite)).filter((c) => c.fixSide).map(fixUrl).sort();
+    expect(fromSrc.length).toBeGreaterThan(0);
+    // pairs that arrived turned round are the point of this test
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM import_map WHERE tbl = 'pairs' AND flipped`)[0].n).toBeGreaterThan(0);
+    expect(fromDst).toEqual(fromSrc);
     await src.close();
     await dst.close();
   }, 120000);

@@ -374,7 +374,7 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
     const back = await pull(dst);
     // ids are the target's own: rows with no gaps in the source come out the same, the history tables only without their ids
     const bare = (rows: Record<string, unknown>[]) => rows.map(({ id: _id, run_id: _r, ...rest }) => rest);
-    const dropPublish = (rows: Record<string, unknown>[]) => rows.map(({ published_at: _p, copying_since: _c, ...rest }) => rest);
+    const dropPublish = (rows: Record<string, unknown>[]) => rows.map(({ published_at: _p, ...rest }) => rest);
     for (const t of TABLES) {
       const hist = ['scans', 'runs', 'model_calls'].includes(t.name);
       const norm = (rows: Record<string, unknown>[]) => (hist ? bare(rows) : t.name === 'sites' ? dropPublish(rows) : rows);
@@ -391,9 +391,9 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
     const src = await filled();
     const dst = await testDb();
     const payload = await pull(src);
-    await importRows(dst, payload);
+    await importRows(dst, { ...payload, publish: true });
     const before = await pull(dst);
-    const again = await importRows(dst, payload);
+    const again = await importRows(dst, { ...payload, publish: true });
     expect(Object.values(again.inserted).every((n) => n === 0)).toBe(true);
     expect(again.existing.clashes).toBe(1);
     expect(await pull(dst)).toEqual(before);
@@ -404,7 +404,7 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
   it("lets new rows get ids past the copied ones", async () => {
     const src = await filled();
     const dst = await testDb();
-    await importRows(dst, await pull(src));
+    await importRows(dst, { ...(await pull(src)), publish: true });
     const [s] = await dst.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('later.test', 'llms', 'https://later.test') RETURNING id`;
     const [max] = await src.sql<{ m: number }>`SELECT max(id)::int AS m FROM sites`;
     expect(s.id).toBeGreaterThan(max.m);

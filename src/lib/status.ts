@@ -37,27 +37,27 @@ export interface EngineStatus {
 }
 
 export async function engineStatus(db: Db): Promise<EngineStatus> {
-  const sites = await db.sql<{ id: number; domain: string; source: string }>`SELECT id, domain, source FROM sites WHERE published_at IS NOT NULL AND copying_since IS NULL ORDER BY id`;
+  const sites = await db.sql<{ id: number; domain: string; source: string }>`SELECT id, domain, source FROM sites WHERE published_at IS NOT NULL ORDER BY id`;
   const out: SiteStatus[] = [];
   for (const s of sites) {
     const summary = await store.crawlSummary(db, s.id);
     if (summary.listed === 0) continue;
-    const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${s.id} AND f.model <> 'code' AND f.page_sha = p.sha256`;
+    const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${s.id} AND f.model <> 'code' AND f.page_sha = p.sha256 AND f.import_batch IS NULL AND p.import_batch IS NULL`;
     const [p] = await db.sql<{ total: number; strict: number; loose: number; candidate: number; wording: number }>`
       SELECT count(*)::int AS total,
              (count(*) FILTER (WHERE match_level = 'strict' AND kind = 'differs'))::int AS strict,
              (count(*) FILTER (WHERE match_level = 'loose' AND kind = 'differs'))::int AS loose,
              (count(*) FILTER (WHERE match_level = 'candidate' AND kind = 'differs'))::int AS candidate,
              (count(*) FILTER (WHERE kind = 'unit_wording'))::int AS wording
-      FROM pairs WHERE site_id = ${s.id}`;
-    const crawl = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'crawl' ORDER BY id DESC LIMIT 1`;
-    const extract = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'extract' ORDER BY id DESC LIMIT 1`;
+      FROM pairs WHERE site_id = ${s.id} AND import_batch IS NULL`;
+    const crawl = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'crawl' AND import_batch IS NULL ORDER BY id DESC LIMIT 1`;
+    const extract = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'extract' AND import_batch IS NULL ORDER BY id DESC LIMIT 1`;
     const [j] = await db.sql<{ reds: number; strong: number; greys: number; waiting: number }>`
       SELECT (count(*) FILTER (WHERE c.verdict = 'red'))::int AS reds,
              (count(*) FILTER (WHERE c.verdict = 'red' AND c.strength = '3of3'))::int AS strong,
              (count(*) FILTER (WHERE c.verdict = 'grey'))::int AS greys,
-             (SELECT count(*) FROM pairs q WHERE q.site_id = ${s.id} AND q.kind = 'differs' AND NOT EXISTS (SELECT 1 FROM clashes c2 WHERE c2.pair_id = q.id))::int AS waiting
-      FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${s.id}`;
+             (SELECT count(*) FROM pairs q WHERE q.site_id = ${s.id} AND q.import_batch IS NULL AND q.kind = 'differs' AND NOT EXISTS (SELECT 1 FROM clashes c2 WHERE c2.pair_id = q.id))::int AS waiting
+      FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${s.id} AND c.import_batch IS NULL AND pr.import_batch IS NULL`;
     const usage = await store.juryUsage(db, s.id);
     const juryUsd = sumCostUsd(usage).usd;
     out.push({

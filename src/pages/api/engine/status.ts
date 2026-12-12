@@ -26,7 +26,7 @@ export const GET: APIRoute = async ({ url, request, clientAddress }) => {
     const limit = Math.min(PAGE_MAX, Math.max(1, Number(url.searchParams.get("limit") ?? PAGE_MAX) || PAGE_MAX));
     const listing = domain ? (url.searchParams.get("pairs") ? "pairs" : url.searchParams.get("clashes") ? "clashes" : null) : null;
     if (domain && listing) {
-      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain} AND published_at IS NOT NULL AND copying_since IS NULL`;
+      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain} AND published_at IS NOT NULL`;
       // One more than asked for tells whether there is a next page.
       const rows = site ? await (listing === "pairs" ? listPairs : listClashes)(db, site.id, { offset, limit: limit + 1 }) : [];
       const more = rows.length > limit;
@@ -44,7 +44,7 @@ export const GET: APIRoute = async ({ url, request, clientAddress }) => {
       const rows = await db.sql`
         SELECT f.id, f.model, f.quote_offset, p.url, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.qualifier, f.dimension, f.unit_norm, f.value_norm, f.value_norm_hi
         FROM facts f JOIN pages p ON p.id = f.page_id JOIN sites s ON s.id = p.site_id
-        WHERE s.domain = ${domain} AND p.url LIKE ${"%" + fragment + "%"} AND f.page_sha = p.sha256
+        WHERE s.domain = ${domain} AND p.url LIKE ${"%" + fragment + "%"} AND f.page_sha = p.sha256 AND f.import_batch IS NULL AND p.import_batch IS NULL
         ORDER BY f.id LIMIT 200`;
       return new Response(JSON.stringify({ facts: rows }, null, 2), { headers });
     }

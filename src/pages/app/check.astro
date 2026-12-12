@@ -16,7 +16,7 @@ try {
   const sites = (await cachedEngineStatus(db)).sites;
   site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
   if (site) {
-    const [row] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${site.domain} AND published_at IS NOT NULL AND copying_since IS NULL`;
+    const [row] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${site.domain} AND published_at IS NOT NULL`;
     if (row) {
       clashes = await listClashes(db, row.id);
       scan = await lastScan(db, row.id);

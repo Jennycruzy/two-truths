@@ -18,7 +18,7 @@ try {
   const siteUrl = Astro.url.origin;
   card = await loadLandingCard(db);
   census = await getCensusNumbers(db);
-  const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'docs.netlify.com' AND published_at IS NOT NULL AND copying_since IS NULL`;
+  const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'docs.netlify.com' AND published_at IS NOT NULL`;
   if (site) ratio = (await crawlSummary(db, site.id)).reductionRatio;
 } catch {
   card = null;
