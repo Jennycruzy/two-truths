@@ -1,0 +1,62 @@
+// The shape every parsed page ends up in, whether it came from Markdown or HTML.
+
+export type UnitKind = "heading" | "text" | "item" | "row";
+
+export interface PageUnit {
+  kind: UnitKind;
+  /** Plain text as a reader sees it. Table rows are the cells joined with " | ". */
+  text: string;
+  /** Headings above this unit, outermost first. */
+  headingPath: string[];
+  /** For a table row: the header cells joined with " | ". */
+  tableHeader?: string;
+}
+
+export interface ParsedPage {
+  title: string | null;
+  units: PageUnit[];
+}
+
+export interface LaidOutUnit extends PageUnit {
+  /** Where the unit starts in the page text. */
+  offset: number;
+}
+
+export interface PageText {
+  title: string | null;
+  /** The page as plain text: one line per unit. This is what the hash and the quote check use. */
+  text: string;
+  units: LaidOutUnit[];
+}
+
+/** Joins the units into the page text and records where each one starts. */
+export function layoutPage(page: ParsedPage): PageText {
+  let offset = 0;
+  const units: LaidOutUnit[] = [];
+  const lines: string[] = [];
+  for (const u of page.units) {
+    units.push({ ...u, offset });
+    lines.push(u.text);
+    offset += u.text.length + 1;
+  }
+  return { title: page.title, text: lines.join("\n"), units };
+}
+
+/** Tracks the heading stack while a page is walked from top to bottom. */
+export class HeadingTracker {
+  private stack: string[] = [];
+  constructor(private readonly title: string | null = null) {}
+
+  push(level: number, text: string): void {
+    const depth = Math.max(1, Math.min(level, 6));
+    this.stack.length = Math.min(this.stack.length, depth - 1);
+    while (this.stack.length < depth - 1) this.stack.push("");
+    this.stack[depth - 1] = text;
+  }
+
+  path(): string[] {
+    const parts = this.stack.filter((s) => s.length > 0);
+    if (this.title && parts[0] !== this.title) parts.unshift(this.title);
+    return parts;
+  }
+}
