@@ -35,3 +35,42 @@ describe("engineStatus", () => {
     expect(s.model.credits).toBeCloseTo(27, 3);
   });
 });
+
+describe("the public status is worked out once a minute", () => {
+  const counting = (db: Awaited<ReturnType<typeof testDb>>) => {
+    let counts = 0;
+    const wrapped = { sql: ((s: TemplateStringsArray, ...v: unknown[]) => {
+      if (s.join("?").includes("FROM sites ORDER BY id")) counts++;
+      return db.sql(s, ...v);
+    }) as typeof db.sql };
+    return { wrapped, counts: () => counts };
+  };
+  it("reuses one reading for a minute, however often it is asked, then reads again", async () => {
+    const { cachedEngineStatus } = await import("../src/lib/status.ts");
+    const db = await testDb();
+    const c = counting(db);
+    const t = 1_800_000_000_000;
+    for (let i = 0; i < 50; i++) await cachedEngineStatus(c.wrapped, () => t + i * 1000);
+    expect(c.counts()).toBe(1);
+    await cachedEngineStatus(c.wrapped, () => t + 61_000);
+    expect(c.counts()).toBe(2);
+    await cachedEngineStatus(c.wrapped, () => t + 61_500);
+    expect(c.counts()).toBe(2);
+    await db.close();
+  });
+  it("returns what the uncached status returns", async () => {
+    const { cachedEngineStatus } = await import("../src/lib/status.ts");
+    const db = await testDb();
+    expect(await cachedEngineStatus(db)).toEqual(await engineStatus(db));
+    expect(await cachedEngineStatus(db)).toEqual(await engineStatus(db));
+    await db.close();
+  });
+  it("is the only status the public routes and pages call, so a query string cannot reach the counting queries", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["src/pages/api/engine/status.ts", "src/pages/app/census.astro", "src/pages/app/check.astro"]) {
+      const src = readFileSync(f, "utf8");
+      expect(src, f).toContain("cachedEngineStatus(");
+      expect(src.replace(/cachedEngineStatus/g, ""), f).not.toMatch(/\bengineStatus\(/);
+    }
+  });
+});

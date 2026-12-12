@@ -2,7 +2,7 @@
 import Base from "../../layouts/Base.astro";
 import "../../styles/landing.css";
 import { openDb } from "../../lib/db";
-import { engineStatus, type SiteStatus } from "../../lib/status";
+import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listClashes, lastScan, type ClashView } from "../../lib/store";
 import { agreeLabel, creditsLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../lib/quote-view";
 import { cardState, groupHeadline, groupReds, notClashNote, sideLine, type ClashGroup } from "../../lib/clash-view";
@@ -13,7 +13,7 @@ let clashes: ClashView[] = [];
 let scan: Awaited<ReturnType<typeof lastScan>> = null;
 try {
   const db = openDb();
-  const sites = (await engineStatus(db)).sites;
+  const sites = (await cachedEngineStatus(db)).sites;
   site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
   if (site) {
     const [row] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${site.domain}`;

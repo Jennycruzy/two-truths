@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
-import { engineStatus } from "../../../lib/status";
+import { cachedEngineStatus } from "../../../lib/status";
 import { MODEL_KEY } from "../../../lib/extract";
 import { cacheGet, listClashes, listPairs } from "../../../lib/store";
 import { allowRequest, callerBucket } from "../../../lib/ratelimit";
@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ url, request, clientAddress }) => {
     if (!admin && !(await allowRequest(db, callerBucket("status", clientAddress), 60, 60))) {
       return new Response(JSON.stringify({ ok: false, error: "too many requests, try again in a minute" }), { status: 429, headers: { ...headers, "retry-after": "60" } });
     }
-    const status = await engineStatus(db);
+    const status = await cachedEngineStatus(db);
     const domain = url.searchParams.get("site");
     const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
     const limit = Math.min(PAGE_MAX, Math.max(1, Number(url.searchParams.get("limit") ?? PAGE_MAX) || PAGE_MAX));

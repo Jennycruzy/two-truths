@@ -86,3 +86,20 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
     },
   };
 }
+
+/** How long the public pages reuse one reading of the status. */
+export const STATUS_CACHE_MS = 60_000;
+
+/**
+ * The status, worked out at most once per STATUS_CACHE_MS for the whole site and kept in the database, so a page that is asked for
+ * again and again (with any query string) reads one stored row instead of running the counting queries each time.
+ */
+export async function cachedEngineStatus(db: Db, now: () => number = Date.now): Promise<EngineStatus> {
+  const [hit] = await db.sql<{ body: EngineStatus; computed_at: Date | string }>`SELECT body, computed_at FROM status_cache WHERE name = 'engine'`;
+  if (hit && now() - new Date(hit.computed_at).getTime() < STATUS_CACHE_MS && now() >= new Date(hit.computed_at).getTime()) return hit.body;
+  const status = await engineStatus(db);
+  await db.sql`
+    INSERT INTO status_cache (name, body, computed_at) VALUES ('engine', ${JSON.stringify(status)}::jsonb, ${new Date(now()).toISOString()})
+    ON CONFLICT (name) DO UPDATE SET body = EXCLUDED.body, computed_at = EXCLUDED.computed_at`;
+  return status;
+}

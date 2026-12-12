@@ -2,11 +2,11 @@
 import Base from "../../layouts/Base.astro";
 import "../../styles/landing.css";
 import { openDb } from "../../lib/db";
-import { engineStatus, type SiteStatus } from "../../lib/status";
+import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 
 let sites: SiteStatus[] = [];
 try {
-  sites = (await engineStatus(openDb())).sites;
+  sites = (await cachedEngineStatus(openDb())).sites;
 } catch {
   sites = [];
 }
