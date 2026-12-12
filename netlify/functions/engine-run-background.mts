@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import { openDb } from "../../src/lib/db.ts";
 import { pageCapFrom, runCrawl, runExtract, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
 import { callModel } from "../../src/lib/gateway.ts";
+import { refreshLanding } from "../../src/lib/landing.ts";
 
 // Runs one stage of the engine in the background (up to 15 minutes). The caller gets an
 // empty 202 straight away; numbers are written to the runs table and read from /api/engine/status.
@@ -58,6 +59,9 @@ export default async (req: Request) => {
       if (!site) throw new Error(`no crawled site ${domain}`);
       const r = await runPair(db, site.id, body.model ?? "claude-haiku-5-5");
       console.log("pair done", JSON.stringify(r));
+    } else if (body.stage === "landing") {
+      const r = await refreshLanding(db, { userAgent: userAgent(siteUrl), timeoutMs: 8000, maxBytes: 3_000_000, fetchImpl: fetch });
+      console.log("landing done", JSON.stringify(r));
     } else if (body.stage === "record") {
       const model = body.model ?? "claude-haiku-5-5";
       const r = await runRecord(db, body.pages ?? [], {
