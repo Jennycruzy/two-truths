@@ -249,6 +249,8 @@ export interface FindPairsOptions {
   maxPairs?: number;
   /** Start at this bucket key and wrap round to the start, so runs that stop early do not all stop at the same place. */
   from?: string | null;
+  /** After the last bucket, go on from the first up to `from` (default true). Pass false to resume a pass without redoing its first part. */
+  wrap?: boolean;
   /** Pairs already stored (by `pairIdentity`). They are returned like any other but do not count towards maxPairs, so every run that stops adds new pairs. */
   known?: Set<string>;
 }
@@ -334,7 +336,7 @@ const dimensionOf = (P: Prepared) => P.fact.norm!.dimension;
  * list of visited pairs is needed. Inside a key, facts are split by dimension (a duration is never compared with a size), and
  * `tick` is called for every candidate so the deadline and the work limit are checked inside the biggest bucket too.
  */
-function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (i: number, j: number) => void, tick: (now?: boolean) => void, onBucket: (key: string, next: string | null) => void): void {
+function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (i: number, j: number) => void, tick: (now?: boolean) => void, onBucket: (key: string, next: string | null) => void, position: (n: number) => void): void {
   const n = prepared.length;
   if (opts.compareAll) {
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { tick(); visit(i, j); }
@@ -384,10 +386,18 @@ function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (
     return false;
   };
   const sorted = [...filed.keys()].sort();
-  const start = opts.from ? Math.max(0, sorted.findIndex((k) => k >= opts.from!)) : 0;
-  const order = [...sorted.slice(start), ...sorted.slice(0, start)];
+  // A cursor is a bucket key, or a bucket key and how many of its candidate pairs were already handled (a bucket bigger than one
+  // run's budget is finished over several runs).
+  const [fromKey, fromSkip] = opts.from ? opts.from.split(CURSOR_SEP) : [null, "0"];
+  const start = fromKey ? Math.max(0, sorted.findIndex((k) => k >= fromKey)) : 0;
+  const skipHere = fromKey && sorted[start] === fromKey ? Number(fromSkip) || 0 : 0;
+  // A pass resumed from a cursor goes on to the end and stops: the buckets before the cursor were done by the runs before it.
+  const order = opts.wrap === false ? sorted.slice(start) : [...sorted.slice(start), ...sorted.slice(0, start)];
   for (const [at, key] of order.entries()) {
     onBucket(key, order[at + 1] ?? null);
+    position(0);
+    const skip = at === 0 ? skipHere : 0;
+    let seen = 0;
     tick(true);
     const F = filed.get(key)!;
     const Q = queried.get(key) ?? [];
@@ -409,8 +419,11 @@ function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (
     const run = (fs: number[], qs: number[]) => {
       for (const f of fs) {
         for (const q of qs) {
-          tick();
           if (f === q) continue;
+          seen++;
+          if (seen <= skip) continue;
+          position(seen - 1);
+          tick();
           if (metEarlier(f, q, key)) continue;
           // met in both directions under this key: visit once
           if (f > q && filedKeys[q].has(key) && queryKeys[f].has(key)) continue;
@@ -430,6 +443,8 @@ function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (
     run(anyF, anyQ);
   }
 }
+
+const CURSOR_SEP = "\u0001";
 
 /** Thrown by findPairs when time or work runs out. `partial` holds the pairs found until then. */
 export class PairingStopped extends Error {
@@ -460,17 +475,22 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
   let fresh = 0;
   let here: string | null = null;
   let after: string | null = null;
+  let inside = 0;
   const onBucket = (key: string, next: string | null) => {
     here = key;
     after = next;
   };
+  const position = (n: number) => {
+    inside = n;
+  };
+  const cursor = () => (here === null ? null : inside > 0 ? `${here}${CURSOR_SEP}${inside}` : here);
   // The work limit is checked at every candidate; the clock only now and then, since reading it costs more than a comparison.
   const tick = (now = false) => {
     if (!now) {
-      if (work >= maxWork) throw new PairingStopped(`pairing stopped after ${maxWork} candidate pairs; the pairs found so far are kept`, sortPairs(out), here, work);
+      if (work >= maxWork) throw new PairingStopped(`pairing stopped after ${maxWork} candidate pairs; the pairs found so far are kept`, sortPairs(out), cursor(), work);
       work++;
     }
-    if ((now || (work & 1023) === 0) && opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline", sortPairs(out), here, work);
+    if ((now || (work & 1023) === 0) && opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline", sortPairs(out), cursor(), work);
   };
   const visit = (i: number, j: number) => {
     const A = prepared[i];
@@ -494,11 +514,11 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
     const [a, b] = fa.pageKey <= fb.pageKey ? [fa, fb] : [fb, fa];
     // The limit is hit only by a pair that does not fit: a site with exactly the limit finishes as a normal run.
     const isNew = !opts.known?.has(pairIdentity(fa, fb));
-    if (isNew && fresh >= maxPairs) throw new PairingStopped(`pairing stopped after ${maxPairs} new pairs; the pairs found so far are kept`, sortPairs(out), after, work);
+    if (isNew && fresh >= maxPairs) throw new PairingStopped(`pairing stopped after ${maxPairs} new pairs; the pairs found so far are kept`, sortPairs(out), cursor(), work);
     if (isNew) fresh++;
     out.push({ a, b, kind: wording ? "unit_wording" : "differs", level: rel.level, note: rel.why });
   };
-  forEachCandidate(prepared, opts, visit, tick, onBucket);
+  forEachCandidate(prepared, opts, visit, tick, onBucket, position);
   return sortPairs(out);
 }
 

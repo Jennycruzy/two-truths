@@ -35,7 +35,12 @@ describe("README claims", () => {
     expect(readme).not.toContain("takes seconds");
     expect(readme).toContain("Measured on the shared two-CPU box");
     expect(readme).toContain("No model wording is in the key");
-    expect(readme).toContain("the fact owns the one its unit follows");
+    expect(readme).toContain("never from the order a model listed its facts in");
+    expect(readme).toContain("hand_check_side3");
+    expect(readme).toContain("every request of a copy renews its lock");
+    expect(readme).toContain("no scheduled job does it");
+    expect(readme).toContain("even when one bucket alone is bigger than a run's budget");
+    expect(readme).not.toContain("gives its first part each run");
     expect(readme).not.toContain("where the number sits in the quote");
     expect(readme).toContain("a visitor sees exactly what was there before");
     

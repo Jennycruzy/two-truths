@@ -202,7 +202,8 @@ export async function saveFacts(
   complete: boolean,
 ): Promise<void> {
   await db.sql`DELETE FROM facts WHERE page_id = ${page.id} AND model = ${modelKey}`;
-  const places = placeFacts(facts.map((f) => ({ quote: f.quote, valueText: f.value, unit: f.unit || "", unitNorm: f.norm?.unit ?? null, attribute: f.attribute })));
+  const headers = new Map((await db.sql<{ hash: string; table_header: string | null }>`SELECT hash, table_header FROM snippets WHERE page_id = ${page.id} AND page_sha = ${page.sha}`).map((r) => [r.hash, r.table_header]));
+  const places = placeFacts(facts.map((f) => ({ quote: f.quote, valueText: f.value, unit: f.unit || "", unitNorm: f.norm?.unit ?? null, attribute: f.attribute, subject: f.subject, scope: f.scope, tableHeader: headers.get(f.snippetHash) ?? null })));
   for (const [i, f] of facts.entries()) {
     const pv = parseValueText(f.value);
     const n = f.norm;
@@ -447,7 +448,7 @@ export async function saveClash(
  * re-read with a reworded answer puts each check back, and two facts that share one quote and one number ("100 requests per
  * minute and 100 MB of storage") stay apart because their units sit after different occurrences.
  */
-const SIDE_SQL = (p: string, f: string) => `hand_check_side3(${p}.url, ${f}.quote, ${f}.value_text, ${f}.value_pos, ${f}.value_occ, ${f}.unit_norm)`;
+const SIDE_SQL = (p: string, f: string) => `hand_check_side4(${p}.url, ${f}.quote, ${f}.value_text, ${f}.value_pos, ${f}.value_occ, ${f}.unit_norm, ${f}.attribute, ${f}.scope)`;
 const PAIR_KEY_SQL = `hand_check_key(${SIDE_SQL("pa", "fa")}, ${SIDE_SQL("pb", "fb")})`;
 const PAIR_KEY_V2_SQL = `hand_check_key(hand_check_side2(pa.url, fa.quote, fa.value_text), hand_check_side2(pb.url, fb.quote, fb.value_text))`;
 
@@ -466,8 +467,9 @@ export async function backfillValuePositions(db: Db): Promise<number> {
     const pages = await db.sql<{ page_id: number; model: string }>`SELECT DISTINCT page_id, model FROM facts WHERE value_pos IS NULL LIMIT 200`;
     if (pages.length === 0) return done;
     const ids = JSON.stringify(pages.map((p) => [p.page_id, p.model]));
-    const rows = await db.sql<{ id: number; page_id: number; model: string; quote: string; value_text: string | null; unit: string | null; unit_norm: string | null; attribute: string }>`
-      SELECT f.id, f.page_id, f.model, f.quote, f.value_text, f.unit, f.unit_norm, f.attribute FROM facts f
+    const rows = await db.sql<{ id: number; page_id: number; model: string; quote: string; value_text: string | null; unit: string | null; unit_norm: string | null; attribute: string; subject: string; scope: string | null; header: string | null }>`
+      SELECT f.id, f.page_id, f.model, f.quote, f.value_text, f.unit, f.unit_norm, f.attribute, f.subject, f.scope, sn.table_header AS header FROM facts f
+      LEFT JOIN snippets sn ON sn.page_id = f.page_id AND sn.hash = f.snippet_hash AND sn.page_sha = f.page_sha
       WHERE (f.page_id, f.model) IN (SELECT (e->>0)::int, e->>1 FROM jsonb_array_elements(${ids}::jsonb) e) ORDER BY f.page_id, f.model, f.id`;
     const out: { id: number; pos: number; occ: number }[] = [];
     let start = 0;
@@ -475,7 +477,7 @@ export async function backfillValuePositions(db: Db): Promise<number> {
       let end = start;
       while (end < rows.length && rows[end].page_id === rows[start].page_id && rows[end].model === rows[start].model) end++;
       const group = rows.slice(start, end);
-      const places = placeFacts(group.map((r) => ({ quote: r.quote, valueText: r.value_text ?? "", unit: r.unit ?? "", unitNorm: r.unit_norm, attribute: r.attribute })));
+      const places = placeFacts(group.map((r) => ({ quote: r.quote, valueText: r.value_text ?? "", unit: r.unit ?? "", unitNorm: r.unit_norm, attribute: r.attribute, subject: r.subject, scope: r.scope ?? "", tableHeader: r.header })));
       group.forEach((r, i) => out.push({ id: r.id, pos: places[i].pos, occ: places[i].occ }));
       start = end;
     }

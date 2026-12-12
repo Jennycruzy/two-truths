@@ -610,3 +610,38 @@ describe("limits: exact fit, work counted every candidate, and runs that rotate"
     for (const from of ["p:size", "t:memory", "t:zzz"]) expect(ids(findPairs(facts, { ...allLevels, from }))).toEqual(all);
   });
 });
+
+describe("one bucket bigger than a run's budget is finished over several runs", () => {
+  it("ten runs with a small work budget find every pair of one huge bucket, never restarting it", () => {
+    const facts = Array.from({ length: 14 }, (_, i) => fact({ pageKey: `p${i}`, pageUrl: `https://docs.big.test/p${i}`, subject: "Namespace", attribute: "retention period", scope: "", value: String(i + 2), unit: "days" }));
+    const all = findPairs(facts, { levels: ["strict", "loose"] });
+    expect(all.length).toBeGreaterThan(60);
+    const seen = new Set<string>();
+    let from: string | null = null;
+    let runs = 0;
+    for (; runs < 10; runs++) {
+      try {
+        for (const p of findPairs(facts, { levels: ["strict", "loose"], maxWork: 150, from, wrap: false, known: new Set() })) seen.add(`${p.a.pageKey}|${p.b.pageKey}`);
+        from = null;
+        break;
+      } catch (e) {
+        if (!(e instanceof PairingStopped)) throw e;
+        for (const p of e.partial) seen.add(`${p.a.pageKey}|${p.b.pageKey}`);
+        expect(e.resumeAt, "a stop inside the bucket says where inside it").not.toBeNull();
+        from = e.resumeAt;
+      }
+    }
+    expect(runs, "finished within ten runs").toBeLessThan(10);
+    expect(seen.size).toBe(all.length);
+  });
+  it("a work stop inside a bucket resumes after the candidates already handled, not at the start of the bucket", () => {
+    const facts = Array.from({ length: 8 }, (_, i) => fact({ pageKey: `p${i}`, pageUrl: `https://docs.big.test/p${i}`, subject: "Namespace", attribute: "retention period", scope: "", value: String(i + 2), unit: "days" }));
+    let first: PairingStopped | null = null;
+    try {
+      findPairs(facts, { levels: ["strict", "loose"], maxWork: 5 });
+    } catch (e) {
+      first = e as PairingStopped;
+    }
+    expect(first?.resumeAt).toMatch(/\u0001[1-9]/);
+  });
+});

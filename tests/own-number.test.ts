@@ -65,19 +65,29 @@ describe("a hand check belongs to the fact's own number, not the first place tha
     expect(b.pos).toBe(q2.toLowerCase().lastIndexOf("1,000") + 1);
   });
 
-  it("the same number and the same unit twice in one quote get separate checks, each applying to its own clash only", async () => {
+  it("the same number and unit twice in one sentence: each fact takes the occurrence next to its own words, so each has its own check", async () => {
     const d = await testDb();
     const twice = "Free plan: 100 MB for logs and 100 MB for metrics";
     const t = await sharedNumber(d, twice, "Free plan: 60 MB for logs and 60 MB for metrics", ["100", "60"], [["logs size", "MB"], ["metrics size", "MB"]]);
     const places = await d.sql<{ attribute: string; value_pos: number; value_occ: number }>`SELECT attribute, value_pos, value_occ FROM facts WHERE quote = ${twice} ORDER BY id`;
-    expect(places.map((p) => p.value_occ)).toEqual([0, 1]);
-    expect(places[0].value_pos).not.toBe(places[1].value_pos);
-    // the two clashes now have different keys, so one check is never spread to the other
+    expect(places.map((p) => p.value_occ)).toEqual([0, 0]);
+    expect(places[0].value_pos).toBe(twice.toLowerCase().indexOf("100 mb for logs") + 1);
+    expect(places[1].value_pos).toBe(twice.toLowerCase().indexOf("100 mb for metrics") + 1);
     await store.handCheck(d, t.req, { action: "not_clash", note: "only this one" });
-    const cl = await t.list();
-    expect(cl.filter((c) => c.checkedNotClash)).toHaveLength(1);
+    expect((await t.list()).filter((c) => c.checkedNotClash)).toHaveLength(1);
     await d.close();
-  });
+  }, 30000);
+
+  it("two facts that fit one place equally are marked, and a check on one is never spread to the other", async () => {
+    const d = await testDb();
+    const same = "Free plan: 100 MB and 100 MB";
+    const t = await sharedNumber(d, same, "Free plan: 60 MB and 60 MB", ["100", "60"], [["alpha size", "MB"], ["beta size", "MB"]]);
+    const occ = await d.sql<{ value_occ: number }>`SELECT value_occ FROM facts WHERE quote = ${same} ORDER BY id`;
+    expect(occ.map((o) => o.value_occ)).toEqual([-1, -1]);
+    await store.handCheck(d, t.req, { action: "not_clash", note: "just this card" });
+    expect((await t.list()).filter((c) => c.checkedNotClash)).toHaveLength(1);
+    await d.close();
+  }, 30000);
 
   it("a fact saved before positions were recorded gets one by code, and its old check is moved to its new key", async () => {
     const d = await testDb();
@@ -136,5 +146,76 @@ describe("repairing a fix that points at the wrong side", () => {
     expect(cl.find((c) => c.pairId === t.mbPair)!.fixSide).toBe("a");
     expect(await store.repairFixSides(d)).toBe(0);
     await d.close();
+  });
+});
+
+
+describe("the own occurrence is chosen by code from the text, never from the order the model listed its facts in", () => {
+  const norm = (value: string, unit: string, attribute: string) => normaliseFactValue(value, unit, attribute)?.unit ?? null;
+  const fact = (quote: string, attribute: string, value: string, unit: string, extra: Partial<Parameters<typeof placeFacts>[0][number]> = {}) => ({ quote, valueText: value, unit, unitNorm: norm(value, unit, attribute), attribute, ...extra });
+  const at = (quote: string, needle: string) => quote.toLowerCase().indexOf(needle) + 1;
+  const permutations = <T,>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+  /** Places the facts in every order and checks each fact lands on the same place every time. */
+  const stable = (facts: ReturnType<typeof fact>[], want: number[]) => {
+    for (const order of permutations(facts.map((_, i) => i))) {
+      const placed = placeFacts(order.map((i) => facts[i]));
+      order.forEach((i, k) => expect(placed[k], `fact ${i} in order ${order}`).toEqual({ pos: want[i], occ: 0 }));
+    }
+  };
+
+  it("GB and MB with the same number, listed either way round", () => {
+    const q = "Bandwidth is 100 GB and storage is 100 MB";
+    stable([fact(q, "bandwidth", "100", "GB"), fact(q, "storage", "100", "MB")], [at(q, "100 gb"), at(q, "100 mb")]);
+  });
+  it("100 ms against 100 s", () => {
+    const q = "The timeout is 100 ms and the retention is 100 s";
+    stable([fact(q, "timeout", "100", "ms"), fact(q, "retention", "100", "s")], [at(q, "100 ms"), at(q, "100 s")]);
+  });
+  it("100 sites against 100 s: a one-letter unit never matches the start of a word", () => {
+    const q = "Free: 100 sites and a 100 s timeout";
+    stable([fact(q, "sites", "100", "sites"), fact(q, "timeout", "100", "s")], [at(q, "100 sites"), at(q, "100 s timeout")]);
+  });
+  it("100 GB against 100 a month: the rate form has to match", () => {
+    const q = "Storage is 100 GB, and 100 per month is the price";
+    const f = [fact(q, "storage", "100", "GB"), fact(q, "price", "100", "per month")];
+    stable(f, [at(q, "100 gb"), at(q, "100 per month")]);
+    const g = [fact("Up to 100 GB per month of bandwidth and 100 GB of storage", "bandwidth per month", "100", "GB/month"), fact("Up to 100 GB per month of bandwidth and 100 GB of storage", "storage", "100", "GB")];
+    const qq = "Up to 100 GB per month of bandwidth and 100 GB of storage";
+    for (const order of permutations([0, 1])) {
+      const placed = placeFacts(order.map((i) => g[i]));
+      expect(placed[order.indexOf(0)]).toMatchObject({ pos: at(qq, "100 gb per month") });
+    }
+  });
+  it("the Free and Pro cells of one row, in either order and with one of them missing", () => {
+    const q = "Backup retention | 7 days | 7 days";
+    const header = "Feature | Free | Pro";
+    const free = fact(q, "backup retention", "7", "days", { scope: "Free plan", tableHeader: header });
+    const pro = fact(q, "backup retention", "7", "days", { scope: "Pro plan", tableHeader: header });
+    const first = q.toLowerCase().indexOf("7 days") + 1;
+    const second = q.toLowerCase().lastIndexOf("7 days") + 1;
+    stable([free, pro], [first, second]);
+    expect(placeFacts([pro])[0]).toEqual({ pos: second, occ: 0 });
+    expect(placeFacts([free])[0]).toEqual({ pos: first, occ: 0 });
+  });
+  it("prose: the occurrence nearest the fact's own words, in any order", () => {
+    const q = "Free plan: 100 MB for logs and 100 MB for metrics";
+    stable([fact(q, "logs size", "100", "MB"), fact(q, "metrics size", "100", "MB")], [at(q, "100 mb for logs"), at(q, "100 mb for metrics")]);
+  });
+  it("attack: random quotes with several numbers and units, facts in random order, always the same place per fact", () => {
+    let seed = 11;
+    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const units = ["MB", "GB", "ms", "s", "sites", "seats", "requests per minute", "days"];
+    const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"];
+    for (let round = 0; round < 150; round++) {
+      const parts = Array.from({ length: 2 + rnd(3) }, (_, i) => ({ unit: units[rnd(units.length)], word: words[i], n: rnd(3) === 0 ? "100" : String(100 + 7 * (i + 1)) }));
+      const quote = parts.map((p) => `${p.word} ${p.n} ${p.unit}`).join(" and ");
+      const facts = parts.map((p) => fact(quote, p.word, p.n, p.unit));
+      const base = placeFacts(facts);
+      const order = [...facts.keys()].sort(() => rnd(3) - 1);
+      const shuffled = placeFacts(order.map((i) => facts[i]));
+      order.forEach((i, k) => expect(shuffled[k], quote).toEqual(base[i]));
+      // each fact sits on its own number
+      parts.forEach((p, i) => { if (base[i].occ === 0) expect(quote.toLowerCase().slice(base[i].pos - 1).startsWith(p.n)).toBe(true); });
+    }
   });
 });

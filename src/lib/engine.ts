@@ -238,8 +238,9 @@ export async function runPair(db: Db, siteId: number, model: string, opts: { dea
   await store.rekeyHandChecks(db);
   const facts = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
   let pairs: ReturnType<typeof findPairs>;
+  const resumedFrom = await store.getPairCursor(db, siteId);
   try {
-    pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"], maxPairs: opts.maxPairs, maxWork: opts.maxWork, from: await store.getPairCursor(db, siteId), known: await store.storedPairIdentities(db, siteId), shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined });
+    pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"], maxPairs: opts.maxPairs, maxWork: opts.maxWork, from: resumedFrom, wrap: false, known: await store.storedPairIdentities(db, siteId), shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined });
   } catch (e) {
     // Out of time or over the work limit: the pairs found so far are added, and the pairs stored before stay as they were.
     if (!(e instanceof PairingStopped)) throw e;
@@ -253,7 +254,8 @@ export async function runPair(db: Db, siteId: number, model: string, opts: { dea
     await store.finishRun(db, runId, stopped);
     return stopped;
   }
-  await store.replacePairs(db, siteId, pairs);
+  // A pass resumed from a cursor holds only the buckets after it; the pairs of the buckets before it were stored by earlier runs.
+  await store.replacePairs(db, siteId, pairs, resumedFrom ? { keepOthers: true } : undefined);
   await store.setPairCursor(db, siteId, null);
   const result: PairResult = {
     runId, facts: facts.length, pairs: pairs.length,
