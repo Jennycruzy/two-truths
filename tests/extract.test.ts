@@ -211,5 +211,5 @@ describe("cost", () => {
     expect(costUsd("claude-haiku-5-5", 1_000_000, 1_000_000)).toBeCloseTo(0.6, 10);
   });
   it("converts dollars to credits at 180 per dollar", () => expect(creditsFor(0.4)).toBeCloseTo(72, 10));
-  it("returns 0 for an unknown model", () => expect(costUsd("nope", 5, 5)).toBe(0));
+  it("refuses a model with no known price, so it can never count as free", () => expect(() => costUsd("nope", 5, 5)).toThrow("no price is known for model nope"));
 });

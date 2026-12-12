@@ -274,6 +274,33 @@ export async function clearUnjudgedPairs(db: Db, siteId: number): Promise<void> 
   await db.sql`DELETE FROM pairs WHERE site_id = ${siteId} AND NOT EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pairs.id)`;
 }
 
+/**
+ * Replaces the site's unjudged pairs with the given ones in one statement: new pairs are added, changed ones updated, and
+ * unjudged pairs that are no longer found removed. Pairs with a verdict are never removed here. Either all of it
+ * happens or none of it.
+ */
+export async function replacePairs(db: Db, siteId: number, pairs: PairCandidate[]): Promise<{ stored: number }> {
+  const rows = pairs.map((p) => {
+    const [x, y] = Number(p.a.id) < Number(p.b.id) ? [p.a, p.b] : [p.b, p.a];
+    return { a: Number(x.id), b: Number(y.id), differs: p.kind === "differs", kind: p.kind, level: p.level, note: p.note };
+  });
+  const [r] = await db.sql<{ stored: number }>`
+    WITH input AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS x(a int, b int, differs boolean, kind text, level text, note text)
+    ), up AS (
+      INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, note, site_id)
+      SELECT a, b, differs, kind, level, note, ${siteId} FROM input
+      ON CONFLICT (fact_a, fact_b) DO UPDATE SET kind = EXCLUDED.kind, match_level = EXCLUDED.match_level, note = EXCLUDED.note, site_id = EXCLUDED.site_id
+      RETURNING id
+    ), del AS (
+      DELETE FROM pairs WHERE site_id = ${siteId} AND NOT EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pairs.id)
+        AND NOT EXISTS (SELECT 1 FROM input i WHERE i.a = pairs.fact_a AND i.b = pairs.fact_b)
+      RETURNING id
+    )
+    SELECT (SELECT count(*) FROM up)::int AS stored`;
+  return { stored: r.stored };
+}
+
 export async function savePairs(db: Db, siteId: number, pairs: PairCandidate[]): Promise<{ stored: number }> {
   let stored = 0;
   for (const p of pairs) {
@@ -374,7 +401,11 @@ export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[
 
 export async function saveVotes(db: Db, pairId: number, recs: { model: string; vote: Vote | null; ms: number; tokensIn: number; tokensOut: number }[]): Promise<void> {
   for (const r of recs) {
-    if (!r.vote) continue;
+    if (!r.vote) {
+      // A vote that failed this time leaves no old vote from the same model behind.
+      await db.sql`DELETE FROM votes WHERE pair_id = ${pairId} AND model = ${r.model}`;
+      continue;
+    }
     await db.sql`
       INSERT INTO votes (pair_id, model, same_fact, same_scope, conflict, reason, ms, tokens_in, tokens_out)
       VALUES (${pairId}, ${r.model}, ${r.vote.same_fact}, ${r.vote.same_scope}, ${r.vote.conflict}, ${r.vote.reason}, ${r.ms}, ${r.tokensIn}, ${r.tokensOut})

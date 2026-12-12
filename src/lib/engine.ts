@@ -8,7 +8,7 @@ import { judgePair, writeFix, type JuryDeps } from "./jury.ts";
 import { MODEL_KEY, costUsd, creditsFor, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
 import type { Db } from "./db.ts";
 import * as store from "./store.ts";
-import { findPairs, minoritySide } from "../core/pair.ts";
+import { findPairs, PairingStopped, minoritySide } from "../core/pair.ts";
 import type { ExtractedFact } from "../core/facts.ts";
 import type { Snippet } from "../core/snippets.ts";
 
@@ -56,6 +56,14 @@ export interface CrawlResult {
   ms: number;
 }
 
+
+/** Writes the run's end with the error, so a run that fails is never left open. */
+async function failRun(db: Db, runId: number, e: unknown): Promise<void> {
+  await store.finishRun(db, runId, { error: e instanceof Error ? e.message.slice(0, 200) : "failed" }).catch(() => undefined);
+}
+
+export const MAX_CRAWL_DELAY_SECONDS = 10;
+
 export async function runCrawl(db: Db, opts: CrawlOptions): Promise<CrawlResult> {
   const t0 = Date.now();
   const fetchOpts: FetchOptions = {
@@ -70,8 +78,13 @@ export async function runCrawl(db: Db, opts: CrawlOptions): Promise<CrawlResult>
     domain, source: disc.source, baseUrl: disc.baseUrl, mdStyle: disc.mdStyle, pageCount: disc.plan.length,
   });
   const runId = await store.startRun(db, siteId, "crawl", opts.census);
+  try {
 
   const plan = opts.census ? disc.plan : disc.plan.slice(0, opts.cap);
+  // A Crawl-delay is honoured up to 10 seconds a page; a longer one is capped and the note says so.
+  const asked = disc.robots.crawlDelay ?? 0;
+  const crawlDelayMs = Math.min(asked, MAX_CRAWL_DELAY_SECONDS) * 1000;
+  if (asked > MAX_CRAWL_DELAY_SECONDS) disc.notes.push(`robots.txt asks for a Crawl-delay of ${asked} s; the crawl waits ${MAX_CRAWL_DELAY_SECONDS} s between pages instead.`);
   let unchanged = 0;
   let changed = 0;
   const { started } = await runPool(
@@ -84,7 +97,7 @@ export async function runCrawl(db: Db, opts: CrawlOptions): Promise<CrawlResult>
     },
     {
       concurrency: opts.concurrency ?? 4,
-      delayMs: Math.max(opts.delayMs ?? 250, (disc.robots.crawlDelay ?? 0) * 1000),
+      delayMs: Math.max(opts.delayMs ?? 250, crawlDelayMs),
       sleep: opts.sleep,
       shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined,
     },
@@ -98,6 +111,10 @@ export async function runCrawl(db: Db, opts: CrawlOptions): Promise<CrawlResult>
   };
   await store.finishRun(db, runId, { ...result, capApplied: opts.census ? null : opts.cap, summary });
   return result;
+  } catch (e) {
+    await failRun(db, runId, e);
+    throw e;
+  }
 }
 
 export interface ExtractOptions {
@@ -128,6 +145,7 @@ export interface ExtractResult {
 export async function runExtract(db: Db, opts: ExtractOptions): Promise<ExtractResult> {
   const modelKey = MODEL_KEY(opts.model);
   const runId = await store.startRun(db, opts.siteId, "extract", false);
+  try {
   const before = await store.callTotals(db, modelKey);
   const spentBefore = costUsd(opts.model, before.tokensIn, before.tokensOut);
   let tin = 0;
@@ -193,6 +211,10 @@ export async function runExtract(db: Db, opts: ExtractOptions): Promise<ExtractR
   };
   await store.finishRun(db, runId, result);
   return result;
+  } catch (e) {
+    await failRun(db, runId, e);
+    throw e;
+  }
 }
 
 export interface PairResult {
@@ -204,14 +226,24 @@ export interface PairResult {
   /** Pairs lined up only through the synonym map and page titles; the jury decides them. */
   candidate: number;
   unitWording: number;
+  stoppedBecause?: "deadline";
 }
 
-export async function runPair(db: Db, siteId: number, model: string): Promise<PairResult> {
+export async function runPair(db: Db, siteId: number, model: string, opts: { deadline?: number } = {}): Promise<PairResult> {
   const runId = await store.startRun(db, siteId, "pair", false);
+  try {
   const facts = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
-  const pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"] });
-  await store.clearUnjudgedPairs(db, siteId);
-  await store.savePairs(db, siteId, pairs);
+  let pairs: ReturnType<typeof findPairs>;
+  try {
+    pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"], shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined });
+  } catch (e) {
+    // Out of time: the pairs stored before are kept as they were.
+    if (!(e instanceof PairingStopped)) throw e;
+    const stopped: PairResult = { runId, facts: facts.length, pairs: 0, strict: 0, loose: 0, candidate: 0, unitWording: 0, stoppedBecause: "deadline" };
+    await store.finishRun(db, runId, stopped);
+    return stopped;
+  }
+  await store.replacePairs(db, siteId, pairs);
   const result: PairResult = {
     runId, facts: facts.length, pairs: pairs.length,
     strict: pairs.filter((p) => p.level === "strict").length,
@@ -221,6 +253,10 @@ export async function runPair(db: Db, siteId: number, model: string): Promise<Pa
   };
   await store.finishRun(db, runId, result);
   return result;
+  } catch (e) {
+    await failRun(db, runId, e);
+    throw e;
+  }
 }
 
 export interface RecordPage {
@@ -367,6 +403,7 @@ export function juryOrder(q: store.QueuedPair[]): store.QueuedPair[] {
 
 export async function runJury(db: Db, siteId: number, model: string, opts: JuryOptions): Promise<JuryResult> {
   const runId = await store.startRun(db, siteId, "jury", false);
+  try {
   const all = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
   const queue = juryOrder((await store.loadJuryQueue(db, siteId)).filter((p) => !p.handChecked && (opts.rejudge || !p.judged)));
   const slice = opts.limit ? queue.slice(0, opts.limit) : queue;
@@ -478,6 +515,10 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
   };
   await store.finishRun(db, runId, result);
   return result;
+  } catch (e) {
+    await failRun(db, runId, e);
+    throw e;
+  }
 }
 
 export interface JuryRecordResult {

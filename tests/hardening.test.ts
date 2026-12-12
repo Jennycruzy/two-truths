@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { testDb } from "./helpers/db.ts";
+import { fakeFetch, fakeModel } from "./helpers/fakes.ts";
+import { MAX_CRAWL_DELAY_SECONDS, runCrawl, runExtract, runPair, runJury } from "../src/lib/engine.ts";
+import { JURY_MEMBERS } from "../src/core/jury.ts";
+import * as store from "../src/lib/store.ts";
+
+const noSleep = async () => undefined;
+const model = "claude-haiku-5-5";
+const crawlOpts = { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: noSleep, delayMs: 0 };
+const yes = JSON.stringify({ same_fact: true, same_scope: true, conflict: true, reason: "Same plan and same retention." });
+const vote = async (_m: unknown, system: string) => ({ ok: true, text: system.startsWith("You compare") ? yes : '{"sentence":"x"}', tokensIn: 1, tokensOut: 1, ms: 1 });
+
+const prepared = async () => {
+  const d = await testDb();
+  const c = await runCrawl(d, crawlOpts);
+  await runExtract(d, { siteId: c.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+  await runPair(d, c.siteId, model);
+  return { d, id: c.siteId };
+};
+
+describe("a model with no price is refused", () => {
+  it("fails the run before any call, and writes the failure to the run log", async () => {
+    const d = await testDb();
+    const c = await runCrawl(d, crawlOpts);
+    let calls = 0;
+    await expect(runExtract(d, { siteId: c.siteId, model: "mystery-model", call: async (system: string, user: string) => { calls++; return fakeModel(system, user); }, budgetUsd: 0, sleep: noSleep })).rejects.toThrow("no price is known");
+    expect(calls).toBe(0);
+    const [run] = await d.sql<{ ended: Date | null; stats: { error?: string } }>`SELECT ended, stats FROM runs WHERE stage = 'extract' ORDER BY id DESC LIMIT 1`;
+    expect(run.ended).not.toBeNull();
+    expect(run.stats.error).toContain("no price is known");
+    await d.close();
+  }, 30000);
+});
+
+describe("a run that fails is still finished", () => {
+  it("writes the error and the end time when pairing throws", async () => {
+    const { d, id } = await prepared();
+    const broken = { sql: ((s: TemplateStringsArray, ...v: unknown[]) => (s.join("?").includes("WITH input AS") ? Promise.reject(new Error("write failed")) : d.sql(s, ...v))) as typeof d.sql };
+    await expect(runPair(broken, id, model)).rejects.toThrow("write failed");
+    const [run] = await d.sql<{ ended: Date | null; stats: { error?: string } }>`SELECT ended, stats FROM runs WHERE stage = 'pair' ORDER BY id DESC LIMIT 1`;
+    expect(run.ended).not.toBeNull();
+    expect(run.stats.error).toBe("write failed");
+    await d.close();
+  }, 30000);
+});
+
+describe("a vote that fails leaves no old vote behind", () => {
+  it("deletes the model's earlier vote when its new vote is missing, and keeps the others", async () => {
+    const { d, id } = await prepared();
+    await runJury(d, id, model, { members: JURY_MEMBERS, call: vote, budgetUsd: 1, sleep: noSleep });
+    const [c] = await store.listClashes(d, id);
+    expect(c.votes).toHaveLength(3);
+    await store.saveVotes(d, c.pairId, [{ model: JURY_MEMBERS[0].model, vote: null, ms: 1, tokensIn: 0, tokensOut: 0 }]);
+    const [after] = await store.listClashes(d, id);
+    expect(after.votes.map((v) => v.model).sort()).toEqual([JURY_MEMBERS[1].model, JURY_MEMBERS[2].model].sort());
+    await d.close();
+  }, 30000);
+});
+
+describe("Crawl-delay", () => {
+  it("is honoured up to 10 seconds a page and the crawl says when it was capped", async () => {
+    const d = await testDb();
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "https://x.test/robots.txt" ? new Response("User-agent: *\nCrawl-delay: 3600\n", { headers: { "content-type": "text/plain" } }) : fakeFetch(input, init)) as typeof fetch;
+    const waits: number[] = [];
+    const r = await runCrawl(d, { ...crawlOpts, fetchImpl: f, sleep: async (ms) => void waits.push(ms) });
+    expect(Math.max(...waits)).toBe(MAX_CRAWL_DELAY_SECONDS * 1000);
+    expect(r.notes.join(" ")).toContain("Crawl-delay of 3600 s");
+    await d.close();
+  }, 30000);
+  it("leaves a delay under the cap as asked", async () => {
+    const d = await testDb();
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "https://x.test/robots.txt" ? new Response("User-agent: *\nCrawl-delay: 2\n", { headers: { "content-type": "text/plain" } }) : fakeFetch(input, init)) as typeof fetch;
+    const waits: number[] = [];
+    const r = await runCrawl(d, { ...crawlOpts, fetchImpl: f, sleep: async (ms) => void waits.push(ms) });
+    expect(Math.max(...waits)).toBe(2000);
+    expect(r.notes.join(" ")).not.toContain("Crawl-delay");
+    await d.close();
+  }, 30000);
+});
+
+describe("pairing writes in one statement", () => {
+  it("replaces unjudged pairs, drops ones no longer found, and never removes a judged pair", async () => {
+    const { d, id } = await prepared();
+    const [before] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
+    expect(before.n).toBeGreaterThan(0);
+    const [facts] = await d.sql<{ a: number; b: number }>`SELECT min(id)::int AS a, max(id)::int AS b FROM facts`;
+    await d.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${facts.a}, ${facts.b}, TRUE, 'differs', 'loose', ${id}) ON CONFLICT DO NOTHING`;
+    await runPair(d, id, model);
+    const [again] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
+    expect(again.n).toBe(before.n);
+    await runJury(d, id, model, { members: JURY_MEMBERS, call: vote, budgetUsd: 1, sleep: noSleep });
+    await d.sql`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${facts.b}, ${facts.a}, TRUE, 'differs', 'loose', ${id}) ON CONFLICT DO NOTHING`;
+    await runPair(d, id, model);
+    expect((await store.listClashes(d, id)).length).toBeGreaterThan(0);
+    await d.close();
+  }, 30000);
+
+  it("keeps the stored pairs when the deadline passes", async () => {
+    const { d, id } = await prepared();
+    const [before] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
+    const r = await runPair(d, id, model, { deadline: Date.now() - 1000 });
+    expect(r.stoppedBecause).toBe("deadline");
+    const [after] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
+    expect(after.n).toBe(before.n);
+    const [run] = await d.sql<{ stats: { stoppedBecause?: string } }>`SELECT stats FROM runs WHERE stage = 'pair' ORDER BY id DESC LIMIT 1`;
+    expect(run.stats.stoppedBecause).toBe("deadline");
+    await d.close();
+  }, 30000);
+});

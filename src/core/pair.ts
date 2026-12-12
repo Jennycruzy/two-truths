@@ -201,6 +201,8 @@ function related(a: Prepared, b: Prepared): { level: MatchLevel; why: string } |
 }
 
 export interface FindPairsOptions {
+  /** Checked once per fact; when it returns true, findPairs throws PairingStopped. */
+  shouldStop?: () => boolean;
   /** Keep only candidates of these levels. Default: strict and loose. */
   levels?: MatchLevel[];
 }
@@ -273,11 +275,15 @@ const CONTAINER_NOUNS = new Set(["namespace", "project", "account", "workspace",
 const TITLE_STOP = new Set([...STOPWORDS, "docs", "documentation", "reference", "guide", "overview", "limits", "pricing", "features"]);
 
 /** Lines up facts about the same thing and returns the pairs whose values differ. */
+/** Thrown by findPairs when its shouldStop hook says the time is up. */
+export class PairingStopped extends Error {}
+
 export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairCandidate[] {
   const prepared = facts.filter((f) => f.norm !== null).map(prepare);
   const out: PairCandidate[] = [];
   const levels = new Set(opts.levels ?? ["strict", "loose"]);
   for (let i = 0; i < prepared.length; i++) {
+    if (opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline");
     for (let j = i + 1; j < prepared.length; j++) {
       const A = prepared[i];
       const B = prepared[j];

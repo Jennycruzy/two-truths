@@ -268,7 +268,8 @@ export const PRICES_PER_MILLION: Record<string, { in: number; out: number }> = {
 
 export function costUsd(model: string, tokensIn: number, tokensOut: number): number {
   const p = PRICES_PER_MILLION[model];
-  if (!p) return 0;
+  // A model with no price would count as free and never hit the budget, so it is refused.
+  if (!p) throw new Error(`no price is known for model ${model}`);
   return (tokensIn * p.in + tokensOut * p.out) / 1e6;
 }
 
