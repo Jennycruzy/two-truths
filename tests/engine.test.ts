@@ -473,7 +473,7 @@ describe("a person's check survives re-reading the pages", { timeout: 30000 }, (
     await d.close();
   });
 
-  it("holds the checks in their own table, keyed by site and both sides (page, quote, attribute, scope, value)", async () => {
+  it("holds the checks in their own table, keyed by site and both sides (page, quote, where the number sits, the number)", async () => {
     const { d, id } = await build();
     const [c] = await store.listClashes(d, id);
     await store.handCheck(d, c.id, { action: "confirm" });
@@ -482,7 +482,6 @@ describe("a person's check survives re-reading the pages", { timeout: 30000 }, (
     expect(rows[0].kind).toBe("confirm");
     expect(rows[0].pair_key).toContain("free | 3 days");
     expect(rows[0].pair_key).toContain("7-day backup retention");
-    expect(rows[0].pair_key).toContain("backup retention");
     await d.close();
   });
 });

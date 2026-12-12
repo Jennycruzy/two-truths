@@ -14,6 +14,7 @@ vi.mock("../src/lib/db.ts", async (orig) => ({
 
 const { GET: statusGet } = await import("../src/pages/api/engine/status.ts");
 const { POST: handCheckPost } = await import("../src/pages/api/engine/hand-check.ts");
+const { GET: handChecksGet } = await import("../src/pages/api/engine/hand-checks.ts");
 const { GET: exportGet } = await import("../src/pages/api/engine/export.ts");
 const { POST: importPost } = await import("../src/pages/api/engine/import.ts");
 const background = (await import("../netlify/functions/engine-run-background.mts")).default;
@@ -168,5 +169,20 @@ describe("admin routes and functions only answer the token", () => {
     const src = (await import("node:fs")).readFileSync("netlify/functions/health-gateway.mts", "utf8");
     expect(src).not.toContain("flash-lite");
     expect(src).toContain("JURY_MEMBERS");
+  });
+});
+
+describe("/api/engine/hand-checks", () => {
+  it("answers the engine token only, and lists the checks that were set aside", async () => {
+    await db.sql`DELETE FROM hand_check_conflicts`;
+    const [s] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'big.test'`;
+    await db.sql`INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, old_key) VALUES (${s.id}, 'k', 'checked differently for the same pair', 'confirm', 'old')`;
+    expect((await call(handChecksGet as never, "/api/engine/hand-checks?conflicts=1")).status).toBe(401);
+    const r = await call(handChecksGet as never, "/api/engine/hand-checks?conflicts=1", { "x-probe-token": TOKEN });
+    expect(r.status).toBe(200);
+    const j = (await r.json()) as { conflicts: { domain: string; kind: string }[] };
+    expect(j.conflicts).toMatchObject([{ domain: "big.test", kind: "confirm" }]);
+    const n = (await (await call(handChecksGet as never, "/api/engine/hand-checks", { "x-probe-token": TOKEN })).json()) as { conflicts: number };
+    expect(n.conflicts).toBe(1);
   });
 });

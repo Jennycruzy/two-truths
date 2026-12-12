@@ -438,10 +438,12 @@ export async function saveClash(
 }
 
 /**
- * The pair's identity for a person's check: for each side the page, quote, attribute, scope and value, in a fixed order, so it
- * survives re-reading the pages and tells apart the facts that share one table-row quote (Free and Pro).
+ * The pair's identity for a person's check: for each side the page, the verified quote, where the number sits in the quote
+ * and the number itself (spacing and thousands commas written one way by code), the two sides in a fixed order. No attribute,
+ * scope or value wording from a model is in it, so re-reading the pages with a reworded answer puts each check back, and two
+ * facts that share one table-row quote (Free and Pro) stay apart because their numbers sit in different places.
  */
-const PAIR_KEY_SQL = `hand_check_key(hand_check_side(pa.url, fa.quote, fa.attribute, fa.scope, fa.value_text), hand_check_side(pb.url, fb.quote, fb.attribute, fb.scope, fb.value_text))`;
+const PAIR_KEY_SQL = `hand_check_key(hand_check_side2(pa.url, fa.quote, fa.value_text), hand_check_side2(pb.url, fb.quote, fb.value_text))`;
 
 async function pairKey(db: Db, pairId: number): Promise<{ siteId: number; key: string } | null> {
   const sql = `SELECT pr.site_id AS site_id, ${PAIR_KEY_SQL} AS key FROM pairs pr

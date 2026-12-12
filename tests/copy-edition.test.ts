@@ -270,3 +270,18 @@ describe("an export from before checks had their own table", () => {
     await dst.close();
   }, 60000);
 });
+
+describe("hand check conflicts travel with an edition", () => {
+  it("are exported, imported by what they are, and not doubled by a second copy", async () => {
+    const src = await filled();
+    const [site] = await src.sql<{ id: number }>`SELECT id FROM sites LIMIT 1`;
+    await src.sql`INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, old_key) VALUES (${site.id}, 'k', 'n', 'confirm', 'o')`;
+    expect(TABLES.map((t) => t.name)).toContain("hand_check_conflicts");
+    const dst = await testDb();
+    await importRows(dst, { ...(await payload(src)), fresh: true });
+    await importRows(dst, { ...(await payload(src)), fresh: true });
+    expect(await count(dst, "SELECT count(*)::int AS n FROM hand_check_conflicts")).toBe(1);
+    await src.close();
+    await dst.close();
+  }, 60000);
+});

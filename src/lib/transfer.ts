@@ -21,6 +21,7 @@ export interface TableSpec {
 export const TABLES: TableSpec[] = [
   { name: "sites", key: ["id"], match: ["{x}.domain"] },
   { name: "hand_checks", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.pair_key"] },
+  { name: "hand_check_conflicts", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.pair_key", "{x}.kind", "{x}.old_key"] },
   { name: "pages", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.url"] },
   { name: "snippets", key: ["id"], fks: { page_id: "pages" }, match: ["{x}.page_id", "{x}.idx"] },
   {

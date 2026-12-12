@@ -179,3 +179,107 @@ describe("migration 0017 puts old pairs in order", () => {
     await d.close();
   }, 30000);
 });
+
+describe("a check does not depend on how a model worded the fact", () => {
+  it("keeps both a confirm and a not_clash when the pages are read again with reworded attribute, scope and value", async () => {
+    const d = await testDb();
+    const t = await planTable(d);
+    await store.handCheck(d, t.free, { action: "confirm" });
+    await store.handCheck(d, t.pro, { action: "not_clash", note: "Pro is another tier" });
+    // a re-extraction: the facts are written again, with the model's words changed
+    await d.sql`UPDATE facts SET attribute = 'how long backups are kept', scope = 'on the ' || lower(scope), subject = 'Netlify Database', value_text = value_text || ' days'`;
+    await d.sql`DELETE FROM clashes`;
+    await store.saveClash(d, t.pFree, t.red, null);
+    await store.saveClash(d, t.pPro, t.red, null);
+    const list = await store.listClashes(d, t.site);
+    expect(list.find((c) => c.pairId === t.pFree)).toMatchObject({ handChecked: true, verdict: "red" });
+    expect(list.find((c) => c.pairId === t.pPro)).toMatchObject({ checkedNotClash: true, verdict: "grey", checkNote: "Pro is another tier" });
+    await d.close();
+  }, 30000);
+
+  it("writes the number the same way whatever the unit spacing, thousands commas or letter case", async () => {
+    const d = await testDb();
+    const k = async (url: string, quote: string, value: string) => (await d.sql<{ k: string }>`SELECT hand_check_side2(${url}, ${quote}, ${value}) AS k`)[0].k;
+    expect(await k("u", "Limit: 5MB per file", "5MB")).toBe(await k("u", "Limit: 5MB per file", "5 MB"));
+    expect(await k("u", "Up to 1,000 requests", "1,000")).toBe(await k("u", "UP TO 1,000   requests", "1000"));
+    expect(await k("u", "3 days | 30 days", "3")).not.toBe(await k("u", "3 days | 30 days", "30"));
+    expect(await k("u", "5 MB and 5 MB", "5")).toContain("\t1\t");
+    expect(await k("u", "Unlimited requests", "Unlimited")).toContain("unlimited");
+    await d.close();
+  });
+
+  it("keeps a check whose clash is gone, and puts it back when the pair is found again", async () => {
+    const d = await testDb();
+    const t = await planTable(d);
+    await store.handCheck(d, t.free, { action: "confirm" });
+    await d.sql`DELETE FROM facts`;
+    expect(await d.sql`SELECT 1 FROM hand_checks`).toHaveLength(1);
+    // the pages are read again, with other wording
+    const t2 = await planTable2(d, t.site);
+    const list = await store.listClashes(d, t.site);
+    expect(list.find((c) => c.pairId === t2.pFree)).toMatchObject({ handChecked: true });
+    expect(list.find((c) => c.pairId === t2.pPro)).toMatchObject({ handChecked: false });
+    await d.close();
+  }, 30000);
+});
+
+/** The same two pages read again: the same quotes and numbers, other words from the model. */
+async function planTable2(d: Db, siteId: number) {
+  const pages = await d.sql<{ id: number; url: string }>`SELECT id, url FROM pages WHERE site_id = ${siteId} ORDER BY id`;
+  const row = pages.find((p) => p.url.endsWith("/billing"))!;
+  const other = pages.find((p) => p.url.endsWith("/plans"))!;
+  const f = async (pageId: number, sha: string, quote: string, scope: string, v: string, off: number) =>
+    (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm)
+      VALUES (${pageId}, ${sha}, 'Database', 'retention window', ${scope}, ${quote}, ${off}, 'm', ${v}, 'exact', 'time', 's') RETURNING id`)[0].id;
+  const rowQuote = "On-schedule backup retention | 3 days | 7 days | 30 days";
+  const a1 = await f(row.id, "shahttps://t.test/billing", rowQuote, "free", "3 days", 0);
+  const a2 = await f(row.id, "shahttps://t.test/billing", rowQuote, "pro", "30 days", 0);
+  const b1 = await f(other.id, "shahttps://t.test/plans", "Free: 7-day backup retention", "free", "7 days", 10);
+  const b2 = await f(other.id, "shahttps://t.test/plans", "Pro: 7-day backup retention", "pro", "7 days", 40);
+  const pair = async (a: number, b: number) => (await d.sql<{ id: number }>`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${Math.min(a, b)}, ${Math.max(a, b)}, TRUE, 'differs', 'strict', ${siteId}) RETURNING id`)[0].id;
+  const pFree = await pair(a1, b1);
+  const pPro = await pair(a2, b2);
+  const red = { verdict: "red" as const, strength: "3of3" as const, agreeing: 3, voted: 3 };
+  await store.saveClash(d, pFree, red, null);
+  await store.saveClash(d, pPro, red, null);
+  return { pFree, pPro };
+}
+
+describe("migration 0018 recomputes keys in place and lists what it cannot decide", () => {
+  const sqlOf = () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    return readFileSync("netlify/database/migrations/0018_hand_check_keys_v2.sql", "utf8")
+      .replace(/CREATE FUNCTION/g, "CREATE OR REPLACE FUNCTION")
+      .replace(/ALTER TABLE hand_check_conflicts ADD COLUMN[^;]*;/g, "");
+  };
+  const side = (url: string, quote: string, attr: string, scope: string, value: string) => [url, quote, attr, scope, value].join("\t");
+  const oldKey = (a: string, b: string) => [a, b].sort().join("\n");
+  it("keeps every check: rebuilds the ones that are clear, keeps orphans, and sets aside the ones whose verdicts disagree", async () => {
+    const d = await testDb();
+    const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('m.test', 'llms', 'https://m.test') RETURNING id`;
+    const row = "on-schedule backup retention | 3 days | 7 days";
+    const sideA = (attr: string, scope: string, v: string) => side("https://m.test/a", row, attr, scope, v);
+    const sideB = side("https://m.test/b", "7-day backup retention", "backup retention", "free plan", "7 days");
+    const ins = async (key: string, kind: string, note: string | null) =>
+      (await d.sql<{ id: number }>`INSERT INTO hand_checks (site_id, pair_key, kind, note) VALUES (${site.id}, ${key}, ${kind}, ${note}) RETURNING id`)[0].id;
+    // two clashes of one pair, worded differently, checked differently
+    const c1 = await ins(oldKey(sideA("backup retention", "free", "3 days"), sideB), "confirm", null);
+    const c2 = await ins(oldKey(sideA("retention period", "free plan", "3"), sideB), "not_clash", "other tier");
+    // one clear check and one orphan with a different number
+    const ok = await ins(oldKey(sideA("a", "b", "7 days"), sideB), "confirm", null);
+    const dup = await ins(oldKey(sideA("zz", "yy", "7"), sideB), "confirm", "again");
+    await d.exec(sqlOf());
+    const rows = await d.sql<{ id: number; pair_key: string; kind: string }>`SELECT id, pair_key, kind FROM hand_checks ORDER BY id`;
+    expect(rows).toHaveLength(4); // nothing deleted
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get(c1)!.pair_key).toContain("#set aside");
+    expect(byId.get(c2)!.pair_key).toContain("#set aside");
+    expect(byId.get(ok)!.pair_key).not.toContain("#set aside");
+    expect(byId.get(dup)!.pair_key).toContain("#set aside");
+    const conflicts = await d.sql<{ kind: string; note: string }>`SELECT kind, note FROM hand_check_conflicts ORDER BY id`;
+    expect(conflicts.map((c) => c.kind).sort()).toEqual(["confirm", "confirm", "not_clash"]);
+    expect(conflicts.some((c) => c.note.includes("checked differently"))).toBe(true);
+    expect(conflicts.some((c) => c.note.includes("same verdict as an earlier check"))).toBe(true);
+    await d.close();
+  }, 30000);
+});
