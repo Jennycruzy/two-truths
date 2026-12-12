@@ -355,3 +355,13 @@ describe("minoritySide", () => {
     expect(minoritySide([x, y], { a: x, b: y })).toBe("b");
   });
 });
+
+describe("findPairs: volume tiers start in the same place", () => {
+  it("compares the tier that starts just above a threshold, and not a later tier", () => {
+    const above = fact({ pageKey: "a", subject: "Product Analytics", attribute: "usage-based price", scope: "events above 1 million per month", value: "$0.000015", unit: "per event" });
+    const next = fact({ pageKey: "b", subject: "Product Analytics", attribute: "price per event", scope: "monthly volume 1,000,001 - 2,000,000", value: "$0.00005", unit: "per event" });
+    const later = fact({ pageKey: "c", subject: "Product Analytics", attribute: "price per event", scope: "monthly volume 2,000,001 - 15,000,000", value: "$0.0000343", unit: "per event" });
+    expect(pairs(above, next)).toHaveLength(1);
+    expect(pairs(above, later)).toEqual([]);
+  });
+});

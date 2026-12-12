@@ -146,7 +146,13 @@ type ScopeVerdict = "match" | "both-empty" | "one-empty" | "conflict";
 
 function scopeVerdict(a: Prepared, b: Prepared): ScopeVerdict {
   // Two volume tiers are the same scope when their spans overlap, whatever words describe them.
-  if (a.range && b.range) return a.range[0] <= b.range[1] && b.range[0] <= a.range[1] ? "match" : "conflict";
+  // They are the same tier only when the spans overlap and start in the same place: "above 1 million" is the tier that
+  // starts at 1,000,001, not the one that starts at 2,000,001.
+  if (a.range && b.range) {
+    const overlap = a.range[0] <= b.range[1] && b.range[0] <= a.range[1];
+    const sameStart = Math.abs(a.range[0] - b.range[0]) <= Math.max(1, 0.001 * Math.max(a.range[0], b.range[0]));
+    return overlap && sameStart ? "match" : "conflict";
+  }
   if (a.scope.size === 0 && b.scope.size === 0) return "both-empty";
   if (a.scope.size === 0 || b.scope.size === 0) return "one-empty";
   // Sharing one word is not enough: "Workers Free" and "Workers Paid" share "workers" and are different plans.
