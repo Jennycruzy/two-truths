@@ -104,11 +104,18 @@ describe("findPairs: things that are not the same fact", () => {
     )).toEqual([]);
   });
 
-  it("does not pair two facts a few characters apart on one page", () => {
+  it("does not pair two facts a few hundred characters apart on one page", () => {
     expect(pairs(
       fact({ quoteOffset: 100, value: "3", unit: "days" }),
-      fact({ quoteOffset: 160, value: "7", unit: "days" }),
+      fact({ quoteOffset: 600, value: "7", unit: "days" }),
     )).toEqual([]);
+  });
+
+  it("pairs a code line, which sits beyond the page text, with a fact near the start of the page", () => {
+    expect(pairs(
+      fact({ quoteOffset: 100, value: "3", unit: "days" }),
+      fact({ quoteOffset: 1_000_000_000, value: "7", unit: "days" }),
+    )).toHaveLength(1);
   });
 
   it("does not pair two facts that came from one snippet, however far apart they sit", () => {
@@ -118,12 +125,6 @@ describe("findPairs: things that are not the same fact", () => {
     )).toEqual([]);
   });
 
-  it("pairs facts from different snippets of one page that are only a few hundred characters apart", () => {
-    expect(pairs(
-      fact({ quoteOffset: 100, value: "3", unit: "days", snippet: "s1" }),
-      fact({ quoteOffset: 600, value: "7", unit: "days", snippet: "s2" }),
-    )).toHaveLength(1);
-  });
 });
 
 describe("findPairs: same page, far apart", () => {

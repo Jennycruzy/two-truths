@@ -210,3 +210,21 @@ describe("filter version and lead-ins", () => {
     expect(row.filter_version).toBeGreaterThan(1);
   });
 });
+
+describe("facts from different producers", () => {
+  it("keeps a fact read by code and the same fact read by a model as two rows", async () => {
+    const siteId = await store.upsertSite(db, { domain: "who.test", source: "llms", baseUrl: "https://who.test", mdStyle: null, pageCount: 1 });
+    const page = okPage("https://who.test/plans", MD_B);
+    const saved = await store.savePage(db, siteId, page, "llms");
+    const sha = page.ok ? page.sha256 : "";
+    const sn = (await store.loadSnippets(db, saved.pageId))[0];
+    const v = verifyFact(FactSchema.parse({ subject: "Netlify Database", attribute: "backup retention", scope: "Free plan", value: "7", unit: "days", quote: "7-day backup retention" }), sn);
+    if (!v.ok) throw new Error("fixture fact rejected");
+    const fact = { ...v.fact, snippetHash: sn.hash };
+    await store.saveFacts(db, { id: saved.pageId, sha }, "code", [fact], true);
+    await store.saveFacts(db, { id: saved.pageId, sha }, "claude-haiku-5-5/p1", [fact], true);
+    const rows = await db.sql<{ model: string }>`SELECT model FROM facts WHERE page_id = ${saved.pageId} ORDER BY model`;
+    expect(rows.map((r) => r.model)).toEqual(["claude-haiku-5-5/p1", "code"]);
+    expect(await store.loadPairFacts(db, siteId, "claude-haiku-5-5/p1")).toHaveLength(1);
+  });
+});

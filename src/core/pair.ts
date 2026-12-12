@@ -146,8 +146,11 @@ function scopeVerdict(a: Prepared, b: Prepared): ScopeVerdict {
   return sameScope ? "match" : "conflict";
 }
 
-/** Two facts on one page closer together than this are too near to be two separate statements. */
-const SAME_PAGE_MIN_DISTANCE = 120;
+/**
+ * Two facts on one page closer together than this are taken to be parts of one table or paragraph, not two
+ * statements. A code line sits beyond the end of the page text, so it is always far from the rest.
+ */
+const SAME_PAGE_MIN_DISTANCE = 1500;
 
 function related(a: Prepared, b: Prepared): { level: MatchLevel; why: string } | null {
   // A maximum and a minimum are different facts.

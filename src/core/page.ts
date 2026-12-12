@@ -34,14 +34,22 @@ export interface PageText {
   units: LaidOutUnit[];
 }
 
+/** Offsets from here up mark code lines, which are read but are not part of the page text. */
+export const CODE_OFFSET_BASE = 1_000_000_000;
+
 /** Joins the units into the page text and records where each one starts. */
 export function layoutPage(page: ParsedPage): PageText {
   let offset = 0;
   const units: LaidOutUnit[] = [];
   const lines: string[] = [];
+  let codeLines = 0;
   for (const u of page.units) {
+    if (u.code) {
+      // A code line is not in the page text, so its offset says so: it sits far beyond the end of the page.
+      units.push({ ...u, offset: CODE_OFFSET_BASE + codeLines++ });
+      continue;
+    }
     units.push({ ...u, offset });
-    if (u.code) continue;
     lines.push(u.text);
     offset += u.text.length + 1;
   }

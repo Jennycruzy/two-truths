@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { looksLikeEmptyShell, parseHtml } from "../src/core/html.ts";
-import { layoutPage } from "../src/core/page.ts";
+import { CODE_OFFSET_BASE, layoutPage } from "../src/core/page.ts";
 
 const PAGE = `<!doctype html><html><head><title>Limits | Example Docs</title>
 <style>.x{color:red}</style><script>var a = "10 MB";</script></head>
@@ -101,7 +101,7 @@ describe("limits in code blocks and div grids", () => {
   it("does not put code lines in the page text, so the page hash never moves", () => {
     const withCode = layoutPage(parseHtml(TRANSCRIPT));
     expect(withCode.text).not.toContain("5242880");
-    expect(withCode.units.find((u) => u.code)?.offset).toBeGreaterThan(0);
+    expect(withCode.units.find((u) => u.code)?.offset).toBeGreaterThanOrEqual(CODE_OFFSET_BASE);
   });
 
   it("reads a grid of divs as one row", () => {
