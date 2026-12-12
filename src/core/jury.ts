@@ -5,7 +5,7 @@ import { z } from "zod";
 import { sha256Hex } from "./text.ts";
 
 /** Bump when the questions change, so cached votes from an older prompt are never reused. */
-export const JURY_PROMPT_VERSION = "j2";
+export const JURY_PROMPT_VERSION = "j3";
 export const FIX_PROMPT_VERSION = "f1";
 
 export interface JurySide {
@@ -31,7 +31,7 @@ export const JURY_SYSTEM = `You compare two quotes from software documentation a
 
 Code has already checked that both quotes are on their pages and that the numbers differ. You judge only the meaning. Answer three yes/no questions:
 - same_fact: do both quotes state the same measurable thing about the same product, feature or resource? "Backup retention" and "log retention" are different things.
-- same_scope: do they apply to the same plan, tier, environment, region or period? Answer true only when the quotes, or the headings and table header around them, show the same one. A Free-plan figure and a Paid-plan figure have different scopes. A general rule and the exception it names have different scopes. When neither quote names a plan or tier and the page could be listing several (a pricing page, a plan table), the figures may belong to different plans: answer false.
+- same_scope: do they apply to the same plan, tier, environment, region or period? A Free-plan figure and a Paid-plan figure have different scopes. A general rule and the exception it names have different scopes. Figures for different sizes or editions of a product (8 vCPU per replica and 48 vCPU per replica on a pricing page) are for different scopes unless the quotes say they are the same one.
 - conflict: if both quotes describe the same thing in the same scope, can they not both be right at once?
 
 Answer true for conflict only when same_fact and same_scope are both true and the two figures cannot both hold. A figure that is the same value written in other units, or a range that contains the other figure, is not a conflict.
