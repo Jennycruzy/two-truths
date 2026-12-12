@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const readme = readFileSync("README.md", "utf8");
@@ -21,5 +21,21 @@ describe("README claims", () => {
     expect(readme).toContain("runs every hour");
     expect(readme).toContain("deleted within two hours");
     expect(readme).toContain("off by default and on per run");
+  });
+  it("states no test count, or the count it states is the real one", () => {
+    for (const m of readme.matchAll(/\b(\d[\d,]*) tests\b/g)) {
+      const claimed = Number(m[1].replace(/,/g, ""));
+      const real = readdirSync("tests").filter((f) => f.endsWith(".test.ts")).reduce((n, f) => n + (readFileSync(`tests/${f}`, "utf8").match(/^\s*it\(/gm) ?? []).length, 0);
+      expect(claimed, "README claims a test count the source does not have").toBeLessThanOrEqual(real);
+    }
+  });
+  it("says what the code does about pairing, checks, copies and the status cache", () => {
+    expect(readme).toContain("about once a minute");
+    expect(readme).not.toContain("at most once a minute");
+    expect(readme).not.toContain("takes seconds");
+    expect(readme).toContain("Measured on the shared two-CPU box");
+    expect(readme).toContain("no model wording is in the key");
+    expect(readme).toContain("until its last request publishes it");
+    expect(readme).toContain("within five minutes");
   });
 });
