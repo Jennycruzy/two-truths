@@ -1,0 +1,27 @@
+{
+  "name": "two-truths",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "typecheck": "astro check",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astrojs/netlify": "^8.2.15",
+    "@netlify/database": "^2.0.4",
+    "astro": "^7.5.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@netlify/functions": "^7.0.0",
+    "netlify-cli": "^27.29.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
