@@ -115,6 +115,9 @@ export function scopeRange(scope: string): [number, number] | null {
     const hi = magnitude(between[3], between[4]);
     // "1 - 2 million": the magnitude word at the end applies to both ends.
     const lo = magnitude(between[1], between[2] ?? between[4]);
+    // Two years ("2024-2025") are a date, not a span of amounts.
+    const years = (n: number) => n >= 1900 && n <= 2100;
+    if (years(lo) && years(hi) && !/\d,\d{3}/.test(between[0])) return null;
     if (lo >= 100 || hi >= 100) return [Math.min(lo, hi), Math.max(lo, hi)];
   }
   const above = scope.match(RANGE_ABOVE);

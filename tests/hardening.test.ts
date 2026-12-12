@@ -110,3 +110,29 @@ describe("pairing writes in one statement", () => {
     await d.close();
   }, 30000);
 });
+
+describe("saveClash and clearUnjudgedPairs", () => {
+  it("saveClash stores a verdict, replaces it on a second call, and never sets hand_checked", async () => {
+    const { d, id } = await prepared();
+    const [p] = await d.sql<{ id: number }>`SELECT id FROM pairs WHERE site_id = ${id} LIMIT 1`;
+    await store.saveClash(d, p.id, { verdict: "red", strength: "2of3", agreeing: 2, voted: 3 }, { sentence: "Fix text.", side: "b", tokensIn: 5, tokensOut: 6 }, { escalated: true });
+    let [c] = await d.sql<{ verdict: string; strength: string; hand_checked: boolean; fix_text: string; escalated: boolean }>`SELECT verdict, strength, hand_checked, fix_text, escalated FROM clashes WHERE pair_id = ${p.id}`;
+    expect(c).toEqual({ verdict: "red", strength: "2of3", hand_checked: false, fix_text: "Fix text.", escalated: true });
+    await store.saveClash(d, p.id, { verdict: "grey", strength: null, agreeing: 0, voted: 3 }, null, { greyNote: "within the stated range" });
+    [c] = await d.sql<{ verdict: string; strength: string; hand_checked: boolean; fix_text: string; escalated: boolean }>`SELECT verdict, strength, hand_checked, fix_text, escalated FROM clashes WHERE pair_id = ${p.id}`;
+    expect(c).toEqual({ verdict: "grey", strength: null, hand_checked: false, fix_text: null, escalated: false });
+    expect(await d.sql`SELECT 1 FROM clashes WHERE pair_id = ${p.id}`).toHaveLength(1);
+    await d.close();
+  }, 30000);
+
+  it("clearUnjudgedPairs removes pairs with no verdict and keeps pairs that have one", async () => {
+    const { d, id } = await prepared();
+    const pairs = await d.sql<{ id: number }>`SELECT id FROM pairs WHERE site_id = ${id} ORDER BY id`;
+    expect(pairs.length).toBeGreaterThan(0);
+    await store.saveClash(d, pairs[0].id, { verdict: "grey", strength: null, agreeing: 0, voted: 3 }, null);
+    await store.clearUnjudgedPairs(d, id);
+    const left = await d.sql<{ id: number }>`SELECT id FROM pairs WHERE site_id = ${id}`;
+    expect(left.map((r) => r.id)).toEqual([pairs[0].id]);
+    await d.close();
+  }, 30000);
+});

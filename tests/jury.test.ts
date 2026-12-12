@@ -171,3 +171,35 @@ describe("writeFix", () => {
     expect(calls).toHaveLength(2);
   });
 });
+
+import { decideWithEscalation, needsEscalation } from "../src/core/jury.ts";
+
+describe("escalation edge cases", () => {
+  it("escalates a split cheap jury at every level, and only a candidate that is not unanimous", () => {
+    for (const level of ["strict", "loose", "candidate"]) {
+      expect(needsEscalation(level, 1)).toBe(true);
+      expect(needsEscalation(level, 2)).toBe(true);
+      expect(needsEscalation(level, 3)).toBe(false);
+    }
+    expect(needsEscalation("candidate", 0)).toBe(true);
+    expect(needsEscalation("strict", 0)).toBe(false);
+    expect(needsEscalation("loose", 0)).toBe(false);
+  });
+  it("lets a unanimous cheap answer stand even when a strong jury is supplied", () => {
+    const v = decideWithEscalation("strict", [yes, yes, yes], [no, no, no]);
+    expect(v).toMatchObject({ verdict: "red", strength: "3of3", escalated: false });
+  });
+  it("uses the strong jury when the cheap one split, in either direction", () => {
+    expect(decideWithEscalation("strict", [yes, no, no], [yes, yes, no])).toMatchObject({ verdict: "red", escalated: true, agreeing: 2 });
+    expect(decideWithEscalation("strict", [yes, yes, no], [no, no, yes])).toMatchObject({ verdict: "grey", escalated: true });
+  });
+  it("keeps the cheap verdict when the pair needs escalation but no strong votes exist", () => {
+    expect(decideWithEscalation("strict", [yes, yes, no], null)).toMatchObject({ verdict: "red", escalated: false });
+  });
+  it("treats a missing vote as not agreeing, so two cheap yes votes plus a failure still escalate to the strong jury", () => {
+    expect(decideWithEscalation("strict", [yes, yes, null], [no, no, no])).toMatchObject({ verdict: "grey", escalated: true });
+  });
+  it("a candidate pair that no cheap model agreed on is still sent up", () => {
+    expect(decideWithEscalation("candidate", [no, no, no], [yes, yes, yes])).toMatchObject({ verdict: "red", strength: "3of3", escalated: true });
+  });
+});

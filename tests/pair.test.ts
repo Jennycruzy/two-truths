@@ -365,3 +365,22 @@ describe("findPairs: volume tiers start in the same place", () => {
     expect(pairs(above, later)).toEqual([]);
   });
 });
+
+import { scopeRange } from "../src/core/pair.ts";
+
+describe("scopeRange", () => {
+  it("reads between, above and below spans", () => {
+    expect(scopeRange("monthly volume 1,000,001 - 2,000,000")).toEqual([1000001, 2000000]);
+    expect(scopeRange("events above 1 million")).toEqual([1000000, Infinity]);
+    expect(scopeRange("first 500 requests")).toEqual([0, 500]);
+    expect(scopeRange("1 - 2 million events")).toEqual([1000000, 2000000]);
+  });
+  it("leaves small numbers and plain scopes alone", () => {
+    expect(scopeRange("Free plan")).toBeNull();
+    expect(scopeRange("1-5 users")).toBeNull();
+  });
+  it("does not read two years as a span of amounts", () => {
+    expect(scopeRange("2024-2025")).toBeNull();
+    expect(scopeRange("plans from 2023 to 2025")).toBeNull();
+  });
+});
