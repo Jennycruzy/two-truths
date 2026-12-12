@@ -1,0 +1,294 @@
+// Reads and writes for the engine, over the tables in the migrations. Every function takes
+// the database handle, so the same code runs on Netlify Database and in offline tests.
+import type { Db } from "./db.ts";
+import type { PageResult } from "./fetcher.ts";
+import { buildSnippets, filterStats, type Snippet } from "../core/snippets.ts";
+import type { VerifiedFact } from "../core/facts.ts";
+import type { PairCandidate, PairFact } from "../core/pair.ts";
+import { parseValueText, type NormQuantity } from "../core/units.ts";
+import type { CallLogEntry } from "./extract.ts";
+
+export interface SiteInput {
+  domain: string;
+  source: "llms" | "sitemap" | "both";
+  baseUrl: string;
+  mdStyle: string | null;
+  pageCount: number;
+}
+
+export async function upsertSite(db: Db, s: SiteInput): Promise<number> {
+  const rows = await db.sql<{ id: number }>`
+    INSERT INTO sites (domain, source, base_url, md_style, page_count, last_scan_at)
+    VALUES (${s.domain}, ${s.source}, ${s.baseUrl}, ${s.mdStyle}, ${s.pageCount}, NOW())
+    ON CONFLICT (domain) DO UPDATE SET
+      source = EXCLUDED.source, base_url = EXCLUDED.base_url, md_style = EXCLUDED.md_style,
+      page_count = EXCLUDED.page_count, last_scan_at = NOW()
+    RETURNING id`;
+  return rows[0].id;
+}
+
+export async function startRun(db: Db, siteId: number | null, stage: "crawl" | "extract" | "pair" | "landing", census: boolean): Promise<number> {
+  const rows = await db.sql<{ id: number }>`INSERT INTO runs (site_id, stage, census) VALUES (${siteId}, ${stage}, ${census}) RETURNING id`;
+  return rows[0].id;
+}
+
+export async function finishRun(db: Db, runId: number, stats: unknown): Promise<void> {
+  await db.sql`UPDATE runs SET ended = NOW(), stats = ${JSON.stringify(stats)}::jsonb WHERE id = ${runId}`;
+}
+
+export interface SavedPage {
+  pageId: number;
+  unchanged: boolean;
+  snippets: number;
+}
+
+/** Stores one fetched page. A page whose text hash has not changed is not processed again. */
+export async function savePage(db: Db, siteId: number, result: PageResult, origin: string): Promise<SavedPage> {
+  const existing = await db.sql<{ id: number; sha256: string | null; status: string; snippet_count: number | null }>`
+    SELECT id, sha256, status, snippet_count FROM pages WHERE site_id = ${siteId} AND url = ${result.url}`;
+  const prev = existing[0];
+
+  if (!result.ok) {
+    const rows = await db.sql<{ id: number }>`
+      INSERT INTO pages (site_id, url, md_url, status, reason, reason_code, http_status, origin, fetched_at, sha256, title, content_kind, char_count, snippet_count, snippet_chars)
+      VALUES (${siteId}, ${result.url}, ${result.mdUrl ?? null}, 'not_read', ${result.reason}, ${result.reasonCode}, ${result.httpStatus ?? null}, ${origin}, NOW(), NULL, NULL, NULL, NULL, NULL, NULL)
+      ON CONFLICT (site_id, url) DO UPDATE SET
+        md_url = EXCLUDED.md_url, status = 'not_read', reason = EXCLUDED.reason, reason_code = EXCLUDED.reason_code,
+        http_status = EXCLUDED.http_status, origin = EXCLUDED.origin, fetched_at = NOW(), sha256 = NULL, snippet_count = NULL,
+        snippet_chars = NULL, char_count = NULL, extracted_sha = NULL, extracted_model = NULL
+      RETURNING id`;
+    const pageId = rows[0].id;
+    await db.sql`DELETE FROM snippets WHERE page_id = ${pageId}`;
+    await db.sql`DELETE FROM facts WHERE page_id = ${pageId}`;
+    return { pageId, unchanged: false, snippets: 0 };
+  }
+
+  if (prev && prev.status === "read" && prev.sha256 === result.sha256) {
+    await db.sql`UPDATE pages SET fetched_at = NOW(), http_status = ${result.httpStatus}, md_url = ${result.mdUrl ?? null} WHERE id = ${prev.id}`;
+    return { pageId: prev.id, unchanged: true, snippets: prev.snippet_count ?? 0 };
+  }
+
+  const snippets = buildSnippets(result.page);
+  const stats = filterStats(result.page, snippets);
+  const rows = await db.sql<{ id: number }>`
+    INSERT INTO pages (site_id, url, md_url, sha256, fetched_at, status, reason, reason_code, http_status, title, content_kind, origin, char_count, snippet_count, snippet_chars, last_changed)
+    VALUES (${siteId}, ${result.url}, ${result.mdUrl ?? null}, ${result.sha256}, NOW(), 'read', NULL, NULL, ${result.httpStatus}, ${result.page.title}, ${result.contentKind}, ${origin}, ${stats.charsBefore}, ${stats.snippets}, ${stats.charsAfter}, NULL)
+    ON CONFLICT (site_id, url) DO UPDATE SET
+      md_url = EXCLUDED.md_url, sha256 = EXCLUDED.sha256, fetched_at = NOW(), status = 'read', reason = NULL, reason_code = NULL,
+      http_status = EXCLUDED.http_status, title = EXCLUDED.title, content_kind = EXCLUDED.content_kind, origin = EXCLUDED.origin,
+      char_count = EXCLUDED.char_count, snippet_count = EXCLUDED.snippet_count, snippet_chars = EXCLUDED.snippet_chars,
+      last_changed = CASE WHEN pages.sha256 IS NOT NULL THEN NOW() ELSE pages.last_changed END
+    RETURNING id`;
+  const pageId = rows[0].id;
+  await db.sql`DELETE FROM snippets WHERE page_id = ${pageId}`;
+  await db.sql`DELETE FROM facts WHERE page_id = ${pageId} AND page_sha <> ${result.sha256}`;
+  for (const s of snippets) {
+    await db.sql`
+      INSERT INTO snippets (page_id, page_sha, idx, hash, kind, heading_path, table_header, text, text_offset)
+      VALUES (${pageId}, ${result.sha256}, ${s.idx}, ${s.hash}, ${s.kind}, ${JSON.stringify(s.headingPath)}::jsonb, ${s.tableHeader ?? null}, ${s.text}, ${s.offset})`;
+  }
+  return { pageId, unchanged: false, snippets: snippets.length };
+}
+
+export interface CrawlSummary {
+  listed: number;
+  read: number;
+  notRead: number;
+  notReadByReason: Record<string, number>;
+  snippets: number;
+  charsBefore: number;
+  charsAfter: number;
+  reductionRatio: number;
+}
+
+export async function crawlSummary(db: Db, siteId: number): Promise<CrawlSummary> {
+  const [t] = await db.sql<{ listed: number; read: number; not_read: number; snippets: number; before: number; after: number }>`
+    SELECT count(*)::int AS listed,
+           (count(*) FILTER (WHERE status = 'read'))::int AS read,
+           (count(*) FILTER (WHERE status = 'not_read'))::int AS not_read,
+           coalesce(sum(snippet_count), 0)::int AS snippets,
+           coalesce(sum(char_count), 0)::int AS before,
+           coalesce(sum(snippet_chars), 0)::int AS after
+    FROM pages WHERE site_id = ${siteId}`;
+  const reasons = await db.sql<{ reason_code: string; n: number }>`
+    SELECT coalesce(reason_code, 'unknown') AS reason_code, count(*)::int AS n FROM pages
+    WHERE site_id = ${siteId} AND status = 'not_read' GROUP BY 1 ORDER BY 2 DESC`;
+  return {
+    listed: t.listed,
+    read: t.read,
+    notRead: t.not_read,
+    notReadByReason: Object.fromEntries(reasons.map((r) => [r.reason_code, r.n])),
+    snippets: t.snippets,
+    charsBefore: t.before,
+    charsAfter: t.after,
+    reductionRatio: t.after > 0 ? t.before / t.after : 0,
+  };
+}
+
+export interface PagePending {
+  id: number;
+  url: string;
+  title: string | null;
+  sha: string;
+}
+
+export async function pendingPages(db: Db, siteId: number, modelKey: string): Promise<PagePending[]> {
+  return db.sql<PagePending>`
+    SELECT id, url, title, sha256 AS sha FROM pages
+    WHERE site_id = ${siteId} AND status = 'read' AND coalesce(snippet_count, 0) > 0
+      AND (extracted_sha IS DISTINCT FROM sha256 OR extracted_model IS DISTINCT FROM ${modelKey})
+    ORDER BY id`;
+}
+
+export async function loadSnippets(db: Db, pageId: number): Promise<Snippet[]> {
+  const rows = await db.sql<{ idx: number; hash: string; kind: Snippet["kind"]; heading_path: string[]; table_header: string | null; text: string; text_offset: number }>`
+    SELECT idx, hash, kind, heading_path, table_header, text, text_offset FROM snippets WHERE page_id = ${pageId} ORDER BY idx`;
+  return rows.map((r) => ({
+    idx: r.idx,
+    hash: r.hash,
+    kind: r.kind,
+    headingPath: Array.isArray(r.heading_path) ? r.heading_path : JSON.parse(String(r.heading_path)),
+    tableHeader: r.table_header ?? undefined,
+    text: r.text,
+    offset: r.text_offset,
+  }));
+}
+
+export async function cacheGet(db: Db, pageSha: string, snippetHash: string, modelKey: string): Promise<string | null> {
+  const rows = await db.sql<{ output: string }>`SELECT output FROM model_cache WHERE page_sha = ${pageSha} AND snippet_hash = ${snippetHash} AND model = ${modelKey}`;
+  return rows[0]?.output ?? null;
+}
+
+export async function cachePut(db: Db, pageSha: string, snippetHash: string, modelKey: string, output: string): Promise<void> {
+  await db.sql`
+    INSERT INTO model_cache (page_sha, snippet_hash, model, output) VALUES (${pageSha}, ${snippetHash}, ${modelKey}, ${output})
+    ON CONFLICT (page_sha, snippet_hash, model) DO NOTHING`;
+}
+
+export async function recordCall(db: Db, runId: number | null, model: string, pageId: number | null, e: CallLogEntry): Promise<void> {
+  await db.sql`
+    INSERT INTO model_calls (run_id, model, purpose, page_id, snippets, tokens_in, tokens_out, ms, ok, retry, note)
+    VALUES (${runId}, ${model}, ${e.purpose}, ${pageId}, ${e.snippets}, ${e.tokensIn}, ${e.tokensOut}, ${e.ms}, ${e.ok}, ${e.retry}, ${e.note ?? null})`;
+}
+
+export interface CallTotals {
+  calls: number;
+  tokensIn: number;
+  tokensOut: number;
+}
+
+export async function callTotals(db: Db, model: string): Promise<CallTotals> {
+  const [r] = await db.sql<{ calls: number; tin: number; tout: number }>`
+    SELECT count(*)::int AS calls, coalesce(sum(tokens_in), 0)::int AS tin, coalesce(sum(tokens_out), 0)::int AS tout
+    FROM model_calls WHERE model = ${model} AND purpose = 'extract'`;
+  return { calls: r.calls, tokensIn: r.tin, tokensOut: r.tout };
+}
+
+export async function saveFacts(
+  db: Db,
+  page: { id: number; sha: string },
+  modelKey: string,
+  facts: (VerifiedFact & { snippetHash: string })[],
+  complete: boolean,
+): Promise<void> {
+  await db.sql`DELETE FROM facts WHERE page_id = ${page.id} AND model = ${modelKey}`;
+  for (const f of facts) {
+    const pv = parseValueText(f.value);
+    const n = f.norm;
+    await db.sql`
+      INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model,
+                         value_text, value_hi, value_norm_hi, qualifier, dimension, snippet_hash)
+      VALUES (${page.id}, ${page.sha}, ${f.subject}, ${f.attribute}, ${f.scope || null}, ${pv?.lo ?? null}, ${f.unit || null},
+              ${n?.lo ?? null}, ${n?.unit ?? null}, ${f.quote}, ${f.quoteOffset}, ${modelKey},
+              ${f.value}, ${pv?.hi ?? null}, ${n?.hi ?? null}, ${n?.qualifier ?? null}, ${n?.dimension ?? null}, ${f.snippetHash})
+      ON CONFLICT DO NOTHING`;
+  }
+  if (complete) {
+    await db.sql`UPDATE pages SET extracted_sha = ${page.sha}, extracted_model = ${modelKey} WHERE id = ${page.id}`;
+  }
+}
+
+interface FactRow {
+  id: number;
+  url: string;
+  quote_offset: number;
+  subject: string;
+  attribute: string;
+  scope: string | null;
+  value_text: string | null;
+  unit: string | null;
+  quote: string;
+  qualifier: string | null;
+  dimension: string | null;
+  unit_norm: string | null;
+  value_norm: number | null;
+  value_norm_hi: number | null;
+}
+
+export async function loadPairFacts(db: Db, siteId: number, modelKey: string): Promise<PairFact[]> {
+  const rows = await db.sql<FactRow>`
+    SELECT f.id, p.url, f.quote_offset, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote,
+           f.qualifier, f.dimension, f.unit_norm, f.value_norm, f.value_norm_hi
+    FROM facts f JOIN pages p ON p.id = f.page_id
+    WHERE p.site_id = ${siteId} AND f.model = ${modelKey} AND f.page_sha = p.sha256
+    ORDER BY f.id`;
+  return rows.map((r) => ({
+    id: r.id,
+    pageKey: r.url,
+    quoteOffset: r.quote_offset ?? 0,
+    subject: r.subject,
+    attribute: r.attribute,
+    scope: r.scope ?? "",
+    valueText: r.value_text ?? "",
+    unit: r.unit ?? "",
+    quote: r.quote,
+    norm:
+      r.dimension && r.qualifier && r.value_norm !== null
+        ? ({ qualifier: r.qualifier, lo: Number(r.value_norm), hi: Number(r.value_norm_hi ?? r.value_norm), dimension: r.dimension, unit: r.unit_norm ?? "" } as NormQuantity)
+        : null,
+  }));
+}
+
+export async function savePairs(db: Db, siteId: number, pairs: PairCandidate[]): Promise<{ stored: number }> {
+  let stored = 0;
+  for (const p of pairs) {
+    const [x, y] = Number(p.a.id) < Number(p.b.id) ? [p.a, p.b] : [p.b, p.a];
+    await db.sql`
+      INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, note, site_id)
+      VALUES (${x.id}, ${y.id}, ${p.kind === "differs"}, ${p.kind}, ${p.level}, ${p.note}, ${siteId})
+      ON CONFLICT (fact_a, fact_b) DO UPDATE SET kind = EXCLUDED.kind, match_level = EXCLUDED.match_level, note = EXCLUDED.note, site_id = EXCLUDED.site_id`;
+    stored++;
+  }
+  return { stored };
+}
+
+export interface StoredPair {
+  id: number;
+  kind: string;
+  level: string;
+  note: string | null;
+  aUrl: string;
+  aQuote: string;
+  aValue: string;
+  aUnit: string | null;
+  aScope: string | null;
+  aAttribute: string;
+  bUrl: string;
+  bQuote: string;
+  bValue: string;
+  bUnit: string | null;
+  bScope: string | null;
+  bAttribute: string;
+}
+
+export async function listPairs(db: Db, siteId: number): Promise<StoredPair[]> {
+  return db.sql<StoredPair>`
+    SELECT pr.id, pr.kind, pr.match_level AS level, pr.note,
+           pa.url AS "aUrl", fa.quote AS "aQuote", fa.value_text AS "aValue", fa.unit AS "aUnit", fa.scope AS "aScope", fa.attribute AS "aAttribute",
+           pb.url AS "bUrl", fb.quote AS "bQuote", fb.value_text AS "bValue", fb.unit AS "bUnit", fb.scope AS "bScope", fb.attribute AS "bAttribute"
+    FROM pairs pr
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    WHERE pr.site_id = ${siteId}
+    ORDER BY pr.id`;
+}

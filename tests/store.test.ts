@@ -1,0 +1,179 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { parseMarkdown } from "../src/core/markdown.ts";
+import { layoutPage } from "../src/core/page.ts";
+import { sha256Hex } from "../src/core/text.ts";
+import { findPairs } from "../src/core/pair.ts";
+import { FactSchema, verifyFact } from "../src/core/facts.ts";
+import type { PageResult } from "../src/lib/fetcher.ts";
+import * as store from "../src/lib/store.ts";
+import { testDb } from "./helpers/db.ts";
+
+const MD_A = "---\ntitle: Backup\n---\n\n## Retention\n\n| Plan | On-schedule backup retention |\n|---|---|\n| Free | 3 days |\n| Pro | 30 days |\n\nNothing numeric here.";
+const MD_B = "---\ntitle: Plans\n---\n\n| Feature | Free | Pro |\n|---|---|---|\n| Netlify Database | 3 databases, 7-day backup retention | 50 databases, 30-day backup retention |";
+
+const okPage = (url: string, md: string): PageResult => {
+  const page = layoutPage(parseMarkdown(md));
+  return { ok: true, url, mdUrl: `${url}.md`, contentKind: "md", httpStatus: 200, sha256: sha256Hex(page.text), page };
+};
+
+let db: Awaited<ReturnType<typeof testDb>>;
+beforeAll(async () => {
+  db = await testDb();
+});
+afterAll(async () => {
+  await db.close();
+});
+
+describe("migrations", () => {
+  it("apply cleanly in order on an empty database", async () => {
+    const tables = await db.sql<{ table_name: string }>`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY 1`;
+    const names = tables.map((t) => t.table_name);
+    for (const t of ["sites", "pages", "snippets", "facts", "pairs", "model_cache", "model_calls", "runs", "featured", "clashes", "votes"]) expect(names).toContain(t);
+  });
+});
+
+describe("pages and snippets", () => {
+  let siteId = 0;
+  it("creates a site and updates it on the second call", async () => {
+    siteId = await store.upsertSite(db, { domain: "x.test", source: "both", baseUrl: "https://x.test", mdStyle: "dot-md", pageCount: 3 });
+    const again = await store.upsertSite(db, { domain: "x.test", source: "llms", baseUrl: "https://x.test", mdStyle: null, pageCount: 4 });
+    expect(again).toBe(siteId);
+    const [row] = await db.sql<{ source: string; page_count: number }>`SELECT source, page_count FROM sites WHERE id = ${siteId}`;
+    expect(row).toEqual({ source: "llms", page_count: 4 });
+  });
+
+  it("stores a read page with its snippets", async () => {
+    const r = await store.savePage(db, siteId, okPage("https://x.test/a", MD_A), "llms");
+    expect(r).toMatchObject({ unchanged: false, snippets: 2 });
+    const snips = await store.loadSnippets(db, r.pageId);
+    expect(snips.map((s) => s.text)).toEqual(["Free | 3 days", "Pro | 30 days"]);
+    expect(snips[0].tableHeader).toBe("Plan | On-schedule backup retention");
+    expect(snips[0].headingPath).toEqual(["Backup", "Retention"]);
+  });
+
+  it("does not process a page again when its text hash is unchanged", async () => {
+    const r = await store.savePage(db, siteId, okPage("https://x.test/a", MD_A), "llms");
+    expect(r.unchanged).toBe(true);
+    const [c] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM snippets WHERE page_id = ${r.pageId}`;
+    expect(c.n).toBe(2);
+  });
+
+  it("replaces the snippets when the page text changes", async () => {
+    const r = await store.savePage(db, siteId, okPage("https://x.test/a", MD_A.replace("3 days", "5 days")), "llms");
+    expect(r.unchanged).toBe(false);
+    const snips = await store.loadSnippets(db, r.pageId);
+    expect(snips[0].text).toBe("Free | 5 days");
+    const [p] = await db.sql<{ last_changed: unknown }>`SELECT last_changed FROM pages WHERE id = ${r.pageId}`;
+    expect(p.last_changed).not.toBeNull();
+  });
+
+  it("stores a page that could not be read, with its reason", async () => {
+    const r = await store.savePage(db, siteId, { ok: false, url: "https://x.test/gone", reasonCode: "not_found", reason: "The page returned 404 (not found).", httpStatus: 404 }, "sitemap");
+    expect(r.snippets).toBe(0);
+    const [p] = await db.sql<{ status: string; reason: string; reason_code: string; http_status: number }>`SELECT status, reason, reason_code, http_status FROM pages WHERE id = ${r.pageId}`;
+    expect(p).toEqual({ status: "not_read", reason: "The page returned 404 (not found).", reason_code: "not_found", http_status: 404 });
+  });
+
+  it("clears the snippets of a page that stops being readable", async () => {
+    await store.savePage(db, siteId, okPage("https://x.test/flaky", MD_A), "llms");
+    const r = await store.savePage(db, siteId, { ok: false, url: "https://x.test/flaky", reasonCode: "timeout", reason: "No answer within 15 seconds." }, "llms");
+    expect(await store.loadSnippets(db, r.pageId)).toEqual([]);
+  });
+
+  it("summarises the crawl with reasons and the reduction ratio", async () => {
+    await store.savePage(db, siteId, okPage("https://x.test/b", MD_B), "sitemap");
+    const s = await store.crawlSummary(db, siteId);
+    expect(s.listed).toBe(4);
+    expect(s.read).toBe(2);
+    expect(s.notRead).toBe(2);
+    expect(s.notReadByReason).toEqual({ not_found: 1, timeout: 1 });
+    expect(s.snippets).toBe(3);
+    expect(s.reductionRatio).toBeGreaterThan(1);
+    expect(s.charsAfter).toBeLessThan(s.charsBefore);
+  });
+});
+
+describe("cache, facts and pairs", () => {
+  let siteId = 0;
+  const model = "claude-haiku-5-5/p1";
+  const pageIds: Record<string, { id: number; sha: string }> = {};
+
+  it("sets up two pages", async () => {
+    siteId = await store.upsertSite(db, { domain: "y.test", source: "llms", baseUrl: "https://y.test", mdStyle: null, pageCount: 2 });
+    for (const [url, md] of [["https://y.test/backup", MD_A], ["https://y.test/plans", MD_B]] as const) {
+      const r = okPage(url, md);
+      const saved = await store.savePage(db, siteId, r, "llms");
+      pageIds[url] = { id: saved.pageId, sha: r.ok ? r.sha256 : "" };
+    }
+    expect((await store.pendingPages(db, siteId, model)).map((p) => p.url)).toEqual(["https://y.test/backup", "https://y.test/plans"]);
+  });
+
+  it("caches model output by page hash, snippet hash and model", async () => {
+    await store.cachePut(db, "sha", "snip", model, "[]");
+    await store.cachePut(db, "sha", "snip", model, '[{"ignored":true}]');
+    expect(await store.cacheGet(db, "sha", "snip", model)).toBe("[]");
+    expect(await store.cacheGet(db, "sha", "snip", "other/p1")).toBeNull();
+    expect(await store.cacheGet(db, "other", "snip", model)).toBeNull();
+  });
+
+  it("logs a call and totals the tokens", async () => {
+    await store.recordCall(db, null, "m", null, { purpose: "extract", snippets: 3, tokensIn: 100, tokensOut: 40, ms: 9, ok: true, retry: false });
+    await store.recordCall(db, null, "m", null, { purpose: "extract", snippets: 1, tokensIn: 50, tokensOut: 10, ms: 9, ok: false, retry: true, note: "bad" });
+    expect(await store.callTotals(db, "m")).toEqual({ calls: 2, tokensIn: 150, tokensOut: 50 });
+  });
+
+  it("saves facts, marks the page extracted, and pairs them across pages", async () => {
+    const mk = (quote: string, value: string, unit: string, scope: string, attribute: string, sn: { text: string; offset: number }) => {
+      const v = verifyFact(FactSchema.parse({ subject: "Netlify Database", attribute, scope, value, unit, quote }), sn);
+      if (!v.ok) throw new Error("fixture fact rejected");
+      return { ...v.fact, snippetHash: "s" };
+    };
+    const a = pageIds["https://y.test/backup"];
+    const b = pageIds["https://y.test/plans"];
+    const snA = (await store.loadSnippets(db, a.id))[0];
+    const snB = (await store.loadSnippets(db, b.id))[0];
+    await store.saveFacts(db, a, model, [mk("Free | 3 days", "3", "days", "Free plan", "on-schedule backup retention", snA)], true);
+    await store.saveFacts(db, b, model, [mk("7-day backup retention", "7", "days", "Free plan", "backup retention", snB)], true);
+
+    expect((await store.pendingPages(db, siteId, model)).map((p) => p.url)).toEqual([]);
+
+    const facts = await store.loadPairFacts(db, siteId, model);
+    expect(facts).toHaveLength(2);
+    expect(facts[0].norm).toMatchObject({ dimension: "seconds", lo: 3 * 86400, qualifier: "exact" });
+
+    const pairs = findPairs(facts);
+    expect(pairs).toHaveLength(1);
+    expect((await store.savePairs(db, siteId, pairs)).stored).toBe(1);
+    expect((await store.savePairs(db, siteId, pairs)).stored).toBe(1);
+
+    const listed = await store.listPairs(db, siteId);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ aValue: "3", bValue: "7", kind: "differs", level: "strict" });
+  });
+
+  it("saving facts again for the same page replaces them instead of duplicating", async () => {
+    const a = pageIds["https://y.test/backup"];
+    await store.saveFacts(db, a, model, [], true);
+    const facts = await store.loadPairFacts(db, siteId, model);
+    expect(facts).toHaveLength(1);
+  });
+
+  it("makes a page pending again when its text changes", async () => {
+    const changed = okPage("https://y.test/backup", MD_A.replace("3 days", "4 days"));
+    await store.savePage(db, siteId, changed, "llms");
+    expect((await store.pendingPages(db, siteId, model)).map((p) => p.url)).toEqual(["https://y.test/backup"]);
+  });
+
+  it("stores unlimited as an infinite value and reads it back", async () => {
+    const saved = await store.savePage(db, siteId, okPage("https://y.test/updates", "# Updates\n\nDependabot has no limit on open pull requests."), "llms");
+    const sn = (await store.loadSnippets(db, saved.pageId))[0];
+    const v = verifyFact(FactSchema.parse({ subject: "Dependabot", attribute: "open pull requests", scope: "", value: "unlimited", unit: "", quote: "no limit on open pull requests" }), sn);
+    if (!v.ok) throw new Error("rejected");
+    const [row] = await db.sql<{ sha256: string }>`SELECT sha256 FROM pages WHERE id = ${saved.pageId}`;
+    await store.saveFacts(db, { id: saved.pageId, sha: row.sha256 }, model, [{ ...v.fact, snippetHash: sn.hash }], true);
+    const facts = await store.loadPairFacts(db, siteId, model);
+    const mine = facts.find((f) => f.pageKey === "https://y.test/updates");
+    expect(mine?.norm).toMatchObject({ qualifier: "unlimited", dimension: "any" });
+    expect(mine?.norm?.lo).toBe(Infinity);
+  });
+});
