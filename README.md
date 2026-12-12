@@ -73,6 +73,22 @@ No keys and no account.
 2. Open the two linked Netlify pages. One says 3 days for Free-plan database backups, the other says 7.
 3. Open [cloudflare-docs #36318](https://github.com/cloudflare/cloudflare-docs/pull/36318) and see the merged fix for a clash the engine's answer key holds.
 
+## Cards, site desks and feeds
+
+Every card has its own address, and every site has a desk. Links below are on the pull request preview; the same paths work on any deploy.
+
+| What | Address |
+|---|---|
+| A clash card: both quotes word for word with links, the three votes, hand-check status, fix wording | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183) |
+| The same card as Markdown | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183.md](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183.md) |
+| A site desk: last scan, every card (red first, grey folded), pages read and not read with reasons, scan history | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com) |
+| RSS feed of a site's red cards | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/feed.xml](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/feed.xml) |
+| Clashes as JSON (hand-checked or 3-of-3 reds; `all=1` for every card; at most 100 a page; 60 requests a minute per caller) | [https://deploy-preview-5--twotruths-docs.netlify.app/api/clashes?site=docs.netlify.com](https://deploy-preview-5--twotruths-docs.netlify.app/api/clashes?site=docs.netlify.com) |
+| `llms.txt` for this site | [https://deploy-preview-5--twotruths-docs.netlify.app/llms.txt](https://deploy-preview-5--twotruths-docs.netlify.app/llms.txt) |
+| Fixes reported upstream, with live state | [https://deploy-preview-5--twotruths-docs.netlify.app/app/check#fix-tracker](https://deploy-preview-5--twotruths-docs.netlify.app/app/check#fix-tracker) |
+
+On a card, **Not a clash?** records one report per reader (counted by a salted one-way hash of the address, never the address); two reports from different readers hide the card until a person has looked again. **Track a fix** takes a link to a GitHub pull request or issue (github.com only); it is stored and shown only after a person approves it. A scheduled function reads the state, review decision and merge date of every tracked pull request or issue from GitHub's public API each hour, with no token, using the ETag of the last answer so an unchanged answer costs nothing against GitHub's limit. The list of upstream fixes above lives in `src/data/upstream-fixes.json`; the README table and the site both read it (`node scripts/sync-readme-fixes.ts` rewrites the table).
+
 ## How it works
 
 ```mermaid
@@ -163,6 +179,7 @@ Netlify Database holds everything the pages show:
 | `scans`, `runs`, `model_calls` | Scan totals, one row per stage run, and the token cost log |
 | `model_cache` | Cached model answers |
 | `featured` | The three quotes on the landing page |
+| `flags`, `fixes` | "Not a clash?" reports (one per caller hash, closed when a person re-checks) and tracked fixes: reader links waiting for approval, and the upstream list with state, review decision and merge date from GitHub |
 | `rate_limits` | Request counts per caller: a one-way hash salted with `RATE_SALT` and the date, deleted within two hours (with no salt set, one shared count and no hash) |
 | `status_cache` | The public status, worked out about once a minute (two requests that arrive together after it expires may each work it out) |
 | `import_map` | Which row here stands for which row in the database an edition was copied from, and whether the pair's two facts swapped places on the way |

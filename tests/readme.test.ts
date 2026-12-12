@@ -58,4 +58,20 @@ describe("README claims", () => {
     
     expect(readme).toContain("within five minutes");
   });
+
+  it("documents the card, desk, feed, JSON and llms.txt routes, and each one exists", () => {
+    for (const [phrase, file] of [
+      ["/app/site/docs.netlify.com/clash/183.md", "src/pages/app/site/[domain]/clash/[id].md.ts"],
+      ["/app/site/docs.netlify.com/feed.xml", "src/pages/app/site/[domain]/feed.xml.ts"],
+      ["/api/clashes?site=docs.netlify.com", "src/pages/api/clashes/index.ts"],
+      ["/llms.txt", "src/pages/llms.txt.ts"],
+      ["/app/site/docs.netlify.com/clash/183", "src/pages/app/site/[domain]/clash/[id].astro"],
+      ["/app/site/docs.netlify.com)", "src/pages/app/site/[domain]/index.astro"],
+    ] as const) {
+      expect(readme, phrase).toContain(phrase);
+      expect(existsSync(file), file).toBe(true);
+    }
+    expect(readme).toContain("Not a clash?");
+    expect(readme).toContain("src/data/upstream-fixes.json");
+  });
 });
