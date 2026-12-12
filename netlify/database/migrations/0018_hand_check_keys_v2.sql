@@ -1,11 +1,10 @@
--- Safe to run again: later keys are left alone.
 -- A check belongs to what the page says, not to how a model worded it. Each side of a pair is now named by its page, its
 -- quote (checked word for word by code) and where its number sits in that quote, plus the number itself, with spacing and
 -- thousands commas written one way by code. No model-written attribute, scope or value wording is part of the key.
-CREATE OR REPLACE FUNCTION hand_check_value_token(value TEXT) RETURNS TEXT
+CREATE FUNCTION hand_check_value_token(value TEXT) RETURNS TEXT
 LANGUAGE SQL IMMUTABLE AS $$ SELECT (regexp_match(COALESCE(value, ''), '[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?'))[1] $$;
 
-CREATE OR REPLACE FUNCTION hand_check_side2(url TEXT, quote TEXT, value TEXT) RETURNS TEXT
+CREATE FUNCTION hand_check_side2(url TEXT, quote TEXT, value TEXT) RETURNS TEXT
 LANGUAGE SQL IMMUTABLE AS $$
   SELECT url || E'\t' || q.nq || E'\t'
          || (CASE WHEN q.tok IS NULL THEN 0
@@ -15,22 +14,19 @@ LANGUAGE SQL IMMUTABLE AS $$
   FROM (SELECT regexp_replace(lower(COALESCE(quote, '')), '\s+', ' ', 'g') AS nq, hand_check_value_token(value) AS tok) q
 $$;
 
-ALTER TABLE hand_check_conflicts ADD COLUMN IF NOT EXISTS kind TEXT;
-ALTER TABLE hand_check_conflicts ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ;
-ALTER TABLE hand_check_conflicts ADD COLUMN IF NOT EXISTS old_key TEXT;
+ALTER TABLE hand_check_conflicts ADD COLUMN kind TEXT;
+ALTER TABLE hand_check_conflicts ADD COLUMN checked_at TIMESTAMPTZ;
+ALTER TABLE hand_check_conflicts ADD COLUMN old_key TEXT;
 
 -- The new key of every stored check, worked out from the parts the old key holds (page, quote, value), so a check whose
 -- clash no longer exists is rebuilt too and can be put back when its pair is found again. Nothing is deleted.
-DROP TABLE IF EXISTS hand_check_rekey;
 CREATE TABLE hand_check_rekey AS
 SELECT h.id, h.site_id, h.pair_key AS old_key, h.kind, h.note, h.checked_at,
        hand_check_key(
          hand_check_side2(split_part(split_part(h.pair_key, E'\n', 1), E'\t', 1), split_part(split_part(h.pair_key, E'\n', 1), E'\t', 2), split_part(split_part(h.pair_key, E'\n', 1), E'\t', 5)),
          hand_check_side2(split_part(split_part(h.pair_key, E'\n', 2), E'\t', 1), split_part(split_part(h.pair_key, E'\n', 2), E'\t', 2), split_part(split_part(h.pair_key, E'\n', 2), E'\t', 5))
        ) AS new_key
-FROM hand_checks h
--- only keys in the earlier shape (page, quote, attribute, scope, value); a later key has "place:index" as its third part
-WHERE h.pair_key !~ E'(^|\n)[^\t\n]*\t[^\t\n]*\t[0-9]+:[0-9]+\t' AND h.pair_key !~ '#set aside';
+FROM hand_checks h;
 
 -- Checks that now share a key. Different verdicts: none of them is applied, all are listed. Same verdict: the earliest is kept.
 INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, checked_at, old_key)

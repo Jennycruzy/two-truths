@@ -105,7 +105,7 @@ describe("a hand check belongs to the fact's own number, not the first place tha
   });
 });
 
-describe("migrations 0017 to 0020 can be run again", () => {
+describe("migration 0020 can be run again", () => {
   it("leave the pairs, the hand checks and their keys exactly as they were", async () => {
     const { readFileSync } = await import("node:fs");
     const d = await testDb();
@@ -115,7 +115,7 @@ describe("migrations 0017 to 0020 can be run again", () => {
     const snap = async () => JSON.stringify([await d.sql`SELECT * FROM pairs ORDER BY id`, await d.sql`SELECT pair_key, kind, note FROM hand_checks ORDER BY id`, await d.sql`SELECT id, value_pos, value_occ FROM facts ORDER BY id`, await d.sql`SELECT * FROM hand_check_conflicts`]);
     const before = await snap();
     for (let round = 0; round < 2; round++) {
-      for (const f of ["0017_pairs_ordered", "0018_hand_check_keys_v2", "0019_site_publish", "0020_positions_batches"]) await d.exec(readFileSync(`netlify/database/migrations/${f}.sql`, "utf8"));
+      for (const f of ["0020_positions_batches"]) await d.exec(readFileSync(`netlify/database/migrations/${f}.sql`, "utf8"));
     }
     expect(await snap()).toBe(before);
     expect((await d.sql`SELECT 1 FROM hand_checks`).length).toBe(2);

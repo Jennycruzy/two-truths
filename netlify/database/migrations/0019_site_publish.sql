@@ -1,4 +1,4 @@
--- A site shows on the public pages only when it is published. Existing sites are published; a copy brings new sites in
--- unpublished and publishes them in its last request.
-ALTER TABLE sites ADD COLUMN IF NOT EXISTS published_at TIMESTAMPTZ DEFAULT NOW();
-ALTER TABLE sites ADD COLUMN IF NOT EXISTS copying_since TIMESTAMPTZ;
+-- A site shows on the public pages only when it is published and no copy into it is running. Existing sites are published.
+-- An import writes new sites unpublished and marks the sites it touches as being copied, until its last request publishes them.
+ALTER TABLE sites ADD COLUMN published_at TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE sites ADD COLUMN copying_since TIMESTAMPTZ;
