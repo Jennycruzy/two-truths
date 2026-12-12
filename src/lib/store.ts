@@ -371,8 +371,8 @@ interface QueueRow {
   fact_b: number;
   judged: boolean;
   hand: boolean;
-  a_url: string; a_title: string | null; a_path: string[] | null; a_header: string | null; a_quote: string; a_subject: string; a_attribute: string; a_scope: string | null; a_value: string | null; a_unit: string | null;
-  b_url: string; b_title: string | null; b_path: string[] | null; b_header: string | null; b_quote: string; b_subject: string; b_attribute: string; b_scope: string | null; b_value: string | null; b_unit: string | null;
+  a_url: string; a_title: string | null; a_path: string[] | null; a_header: string | null; a_quote: string; a_subject: string; a_attribute: string; a_scope: string | null; a_value: string | null; a_unit: string | null; a_vn: number | null; a_un: string | null;
+  b_url: string; b_title: string | null; b_path: string[] | null; b_header: string | null; b_quote: string; b_subject: string; b_attribute: string; b_scope: string | null; b_value: string | null; b_unit: string | null; b_vn: number | null; b_un: string | null;
 }
 
 /** Every pair whose values differ, with the context the jury is shown. Pairs of unit wording are not clashes and are left out. */
@@ -381,8 +381,8 @@ export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[
     SELECT pr.id AS pair_id, pr.match_level AS level, pr.fact_a, pr.fact_b,
            EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pr.id) AS judged,
            EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pr.id AND c.hand_checked_at IS NOT NULL) AS hand,
-           pa.url AS a_url, pa.title AS a_title, sa.heading_path AS a_path, sa.table_header AS a_header, fa.quote AS a_quote, fa.subject AS a_subject, fa.attribute AS a_attribute, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit,
-           pb.url AS b_url, pb.title AS b_title, sb.heading_path AS b_path, sb.table_header AS b_header, fb.quote AS b_quote, fb.subject AS b_subject, fb.attribute AS b_attribute, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit
+           pa.url AS a_url, pa.title AS a_title, sa.heading_path AS a_path, sa.table_header AS a_header, fa.quote AS a_quote, fa.subject AS a_subject, fa.attribute AS a_attribute, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit, fa.value_norm AS a_vn, fa.unit_norm AS a_un,
+           pb.url AS b_url, pb.title AS b_title, sb.heading_path AS b_path, sb.table_header AS b_header, fb.quote AS b_quote, fb.subject AS b_subject, fb.attribute AS b_attribute, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit, fb.value_norm AS b_vn, fb.unit_norm AS b_un
     FROM pairs pr
     JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
@@ -559,6 +559,9 @@ export interface ClashSide {
   scope: string | null;
   value: string | null;
   unit: string | null;
+  /** The value after conversion by code, for comparing sides. */
+  valueNorm?: number | null;
+  unitNorm?: string | null;
 }
 
 export interface ClashView {
@@ -589,13 +592,13 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     id: number; pair_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
     hand_checked: boolean; hand_checked_at: Date | string | null; checked_not_clash: boolean; check_note: string | null; grey_note: string | null; escalated: boolean;
     fix_text: string | null; fix_side: string | null; subject: string; attribute: string;
-    a_url: string; a_title: string | null; a_quote: string; a_header: string | null; a_scope: string | null; a_value: string | null; a_unit: string | null;
-    b_url: string; b_title: string | null; b_quote: string; b_header: string | null; b_scope: string | null; b_value: string | null; b_unit: string | null;
+    a_url: string; a_title: string | null; a_quote: string; a_header: string | null; a_scope: string | null; a_value: string | null; a_unit: string | null; a_vn: number | null; a_un: string | null;
+    b_url: string; b_title: string | null; b_quote: string; b_header: string | null; b_scope: string | null; b_value: string | null; b_unit: string | null; b_vn: number | null; b_un: string | null;
   }>`
     SELECT c.id, c.pair_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.hand_checked_at, c.checked_not_clash,
            c.check_note, c.grey_note, c.escalated, c.fix_text, c.fix_side, fa.subject, fa.attribute,
-           pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, sa.table_header AS a_header, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit,
-           pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, sb.table_header AS b_header, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit
+           pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, sa.table_header AS a_header, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit, fa.value_norm AS a_vn, fa.unit_norm AS a_un,
+           pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, sb.table_header AS b_header, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit, fb.value_norm AS b_vn, fb.unit_norm AS b_un
     FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
     JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
@@ -618,8 +621,8 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     handChecked: r.hand_checked, handCheckedAt: r.hand_checked_at ? new Date(r.hand_checked_at).toISOString() : null, checkedNotClash: r.checked_not_clash,
     checkNote: r.check_note, greyNote: r.grey_note, escalated: r.escalated,
     fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute,
-    a: { url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit },
-    b: { url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit },
+    a: { url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit, valueNorm: r.a_vn, unitNorm: r.a_un },
+    b: { url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit, valueNorm: r.b_vn, unitNorm: r.b_un },
     votes: byPair.get(r.pair_id) ?? [],
   }));
 }

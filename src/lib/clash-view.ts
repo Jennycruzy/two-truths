@@ -53,8 +53,10 @@ export function cardState(c: Pick<ClashView, "verdict" | "handChecked" | "checke
 
 export const notClashNote = (note: string | null): string => `checked by hand: not a clash — ${note ?? ""}`.trim();
 
-const valueKey = (s: ClashSide) => fold(`${s.value ?? ""} ${s.unit ?? ""}`);
-const sideKey = (s: ClashSide) => `${s.url}|${fold(s.quote)}|${valueKey(s)}|${fold(s.scope ?? "")}`;
+/** The value as code reads it (number and unit after conversion); the model's wording only when code has none. */
+const valueKey = (s: ClashSide) => (s.valueNorm != null ? `n:${s.valueNorm}|${s.unitNorm ?? ""}` : `t:${fold(`${s.value ?? ""} ${s.unit ?? ""}`)}`);
+/** A side is a fact: its page, its quote and its value. The model's names for the subject, attribute or scope are not part of it. */
+const sideKey = (s: ClashSide) => `${s.url}|${fold(s.quote)}|${valueKey(s)}`;
 
 export interface ClashGroup {
   /** The card with the most votes in favour: its votes and fix wording are shown. */
@@ -66,7 +68,8 @@ export interface ClashGroup {
 }
 
 /**
- * Cards that share one side and have the same value on the other side say one thing and are shown once:
+ * Cards that share one side (the same page, quote and value) and have the same value on the other side say one thing and are
+ * shown once, whatever the model called the subject or attribute on each card:
  * "2 pages say 3 days, 1 page says 7 days". Only red cards are grouped, and only when the group holds exactly two values.
  */
 export function groupReds(clashes: ClashView[]): ClashGroup[] {
@@ -76,8 +79,6 @@ export function groupReds(clashes: ClashView[]): ClashGroup[] {
   for (let i = 0; i < reds.length; i++) {
     for (let j = i + 1; j < reds.length; j++) {
       const [x, y] = [reds[i], reds[j]];
-      // Two cards say one thing only when they are about the same attribute of the same subject.
-      if (fold(x.attribute ?? "") !== fold(y.attribute ?? "") || fold(x.subject ?? "") !== fold(y.subject ?? "")) continue;
       const shared =
         (sideKey(x.a) === sideKey(y.a) && valueKey(x.b) === valueKey(y.b)) ||
         (sideKey(x.a) === sideKey(y.b) && valueKey(x.b) === valueKey(y.a)) ||
@@ -113,7 +114,12 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 /** "2 pages say 3 days · 1 page says 7 days" */
 export function groupHeadline(g: ClashGroup): string {
-  const v = (s: ClashSide) => `${s.value ?? ""}${s.unit ? ` ${s.unit}` : ""}`.trim();
+  const v = (s: ClashSide) => {
+    const value = (s.value ?? "").trim();
+    const unit = (s.unit ?? "").trim();
+    // A value the model wrote as "3 days" already carries its unit.
+    return unit && !value.toLowerCase().endsWith(unit.toLowerCase()) ? `${value} ${unit}` : value;
+  };
   const pages = (sides: ClashSide[]) => new Set(sides.map((s) => s.url)).size;
   const [m, n] = [pages(g.majority), pages(g.minority)];
   return `${m} ${plural(m, "page says", "pages say")} ${v(g.majority[0])} · ${n} ${plural(n, "page says", "pages say")} ${v(g.minority[0])}`;

@@ -82,17 +82,43 @@ describe("cardState", () => {
   });
 });
 
-describe("rule: cards are one thing only when they are about the same attribute of the same subject", () => {
-  const backup = side("https://x/backup", "Free | 3 days | note", "3 days", "");
-  const plans = side("https://x/plans", "7-day backup retention", "7 days", "");
-  const billing = side("https://x/billing", "On-schedule backup retention | 3 days | 7 days", "3 days", "");
-  it("does not group cards whose attribute differs, even when a side and a value match", () => {
-    expect(groupReds([clash(backup, plans), clash(billing, plans, { attribute: "log retention" })])).toHaveLength(2);
+describe("rule: red cards group by the fact on a shared side, whatever the model called things", () => {
+  const norm = (days: number) => ({ valueNorm: days * 86400, unitNorm: "s" });
+  const mk = (url: string, quote: string, value: string, days: number, scope = "Free plan"): ClashSide => ({ ...side(url, quote, value), scope, ...norm(days) });
+  const backup = mk("https://x/backup", "Free | 3 days | Backup of the most recent deploy only", "3", 3);
+  const billing = mk("https://x/billing", "On-schedule backup retention | 3 days | 7 days | 30 days", "3 days", 3, "free");
+  const plans = mk("https://x/plans", "7-day backup retention", "7", 7, "");
+  const permutations = <T,>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+
+  it("gives one card, 2 pages say 3 days and 1 page says 7 days, for the Netlify backup facts in every order, every side swap and every wording", () => {
+    const wordings = [
+      { subject: "Netlify Database", attribute: "backup retention" },
+      { subject: "Database", attribute: "how long backups are kept" },
+      { subject: "netlify db", attribute: "on-schedule backup retention" },
+    ];
+    for (const swap1 of [false, true]) for (const swap2 of [false, true]) for (const w1 of wordings) for (const w2 of wordings) {
+      const c1 = swap1 ? clash(plans, backup, w1) : clash(backup, plans, w1);
+      const c2 = swap2 ? clash(plans, billing, { ...w2, agreeing: 2 }) : clash(billing, plans, { ...w2, agreeing: 2 });
+      for (const order of permutations([c1, c2])) {
+        const groups = groupReds(order);
+        expect(groups, JSON.stringify([swap1, swap2, w1, w2])).toHaveLength(1);
+        expect(groupHeadline(groups[0])).toBe("2 pages say 3 days · 1 page says 7 days");
+      }
+    }
   });
-  it("does not group cards whose subject differs", () => {
-    expect(groupReds([clash(backup, plans), clash(billing, plans, { subject: "Netlify Blobs" })])).toHaveLength(2);
+  it("groups the same value written in another unit, because code reads both as the same number", () => {
+    const hours = { ...billing, value: "72", unit: "hours", ...norm(3) };
+    expect(groupReds([clash(backup, plans), clash(hours, plans)])).toHaveLength(1);
   });
-  it("still groups cards with the same subject and attribute in other letter case", () => {
-    expect(groupReds([clash(backup, plans), clash(billing, plans, { attribute: "Backup Retention", subject: "netlify database" })])).toHaveLength(1);
+  it("does not group cards whose other side carries a different value, or whose shared side is a different fact on the same quote", () => {
+    const thirty = mk("https://x/plans", "7-day backup retention", "30", 30);
+    expect(groupReds([clash(backup, plans), clash(billing, thirty)])).toHaveLength(2);
+    const proCell = { ...billing, value: "30 days", ...norm(30) };
+    expect(groupReds([clash(billing, plans), clash(proCell, plans)])).toHaveLength(2);
+  });
+  it("leaves two pages with the same number but different quotes as separate sides, and an unrelated third card alone", () => {
+    const other = mk("https://x/other", "Logs are kept 14 days", "14", 14);
+    const groups = groupReds([clash(backup, plans), clash(billing, plans), clash(other, plans, { attribute: "log retention" })]);
+    expect(groups.map((g) => g.members.length).sort()).toEqual([1, 2]);
   });
 });
