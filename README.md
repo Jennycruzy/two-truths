@@ -1,14 +1,190 @@
 # Two Truths
 
-Two Truths finds the places where your docs give two different answers to the same question, so your readers and the AI agents reading your docs stop getting the wrong one.
+Two Truths reads a docs site and finds the places where two pages give different answers to the same question. Each one is shown as a red card with both quotes word for word and a link to both live pages.
 
-## What it is
+**Live app:** https://twotruths-docs.netlify.app · [Play](https://twotruths-docs.netlify.app/app/play) · [Check](https://twotruths-docs.netlify.app/app/check) · [Census](https://twotruths-docs.netlify.app/app/census)
 
-A company changes a limit, a price or a retention period. The writer updates the main page and misses the two other pages that repeat the number. Now the docs say 3 days in one place and 7 days in another. A human reader may notice. An AI coding agent reading the docs will not: it picks one.
+![A red card for Netlify Database backup retention: two pages say 3 days, one page says 7 days](docs/red-card-backup.png)
 
-Two Truths reads a whole docs site, pulls out every hard fact (numbers with units: limits, prices, days, sizes, counts), lines up the facts that are about the same thing, and shows every place where they disagree. Each disagreement is quoted word for word, linked to the live page, and comes with suggested wording to make the pages agree.
+## What it has found
 
-The code does the checking that has to be exact: fetching pages, confirming every quote is really on the page, converting units, comparing numbers. AI models help where judgement is needed: pulling facts out of text, judging whether two facts are about the same thing, and writing fix wording. Both run through Netlify AI Gateway, and the results are kept in Netlify Database.
+| | Result |
+|---|---|
+| Netlify docs pages read | 450 of 450 (105 listed in `llms.txt`, 441 in the sitemap, 450 together) |
+| Text kept after the filter | 148,208 of 2,677,957 characters (1 in 18) |
+| Facts extracted and verified | 1,640 |
+| Pairs of facts with different values | 226 (94 strict, 120 loose, 12 candidate) |
+| Red cards | 3, all 3 checked by hand against the live pages |
+| Grey (different scope or wording, or inside a stated range) | 223 |
+| Answer key: clashes found by the pair stage | 14 of 14 in scope |
+| Answer key: clashes red after the jury | 11 of 14 in scope |
+| Answer key: look-alike pairs raised as false alarms | 0 of 10, at both stages |
+| Tests | 637, all offline, run by CI on every push |
+| Model cost of a full check of docs.netlify.com | about $0.52, or about 94 credits: $0.29 (52 credits) to read and extract, and about $0.23 (42 credits) for the jury, at the measured $0.00103 a pair |
+
+The numbers on the live check page are read from the database when the page loads. `/api/engine/status` gives the same numbers as JSON.
+
+## Found in Netlify's own docs
+
+Both were found by the engine and then checked by hand on the live pages.
+
+**1. Free-plan database backups: 3 days or 7 days.** Two pages say 3 days and one says 7.
+
+- [Backup and recovery](https://docs.netlify.com/build/data-and-storage/netlify-database/backup-and-recovery/), table row: `Free | 3 days | Backup of the most recently published deploy only` (column "On-schedule backup retention")
+- [Billing, limits, and compliance](https://docs.netlify.com/build/data-and-storage/netlify-database/billing-and-usage/), table row: `On-schedule backup retention | 3 days | 7 days | 30 days | 30 days` (column "Free")
+- [Credit-based pricing plans](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), Free column: `3 databases, 20 active branches, 7-day backup retention`
+
+**2. Real User Monitoring on the Personal plan: 24 hours or 7 days.** It was found on the engine's first full run of the Netlify docs; nobody had listed it before.
+
+- [Credit-based pricing plans](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), Limits table, row "Real user monitoring": `Available for past 24 hours` (Personal)
+- [Real User Monitoring](https://docs.netlify.com/manage/monitoring/real-user-monitoring/): `if you have a Personal Credit-based pricing plan, then you get 7 days of Real User Monitoring.`
+
+![A red card for Real User Monitoring on the Personal plan: 24 hours on one page, 7 days on another](docs/red-card-rum.png)
+
+The engine also raised two Pro-plan credit pairs ("options from 5,000 to 20,000" against "3,000", and "up to 20,000" against "15,000"). Reading them by hand showed a base amount beside a list of upgrade options, not a clash. They are the reason for the range rule below.
+
+## The same problem in other companies' docs, and the fixes
+
+While building the answer key we reported contradictions we found in public docs. These are the public fixes, with their state when this README was written.
+
+| Where | What the pages disagreed on | Fix | State |
+|---|---|---|---|
+| Cloudflare Sandbox docs | Workers Paid subrequests: 1,000 on the Sandbox limits page, 10,000 on the Workers limits page | [cloudflare-docs #36318](https://github.com/cloudflare/cloudflare-docs/pull/36318) | Merged 11 Dec, approved |
+| Cloudflare Workflows and Agents docs | Worker size: 3 MB (and 10 MB) on the Workflows pages, 64 MiB on the Workers limits page | [cloudflare-docs #36317](https://github.com/cloudflare/cloudflare-docs/pull/36317) | Approved |
+| Prisma, Vercel guide | Free plan databases: 5 in a tip, 50 further down the same page | [prisma/web #9106](https://github.com/prisma/web/pull/9106) | Approved |
+| Cloudflare Durable Objects | A footnote says 1 GB of SQLite storage, the limits page says 10 GB | [cloudflare-docs #36344](https://github.com/cloudflare/cloudflare-docs/pull/36344) | Open, review requested |
+| Cloudflare R2 | Default bucket limit: 1,000,000 in the TooManyBuckets error, 100,000 on the limits page | [cloudflare-docs #36345](https://github.com/cloudflare/cloudflare-docs/pull/36345) | Open, review requested |
+| Cloudflare Workers pricing | Vectorize on Workers Free: the pricing page says paid only, the Vectorize pricing page says Free and Paid | [cloudflare-docs #36346](https://github.com/cloudflare/cloudflare-docs/pull/36346) | Open, review requested |
+| Clerk CLI migration guide | Production Backend API rate: 100 per second in the guide, 2000 per 10 seconds on the limits page | [clerk-docs #3554](https://github.com/clerk/clerk-docs/pull/3554) | Open |
+| Temporal Cloud | Retention: 30-90 days in the comparison table, 1 to 90 days on the limits page | [documentation #5959](https://github.com/temporalio/documentation/pull/5959) | Open |
+| PostHog | First paid event price: $0.000015 on the start page, $0.00005 on the pricing page | [posthog.com #23572](https://github.com/PostHog/posthog.com/pull/23572) | Open |
+| Fly.io, Elixir Heroku guide | Prices and totals in the migration guide against the pricing page | [superfly/docs #2734](https://github.com/superfly/docs/pull/2734) | Open |
+| Railway (no public docs repo) | Hobby replicas: 5 on the pricing card, 6 in the plan table; metrics retention: 30 against 90 days | [Station feedback post](https://station.railway.com/feedback/pricing-page-and-docs-disagree-hobby-re-0e6e83ad) | Reported |
+| Netlify (no public docs repo) | The backup clash above | Docs feedback form and a community forum post | Reported |
+
+These contradictions, plus the two Netlify ones, are the answer key the engine is tested on.
+
+## Check it yourself in 60 seconds
+
+No keys and no account.
+
+1. Open the [check page](https://twotruths-docs.netlify.app/app/check) and the first red card.
+2. Open the two linked Netlify pages. One says 3 days for Free-plan database backups, the other says 7.
+3. Open [cloudflare-docs #36318](https://github.com/cloudflare/cloudflare-docs/pull/36318) and see the merged fix for a clash the engine's answer key holds.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Fetch pages<br/>llms.txt + sitemap] --> B[Filter<br/>keep sentences with a number]
+  B --> C[Extract facts<br/>model, strict JSON]
+  C --> V{Quote on the page,<br/>word for word?}
+  V -- no --> X[Dropped]
+  V -- yes --> D[Pair<br/>same thing, different value]
+  D --> R{Value inside a stated<br/>range or option list?}
+  R -- yes --> G[Grey]
+  R -- no --> J[Jury<br/>3 models vote]
+  J -- 2 or 3 say conflict --> RED[Red card]
+  J -- fewer --> G
+  RED --> H[Hand check<br/>a person]
+```
+
+| Step | Who decides | What they decide |
+|---|---|---|
+| Read the page | Code | Which pages exist, which can be read, and why one cannot (robots, 404, HTML only) |
+| Keep a sentence | Code | Only text with a number beside a unit, a price or a limit word goes on |
+| Pull out a fact | A model | Subject, attribute, scope, value, unit and the quote |
+| Accept the fact | Code | The quote must be on the page word for word, and the value must be in the quote |
+| Pair two facts | Code | Same thing in the same scope, units converted, values compared |
+| Range or option list | Code | A value inside "from 5,000 to 20,000" is not a contradiction of it |
+| Same fact, same scope, conflict | Three models | Each votes; two of three is enough |
+| Wording to make the pages agree | A model | One replacement sentence for the side fewer pages agree with |
+| Confirm a red card | A person | Checks the live pages; only then is a saved red card "checked by hand" |
+
+## The red card rule
+
+A pair is red only when all of this holds:
+
+1. Both quotes are on their pages word for word (code).
+2. The values differ after unit conversion (code).
+3. At least two of three models say `same_fact`, `same_scope` and `conflict`. Three of three is marked strong. Anything else is grey.
+
+How false alarms are kept out:
+
+- **Verbatim check.** A fact whose quote is not on the page, or whose value is not in its quote, is dropped before pairing.
+- **Range and option rule (`src/core/within.ts`).** A value inside a stated range, or inside a ceiling on a list of options, is grey with no model asked. It applies only when the value is inside the stated span. It does not read dates such as `2024-06` as ranges, and "up to 100" against "50" on one plan goes to the jury.
+- **Two of three.** One model alone cannot make a red card.
+- **Hand check.** On a saved edition a red card reads "awaiting hand check" until a person confirms it through a token-guarded route. A person can also rule a pair out; it then shows as grey with their note. These checks are kept by site and both quotes, so re-reading the pages puts them back.
+
+## Answer key and jury choice
+
+`tests/fixtures/answer-key` holds the real text of 29 pages behind 16 contradictions found by hand in public docs (13 on live pages, 3 fixed after we reported them and kept as web-archive copies from before the fix), plus 10 look-alike pairs that are not contradictions (different plans, different products, "up to" against an exact number). The models' real answers were recorded once through a deploy preview and are replayed offline, so `npm test` makes no model call and prints the numbers. Two of the 16 are out of scope (a wording-only difference with no number, and a price that needs arithmetic), so the in-scope total is 14.
+
+| Stage | Clashes found (in scope) | False alarms |
+|---|---|---|
+| Pair stage (strict, loose and candidate) | 14 of 14 | 0 of 10 |
+| Red cards (two of three models agree) | 11 of 14 | 0 of 10 |
+
+The three clashes that stay grey are the Cloudflare Worker size limit (the models judge the two figures to be different measures), the Railway Hobby replica count, and the Temporal retention range. Of the 76 pairs the key produces, 1 goes to grey by the range rule and the jury makes 17 red; 3 of the 17 match no entry in the key (the same SMTP pair twice, and the Netlify retention pair, which is a real clash).
+
+Jury choice, measured on the recorded key (red recall out of 14, false-alarm reds out of 10):
+
+| Jury | Red recall | False-alarm reds | Cost a pair |
+|---|---|---|---|
+| Claude Haiku 5.5 + GPT-5.4 nano + Gemini 3.5 Flash-Lite (first jury) | 9 of 14 | 0 of 10 | about $0.0008 |
+| Claude Sonnet 5.5 + GPT-5.4 mini + Gemini 3.8 Flash (strong trio) | 10 of 14 | 0 of 10 | about $0.0060 |
+| Cheap trio, then the strong trio on pairs it split on (escalation) | 10 of 14 | 0 of 10 | $0.0008, plus $0.0060 on split pairs |
+| Gemini 3.8 Flash alone | 13 of 14 | 0 of 10, but 4 reds the key does not name, 2 of them look false | about $0.0005 |
+| **Claude Haiku 5.5 + GPT-5.4 nano + Gemini 3.8 Flash (used)** | **11 of 14** | **0 of 10** | **about $0.0010** |
+
+The stronger trio did not beat the chosen mix, so the engine runs the cheap one. The escalation code is in `src/core/jury.ts` and is tested, but it is off.
+
+## How it uses Netlify AI Gateway and Netlify Database
+
+| Job | Model | Provider |
+|---|---|---|
+| Extract facts from a snippet | Claude Haiku 5.5 | Anthropic, through the gateway |
+| Jury seat 1 | Claude Haiku 5.5 | Anthropic |
+| Jury seat 2 | GPT-5.4 nano | OpenAI |
+| Jury seat 3 | Gemini 3.8 Flash | Google |
+| Fix wording for a red card | Claude Haiku 5.5 | Anthropic |
+
+Every call goes through Netlify AI Gateway with the gateway's own environment keys. Every answer is cached by page hash, snippet hash and model (extraction) or by the pair's content and model (jury), so the same text is never asked twice. $1 of model use is 180 credits.
+
+Netlify Database holds everything the pages show:
+
+| Table | What it stores |
+|---|---|
+| `sites`, `pages`, `snippets` | The site, each page with its hash and read status, and the filtered snippets |
+| `facts` | Each verified fact with its quote, offset and normalised value |
+| `pairs`, `votes`, `clashes` | Pairs of facts, each model's vote with its tokens, and the red or grey verdict with fix wording |
+| `hand_checks` | A person's check of a pair, keyed by site and both quotes |
+| `scans`, `runs`, `model_calls` | Scan totals, one row per stage run, and the token cost log |
+| `model_cache` | Cached model answers |
+| `featured` | The three quotes on the landing page |
+| `rate_limits` | Request counts per caller, as a daily-salted hash, kept about an hour |
+
+Migrations are in `netlify/database/migrations`. In our own testing, each pull request ran against its own Netlify Database branch, so changes to the schema and the data were tried before reaching production.
+
+## Guarantees
+
+| Guarantee | Where | Test |
+|---|---|---|
+| A fact is kept only if its quote is on the page word for word | `src/core/facts.ts` (`verifyFact`), `src/core/text.ts` (`findQuote`) | `tests/facts.test.ts`, `tests/text.test.ts` |
+| No number on the landing card is typed by hand: it is read from the live page and stored | `src/lib/landing.ts` | `tests/landing.test.ts` |
+| A red card needs two of three models, and a single model cannot make one | `src/core/jury.ts` (`decide`) | `tests/jury.test.ts`, `tests/answer-key.test.ts` |
+| A range or option list is never turned into a clash by code | `src/core/within.ts` | `tests/within.test.ts` |
+| Only a person sets "checked by hand", and it survives re-reading pages | `src/pages/api/engine/hand-check.ts`, `src/lib/store.ts` | `tests/engine.test.ts`, `tests/routes.test.ts`, `tests/clash-view.test.ts` |
+| Admin routes answer only the engine token, checked in constant time | `src/lib/token.ts` and the routes under `src/pages/api/engine` and `netlify/functions` | `tests/token.test.ts`, `tests/routes.test.ts` |
+| The public status route is paged to 100 and limited per caller | `src/pages/api/engine/status.ts`, `src/lib/ratelimit.ts` | `tests/routes.test.ts` |
+| The fetcher reads public addresses on the same site only, and follows redirects by hand | `src/lib/fetcher.ts` | `tests/fetcher.test.ts` |
+| Page views read the database only; the card is refreshed once a day with back-off | `src/lib/landing.ts`, `netlify/functions/landing-refresh.mts` | `tests/landing.test.ts` |
+| Copying an edition checks every table's ids, can resume, and changes nothing the second time | `src/lib/transfer.ts`, `scripts/copy-edition.ts` | `tests/engine.test.ts`, `tests/copy-edition.test.ts` |
+| A model with no price is refused, so cost can never read as zero | `src/lib/extract.ts` | `tests/extract.test.ts`, `tests/hardening.test.ts` |
+
+## Privacy
+
+No account and no personal data. The app stores the docs pages it reads and the facts pulled from them. To limit requests to the data routes, a hash of the caller's address, changed daily, is kept for about an hour. Company names appear as text only; quotes are short, word for word, and link to the live page.
 
 ## Run it locally
 
@@ -18,44 +194,15 @@ npm run dev
 npm test
 ```
 
-The site is built with Astro and deployed on Netlify. Tests use Vitest.
+Tests use Vitest and an in-memory Postgres, so they need no network and no keys. The site is Astro 7 with the Netlify adapter and Netlify Functions, with Zod for schemas and Motion for the animations.
 
-## How a check runs
-
-1. **Read.** The site's `llms.txt` and sitemap list the pages. Each page is read as Markdown when the site serves a `.md` copy, as HTML when it does not (`robots.txt` is followed, four pages at a time, with a pause between requests). A page that cannot be read is stored as `not_read` with a plain reason. A page whose text hash has not changed is never processed again.
-2. **Filter.** Only the sentences, list items and table rows that can hold a hard fact go on: a number beside a unit, a price, a rate, a percentage, a limit word, or "unlimited". Each keeps its heading path and table header. Limit lines inside code blocks and transcripts are kept, and grids made from `div`s are read as rows.
-3. **Extract.** A model returns each fact as strict JSON: subject, attribute, scope, value, unit and the quote it came from. Code throws away any fact whose quote is not word for word on the page or whose value is not in its quote. Every answer is cached by page hash, snippet hash and model.
-4. **Pair.** Code lines up facts about the same thing, converts units (sizes to bytes, durations to seconds, rates to a count per second, prices to dollars), compares values, ranges, "up to" and "unlimited", and keeps the pairs that differ. A wider candidate stage adds pairs that name the same property in different words ("retention period" and "metrics data available"), through a small synonym map and the page address.
-5. **Jury.** Claude Haiku 5.5, GPT 5.4 nano and Gemini 3.5 Flash-Lite each get both quotes with their page, headings and table header, and answer `{same_fact, same_scope, conflict, reason}` as strict JSON. Every vote is stored with its time and tokens, and cached by the pair's content, so the same pair is never asked twice.
-6. **Red card.** A pair is red only when both quotes are verbatim on their pages (code), the values differ (code), and at least two of the three models say same fact, same scope and conflict. Three of three is strong. Every other pair that passed the code checks is grey, shown collapsed as "worded differently or different scope". Red cards get one replacement sentence worded as "make these agree", for the side fewer pages agree with. The hand-check flag is never set by the engine.
-
-## Results
-
-On docs.netlify.com the engine reads 450 pages (105 from `llms.txt`, 441 from the sitemap, 450 together) and all 450 are read. The filter keeps 1,027 snippets and 148,208 of the 2,677,957 characters, about 1 character in 18. Extraction returns 1,640 facts. The pairer lists 226 pairs (94 strict, 120 loose, 12 candidates) and the jury, with the range rule below, sorts them into 3 red cards (all 3 strong) and 223 grey. All 3 red cards were checked by hand against the live pages.
-
-The first red card is the one on the home page: Free-plan database backup retention is 3 days on the backup and billing pages and 7 days on the credit-based plans page. All three models agree. On its first full run the engine also found a second live Netlify clash that nobody had listed: Real User Monitoring on the Personal plan is "available for past 24 hours" in the plans table and 7 days on the Real User Monitoring page. It was checked by hand, like the retention clash. Two more red cards from the first run, "5,000 to 20,000" credits against "3,000" and "up to 20,000" against "15,000" on the Pro plan, were read by hand as a base amount with a list of upgrade options, so code now puts a value inside a stated range, ceiling or list of options straight to grey with no model asked.
-
-Each red card on the check page shows one fact per quote (row label, column header and cell, with the whole table row in a details element), groups cards that share a page ("2 pages say 3 days · 1 page says 7 days"), and shows the three votes with a one-line reason each, who decided what, and the fix sentence. On a saved check a red card reads "awaiting hand check" until a person confirms it through a token-guarded route.
-
-## Checked against real docs
-
-`tests/fixtures/answer-key` holds the real text of 29 pages behind 16 contradictions found by hand in public docs (13 on live pages, 3 fixed after they were reported and kept as web-archive copies from before the fix), plus 10 look-alike pairs that are not contradictions (different plans, different products, "up to" against an exact number). Each page file is the bytes as fetched, compressed. The recordings next to it are the models' real answers, made once through a deploy preview and replayed offline, so `npm test` makes no model call and prints the numbers.
-
-| Stage | Clashes found (in scope) | False alarms |
-|---|---|---|
-| Pair stage (strict, loose and candidate) | 14 of 14 | 0 of 10 |
-| Red cards (two of three models agree) | 11 of 14 | 0 of 10 |
-
-Of the 76 pairs and candidates the key produces, 6 go to grey by the range rule, the jury makes 17 red and the rest grey. Three of the 17 reds match no entry in the key: the same SMTP pair listed twice, and the Netlify retention pair that is a real clash. The PostHog price tier that used to be a false red no longer pairs, because volume tiers are now compared only when they start in the same place.
-
-Jury choice, measured on the recorded key (red recall of 14, false-alarm reds of 10): the first jury of Claude Haiku 5.5, GPT-5.4 nano and Gemini 3.5 Flash-Lite found 9 of 14. Swapping in Gemini 3.8 Flash for the third seat finds 11 of 14 with 0 of 10 false alarms, at about $0.001 a pair. Sonnet 5.5 and GPT-5.4 mini as seats did not help (8 and 7 of 14 alone). Gemini 3.8 Flash alone finds 13 of 14 but also turns Workers limits for different products into reds, so it votes as one of three.
-
-Cost: reading all of docs.netlify.com took 309 calls (521,962 tokens in, 535,951 out). The jury, its prompt checks on the key and the fix sentences took 1,498 more calls, about $0.35 or 64 credits (the gateway rate is 180 credits to the dollar). The check page shows what the jury and fix wording cost for the last site: 29 credits for Netlify. To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://<preview> PROBE_TOKEN=... node scripts/record-fixtures.ts` and `node scripts/record-jury.ts`.
+To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://<preview> PROBE_TOKEN=... node scripts/record-fixtures.ts`, then `node scripts/record-jury.ts`. To compare jury setups offline: `node scripts/compare-jury.ts`. To copy a finished edition from one deployment to another: `node scripts/copy-edition.ts --from <url> --to <url>` (see the header of that script).
 
 ## Limits
 
-- Wording-only contradictions with no number (Vectorize on the Free plan) are out of scope: the engine compares hard values.
+- Wording-only contradictions with no number are out of scope; the engine compares hard values.
 - A clash that needs arithmetic (a Machine plus a volume adding up to a price) is out of scope.
-- Three in-scope clashes are found by the pair stage but stay grey: two pages of Cloudflare script size limits that the models judge to be different measures, and one other. They are listed, not red. Red recall is 11 of 14.
-- A red card is the jury's answer until a person confirms it; on saved checks it reads "awaiting hand check" until then.
+- Red recall on the answer key is 11 of 14. The Cloudflare Worker size limit, the Railway Hobby replica count and the Temporal retention range are found by the pair stage but stay grey.
+- A saved red card is the jury's answer until a person confirms it.
 - Facts the model leaves out are not compared. A follow-up pass asks again about figures no fact covers, which closed the Netlify gap, but it is not a guarantee.
+- The fetcher checks the address before each request; a host that changes its address between the check and the request is not caught.
