@@ -16,7 +16,7 @@ afterAll(async () => {
 
 describe("engineStatus", () => {
   it("is empty on an empty database", async () => {
-    expect(await engineStatus(db)).toEqual({ sites: [], model: { calls: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, credits: 0, byModel: [] } });
+    expect(await engineStatus(db)).toEqual({ sites: [], model: { calls: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, credits: 0, unpriced: [], byModel: [] } });
   });
 
   it("reports pages, reasons, the reduction ratio and the cost of model calls", async () => {

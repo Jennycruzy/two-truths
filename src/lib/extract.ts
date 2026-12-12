@@ -273,5 +273,25 @@ export function costUsd(model: string, tokensIn: number, tokensOut: number): num
   return (tokensIn * p.in + tokensOut * p.out) / 1e6;
 }
 
+export const hasPrice = (model: string): boolean => Object.prototype.hasOwnProperty.call(PRICES_PER_MILLION, model);
+
+/** Refuses, before anything is asked, when a model about to be paid for has no price: its cost could not be counted against the budget. */
+export function requirePrices(models: string[]): void {
+  const missing = [...new Set(models)].filter((m) => !hasPrice(m));
+  if (missing.length) throw new Error(`no price is known for ${missing.join(", ")}, so nothing was asked`);
+}
+
+/** Dollars for calls already made, leaving out models with no price. Old rows can name a model that is no longer priced. */
+export function sumCostUsd(rows: { model: string; tokensIn: number; tokensOut: number }[]): { usd: number; unpriced: string[] } {
+  let usd = 0;
+  const unpriced = new Set<string>();
+  for (const r of rows) {
+    const model = r.model.split("/")[0];
+    if (hasPrice(model)) usd += costUsd(model, r.tokensIn, r.tokensOut);
+    else unpriced.add(r.model);
+  }
+  return { usd, unpriced: [...unpriced].sort() };
+}
+
 /** Netlify converts $1 of model use to 180 credits. */
 export const creditsFor = (usd: number): number => usd * 180;

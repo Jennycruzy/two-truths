@@ -1,7 +1,7 @@
 // The numbers the engine has produced, read back from the database for /api/engine/status
 // and for the census page.
 import type { Db } from "./db.ts";
-import { costUsd, creditsFor } from "./extract.ts";
+import { creditsFor, hasPrice, sumCostUsd } from "./extract.ts";
 import * as store from "./store.ts";
 
 export interface SiteStatus {
@@ -30,7 +30,9 @@ export interface EngineStatus {
     tokensOut: number;
     costUsd: number;
     credits: number;
-    byModel: { model: string; calls: number; tokensIn: number; tokensOut: number }[];
+    /** Models in the call log that have no price; their calls are counted but add nothing to costUsd. */
+    unpriced: string[];
+    byModel: { model: string; calls: number; tokensIn: number; tokensOut: number; priced: boolean }[];
   };
 }
 
@@ -57,7 +59,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
              (SELECT count(*) FROM pairs q WHERE q.site_id = ${s.id} AND q.kind = 'differs' AND NOT EXISTS (SELECT 1 FROM clashes c2 WHERE c2.pair_id = q.id))::int AS waiting
       FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${s.id}`;
     const usage = await store.juryUsage(db, s.id);
-    const juryUsd = usage.reduce((n, u) => n + costUsd(u.model, u.tokensIn, u.tokensOut), 0);
+    const juryUsd = sumCostUsd(usage).usd;
     out.push({
       domain: s.domain, source: s.source, ...summary, facts: f.n,
       pairs: { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording },
@@ -68,11 +70,9 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
   const perModel = await db.sql<{ model: string; calls: number; tin: number; tout: number }>`
     SELECT model, count(*)::int AS calls, coalesce(sum(tokens_in), 0)::int AS tin, coalesce(sum(tokens_out), 0)::int AS tout
     FROM model_calls GROUP BY model ORDER BY model`;
-  let usd = 0;
-  const byModel = perModel.map((m) => {
-    usd += costUsd(m.model.split("/")[0], m.tin, m.tout);
-    return { model: m.model, calls: m.calls, tokensIn: m.tin, tokensOut: m.tout };
-  });
+  const priced = sumCostUsd(perModel.map((m) => ({ model: m.model, tokensIn: m.tin, tokensOut: m.tout })));
+  const usd = priced.usd;
+  const byModel = perModel.map((m) => ({ model: m.model, calls: m.calls, tokensIn: m.tin, tokensOut: m.tout, priced: hasPrice(m.model.split("/")[0]) }));
   return {
     sites: out,
     model: {
@@ -81,6 +81,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
       tokensOut: byModel.reduce((n, m) => n + m.tokensOut, 0),
       costUsd: Number(usd.toFixed(6)),
       credits: Number(creditsFor(usd).toFixed(3)),
+      unpriced: priced.unpriced,
       byModel,
     },
   };

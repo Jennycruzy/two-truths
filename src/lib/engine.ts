@@ -5,7 +5,7 @@ import { runPool } from "./pool.ts";
 import { decide, decideWithEscalation, JURY_PROMPT_VERSION, needsEscalation, pairHash, type JuryMember, type JuryPair } from "../core/jury.ts";
 import { withinStatedRange } from "../core/within.ts";
 import { judgePair, writeFix, type JuryDeps } from "./jury.ts";
-import { MODEL_KEY, costUsd, creditsFor, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
+import { MODEL_KEY, costUsd, creditsFor, requirePrices, sumCostUsd, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
 import type { Db } from "./db.ts";
 import * as store from "./store.ts";
 import { findPairs, PairingStopped, minoritySide } from "../core/pair.ts";
@@ -146,6 +146,7 @@ export async function runExtract(db: Db, opts: ExtractOptions): Promise<ExtractR
   const modelKey = MODEL_KEY(opts.model);
   const runId = await store.startRun(db, opts.siteId, "extract", false);
   try {
+  requirePrices([opts.model]);
   const before = await store.callTotals(db, modelKey);
   const spentBefore = costUsd(opts.model, before.tokensIn, before.tokensOut);
   let tin = 0;
@@ -302,6 +303,7 @@ export interface RecordResult {
  * model call. Snippets already in the cache cost nothing.
  */
 export async function runRecord(db: Db, pages: RecordPage[], opts: RecordOptions): Promise<RecordResult> {
+  requirePrices([opts.model]);
   const modelKey = MODEL_KEY(opts.model);
   const before = await store.callTotals(db, modelKey);
   const spentBefore = costUsd(opts.model, before.tokensIn, before.tokensOut);
@@ -404,6 +406,7 @@ export function juryOrder(q: store.QueuedPair[]): store.QueuedPair[] {
 export async function runJury(db: Db, siteId: number, model: string, opts: JuryOptions): Promise<JuryResult> {
   const runId = await store.startRun(db, siteId, "jury", false);
   try {
+  requirePrices([...opts.members, ...(opts.strong ?? [])].map((m) => m.model));
   const all = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
   const queue = juryOrder((await store.loadJuryQueue(db, siteId)).filter((p) => !p.handChecked && (opts.rejudge || !p.judged)));
   const slice = opts.limit ? queue.slice(0, opts.limit) : queue;
@@ -505,7 +508,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
     SELECT (count(*) FILTER (WHERE c.verdict = 'red'))::int AS reds, (count(*) FILTER (WHERE c.verdict = 'grey'))::int AS greys
     FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${siteId}`;
   const siteUsage = await store.juryUsage(db, siteId);
-  const siteUsd = siteUsage.reduce((n, u) => n + costUsd(u.model, u.tokensIn, u.tokensOut), 0);
+  const siteUsd = sumCostUsd(siteUsage).usd;
   await store.saveScan(db, siteId, { pagesRead: site.read, pagesSkipped: site.notRead, facts: fc.n, reds: totals.reds, greys: totals.greys, credits: creditsFor(siteUsd) });
   const result: JuryResult = {
     runId, pairsQueued: queue.length, pairsJudged: judged, pairsLeft: left, reds, strongReds: strong, greys, calls, cacheHits, failedVotes: failed,
@@ -538,6 +541,7 @@ export async function runJuryRecord(
   pairs: JuryPair[],
   opts: { members: JuryMember[]; call: JuryOptions["call"]; budgetUsd: number; sleep?: (ms: number) => Promise<void> },
 ): Promise<JuryRecordResult> {
+  requirePrices(opts.members.map((m) => m.model));
   let usd = 0;
   let asked = 0;
   let stopped: JuryRecordResult["stoppedBecause"] = "done";

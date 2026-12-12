@@ -4,6 +4,7 @@ import { fakeFetch, fakeModel } from "./helpers/fakes.ts";
 import { MAX_CRAWL_DELAY_SECONDS, runCrawl, runExtract, runPair, runJury } from "../src/lib/engine.ts";
 import { JURY_MEMBERS } from "../src/core/jury.ts";
 import * as store from "../src/lib/store.ts";
+import { engineStatus } from "../src/lib/status.ts";
 
 const noSleep = async () => undefined;
 const model = "claude-haiku-5-5";
@@ -144,4 +145,34 @@ describe("the background function gives pairing its deadline", () => {
     expect(src).toMatch(/runPair\(db, site\.id, [^)]*\{ deadline \}\)/);
     expect(src).toContain("13 * 60 * 1000");
   });
+});
+
+describe("a price is checked before anything is paid for", () => {
+  it("refuses a jury with an unpriced member before asking any model, and the run log says why", async () => {
+    const { d, id } = await prepared();
+    let calls = 0;
+    const members = [...JURY_MEMBERS, { id: "x", provider: "openai", model: "mystery-model" } as unknown as (typeof JURY_MEMBERS)[number]];
+    await expect(runJury(d, id, model, { members, call: async () => { calls++; return { ok: true, text: "{}", tokensIn: 1, tokensOut: 1, ms: 1 }; }, budgetUsd: 1, sleep: noSleep })).rejects.toThrow("no price is known for mystery-model");
+    expect(calls).toBe(0);
+    const [run] = await d.sql<{ stats: { error?: string } }>`SELECT stats FROM runs WHERE stage = 'jury' ORDER BY id DESC LIMIT 1`;
+    expect(run.stats.error).toContain("no price is known");
+    await d.close();
+  }, 30000);
+  it("refuses an unpriced stronger jury member up front too", async () => {
+    const { d, id } = await prepared();
+    let calls = 0;
+    const strong = [{ id: "s", provider: "openai", model: "mystery-model" } as unknown as (typeof JURY_MEMBERS)[number]];
+    await expect(runJury(d, id, model, { members: JURY_MEMBERS, strong, call: async () => { calls++; return { ok: true, text: "{}", tokensIn: 1, tokensOut: 1, ms: 1 }; }, budgetUsd: 1, sleep: noSleep })).rejects.toThrow("mystery-model");
+    expect(calls).toBe(0);
+    await d.close();
+  }, 30000);
+  it("status shows a historical call with no price as unpriced instead of failing", async () => {
+    const { d } = await prepared();
+    await d.sql`INSERT INTO model_calls (model, purpose, tokens_in, tokens_out, ok) VALUES ('retired-model', 'extract', 1000, 100, TRUE)`;
+    const s = await engineStatus(d);
+    expect(s.model.unpriced).toEqual(["retired-model"]);
+    expect(s.model.byModel.find((m) => m.model === "retired-model")).toMatchObject({ priced: false });
+    expect(Number.isFinite(s.model.costUsd)).toBe(true);
+    await d.close();
+  }, 30000);
 });
