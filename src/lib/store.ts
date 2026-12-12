@@ -249,6 +249,11 @@ export async function loadPairFacts(db: Db, siteId: number, modelKey: string): P
   }));
 }
 
+/** Removes pairs nobody has judged yet, so a re-run replaces them instead of piling up. */
+export async function clearUnjudgedPairs(db: Db, siteId: number): Promise<void> {
+  await db.sql`DELETE FROM pairs WHERE site_id = ${siteId} AND NOT EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pairs.id)`;
+}
+
 export async function savePairs(db: Db, siteId: number, pairs: PairCandidate[]): Promise<{ stored: number }> {
   let stored = 0;
   for (const p of pairs) {
