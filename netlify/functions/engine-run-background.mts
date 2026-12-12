@@ -1,0 +1,70 @@
+import type { Config } from "@netlify/functions";
+import { openDb } from "../../src/lib/db.ts";
+import { pageCapFrom, runCrawl, runExtract, runPair, userAgent } from "../../src/lib/engine.ts";
+import { callModel } from "../../src/lib/gateway.ts";
+
+// Runs one stage of the engine in the background (up to 15 minutes). The caller gets an
+// empty 202 straight away; numbers are written to the runs table and read from /api/engine/status.
+// Only requests that carry the engine token do any work.
+export default async (req: Request) => {
+  const env = process.env;
+  const token = env.PROBE_TOKEN;
+  if (!token || req.headers.get("x-probe-token") !== token) {
+    console.log("engine run refused: missing or wrong token");
+    return;
+  }
+  const body = (await req.json().catch(() => ({}))) as {
+    stage?: string;
+    domain?: string;
+    census?: boolean;
+    model?: string;
+    budgetUsd?: number;
+  };
+  const domain = body.domain ?? "docs.netlify.com";
+  const siteUrl = env.URL ?? "https://twotruths-docs.netlify.app";
+  const startedAt = Date.now();
+  const deadline = startedAt + 13 * 60 * 1000;
+  const db = openDb();
+  try {
+    if (body.stage === "crawl") {
+      const r = await runCrawl(db, {
+        baseUrl: `https://${domain}`,
+        census: body.census === true,
+        cap: pageCapFrom(env),
+        userAgent: userAgent(siteUrl),
+        deadline,
+      });
+      console.log("crawl done", JSON.stringify(r));
+    } else if (body.stage === "extract") {
+      const model = body.model ?? "claude-haiku-5-5";
+      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
+      if (!site) throw new Error(`no crawled site ${domain}`);
+      const r = await runExtract(db, {
+        siteId: site.id,
+        model,
+        budgetUsd: body.budgetUsd ?? 0.3,
+        deadline,
+        call: async (system, user, maxTokens) => {
+          const reply = await callModel("anthropic", model, user, maxTokens, env, { system });
+          return { ok: reply.ok, text: reply.text, tokensIn: reply.tokensIn, tokensOut: reply.tokensOut, ms: reply.ms, error: reply.error };
+        },
+      });
+      console.log("extract done", JSON.stringify({ ...r, stats: { ...r.stats } }));
+    } else if (body.stage === "pair") {
+      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
+      if (!site) throw new Error(`no crawled site ${domain}`);
+      const r = await runPair(db, site.id, body.model ?? "claude-haiku-5-5");
+      console.log("pair done", JSON.stringify(r));
+    } else {
+      console.log("engine run: unknown stage", body.stage);
+    }
+  } catch (err) {
+    console.log("engine run failed", String(err).slice(0, 300));
+  }
+};
+
+export const config: Config = {
+  path: "/api/engine/run",
+  method: "POST",
+  background: true,
+};
