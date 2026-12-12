@@ -1,0 +1,87 @@
+/* Colour themes. Midnight is the default; the switcher sets data-theme on <html>.
+   Model colours are the same in every theme. Red is used only for a red card. */
+
+:root {
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --model-claude: #ffb224;
+  --model-gpt: #3ecf8e;
+  --model-gemini: #4c8dff;
+
+  --accent: #ffb224;
+  --hl: rgba(255, 178, 36, 0.34);
+  --hl-strong: rgba(255, 178, 36, 0.9);
+  --on-accent: #1a1203;
+
+  --radius: 14px;
+  --radius-sm: 9px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Midnight */
+  --bg: #0b0b0f;
+  --bg-raised: #101015;
+  --surface: #121218;
+  --surface-2: #17171f;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #ededf0;
+  --muted: #a3a3b0;
+  --faint: #70707d;
+  --link: #ededf0;
+  --red: #ff5a52;
+  --red-soft: rgba(255, 90, 82, 0.14);
+  --glow: rgba(255, 178, 36, 0.16);
+  --glow-edge: rgba(255, 255, 255, 0.34);
+  --page-wash: radial-gradient(70% 46% at 50% -6%, rgba(255, 178, 36, 0.13), transparent 72%),
+    radial-gradient(40% 30% at 92% 8%, rgba(76, 141, 255, 0.06), transparent 70%);
+  --grid-line: rgba(255, 255, 255, 0.035);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -28px rgba(0, 0, 0, 0.8);
+  --head-glow: none;
+  color-scheme: dark;
+}
+
+:root[data-theme="paper"] {
+  --bg: #f6f3ec;
+  --bg-raised: #faf8f3;
+  --surface: #fbf9f4;
+  --surface-2: #f0ece2;
+  --border: rgba(26, 26, 26, 0.12);
+  --border-strong: rgba(26, 26, 26, 0.26);
+  --text: #1a1a1a;
+  --muted: #55524a;
+  --faint: #7d786c;
+  --link: #1a1a1a;
+  --hl: rgba(255, 178, 36, 0.52);
+  --red: #d42b20;
+  --red-soft: rgba(212, 43, 32, 0.1);
+  --glow: rgba(255, 178, 36, 0.28);
+  --glow-edge: rgba(26, 26, 26, 0.4);
+  --page-wash: radial-gradient(60% 40% at 50% -8%, rgba(255, 178, 36, 0.16), transparent 70%);
+  --grid-line: rgba(26, 26, 26, 0.045);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 20px 40px -30px rgba(60, 40, 10, 0.35);
+  color-scheme: light;
+}
+
+:root[data-theme="terminal"] {
+  --bg: #0a0f0a;
+  --bg-raised: #0d140d;
+  --surface: #0e160e;
+  --surface-2: #121c12;
+  --border: rgba(110, 255, 130, 0.16);
+  --border-strong: rgba(110, 255, 130, 0.34);
+  --text: #8dff9d;
+  --muted: #58b56a;
+  --faint: #3f8450;
+  --link: #8dff9d;
+  --red: #ff6159;
+  --red-soft: rgba(255, 97, 89, 0.14);
+  --glow: rgba(110, 255, 130, 0.13);
+  --glow-edge: rgba(110, 255, 130, 0.5);
+  --page-wash: radial-gradient(70% 46% at 50% -6%, rgba(110, 255, 130, 0.09), transparent 72%);
+  --grid-line: rgba(110, 255, 130, 0.045);
+  --shadow: 0 1px 0 rgba(110, 255, 130, 0.06) inset, 0 24px 48px -28px rgba(0, 0, 0, 0.9);
+  --head-glow: 0 0 18px rgba(110, 255, 130, 0.28);
+  color-scheme: dark;
+}
