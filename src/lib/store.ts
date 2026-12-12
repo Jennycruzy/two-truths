@@ -290,7 +290,7 @@ export async function replacePairs(db: Db, siteId: number, pairs: PairCandidate[
     ), up AS (
       INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, note, site_id)
       SELECT a, b, differs, kind, level, note, ${siteId} FROM input
-      ON CONFLICT (fact_a, fact_b) DO UPDATE SET kind = EXCLUDED.kind, match_level = EXCLUDED.match_level, note = EXCLUDED.note, site_id = EXCLUDED.site_id
+      ON CONFLICT (fact_a, fact_b) DO UPDATE SET values_differ = EXCLUDED.values_differ, kind = EXCLUDED.kind, match_level = EXCLUDED.match_level, note = EXCLUDED.note, site_id = EXCLUDED.site_id
       RETURNING id
     ), del AS (
       DELETE FROM pairs WHERE site_id = ${siteId} AND NOT EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pairs.id)
@@ -308,7 +308,7 @@ export async function savePairs(db: Db, siteId: number, pairs: PairCandidate[]):
     await db.sql`
       INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, note, site_id)
       VALUES (${x.id}, ${y.id}, ${p.kind === "differs"}, ${p.kind}, ${p.level}, ${p.note}, ${siteId})
-      ON CONFLICT (fact_a, fact_b) DO UPDATE SET kind = EXCLUDED.kind, match_level = EXCLUDED.match_level, note = EXCLUDED.note, site_id = EXCLUDED.site_id`;
+      ON CONFLICT (fact_a, fact_b) DO UPDATE SET values_differ = EXCLUDED.values_differ, kind = EXCLUDED.kind, match_level = EXCLUDED.match_level, note = EXCLUDED.note, site_id = EXCLUDED.site_id`;
     stored++;
   }
   return { stored };
@@ -399,7 +399,13 @@ export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[
   }));
 }
 
+/**
+ * Stores the votes that decided a pair and removes every other vote of that pair, so the votes on file are always exactly the
+ * ones behind the verdict: judging again with a smaller jury leaves no earlier escalation vote beside it.
+ */
 export async function saveVotes(db: Db, pairId: number, recs: { model: string; vote: Vote | null; ms: number; tokensIn: number; tokensOut: number }[]): Promise<void> {
+  const models = recs.map((r) => r.model);
+  await db.sql`DELETE FROM votes WHERE pair_id = ${pairId} AND NOT (model = ANY(${models}::text[]))`;
   for (const r of recs) {
     if (!r.vote) {
       // A vote that failed this time leaves no old vote from the same model behind.

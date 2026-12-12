@@ -264,6 +264,19 @@ describe("hand check gate and escalation", () => {
     await d.close();
   });
 
+  it("a re-judge without the strong jury removes the earlier escalation votes of that pair", async () => {
+    const { d, id } = await setup();
+    const split = { "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.8-flash": no };
+    await runJury(d, id, model, { members: JURY_MEMBERS, strong: BIG, call: byModel({ ...split, ...strongYes }), budgetUsd: 1, sleep: noSleep });
+    const names = async () => (await d.sql<{ model: string }>`SELECT model FROM votes ORDER BY model`).map((v) => v.model);
+    expect(await names()).toEqual(expect.arrayContaining(["claude-sonnet-5-5", "gpt-5.4-mini"]));
+    expect((await store.listClashes(d, id))[0].escalated).toBe(true);
+    await runJury(d, id, model, { members: JURY_MEMBERS, rejudge: true, call: byModel(split), budgetUsd: 1, sleep: noSleep });
+    expect(await names()).toEqual(JURY_MEMBERS.map((m) => m.model).sort());
+    expect((await store.listClashes(d, id))[0].escalated).toBe(false);
+    await d.close();
+  });
+
   it("marks a card hand-checked with a date, and leaves it alone on a re-judge", async () => {
     const { d, id } = await setup();
     await runJury(d, id, model, { members: JURY_MEMBERS, call: byModel({ "claude-haiku-5-5": yes, "gpt-5.4-nano": yes, "gemini-3.8-flash": yes }), budgetUsd: 1, sleep: noSleep });

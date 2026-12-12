@@ -462,6 +462,8 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
       // Code first: a value inside a stated range or list of options is not a contradiction of it.
       const within = fa && fb ? withinStatedRange(fa, fb) : null;
       if (within) {
+        // The rule decided this pair, so no earlier model vote stays on file beside it.
+        await store.saveVotes(db, item.pairId, []);
         await store.saveClash(db, item.pairId, { verdict: "grey", strength: null, agreeing: 0, voted: 0 }, null, { greyNote: within });
         ruleGreys++;
         judged++;

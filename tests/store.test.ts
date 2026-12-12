@@ -228,3 +228,49 @@ describe("facts from different producers", () => {
     expect(await store.loadPairFacts(db, siteId, "claude-haiku-5-5/p1")).toHaveLength(1);
   });
 });
+
+describe("the votes on file are exactly the votes behind the verdict", () => {
+  const vote = { same_fact: true, same_scope: true, conflict: true, reason: "r" };
+  const rec = (model: string, ok = true) => ({ model, vote: ok ? vote : null, ms: 1, tokensIn: 1, tokensOut: 1 });
+  const MODELS = ["m1", "m2", "m3", "s1", "s2", "s3"];
+  it("keeps only the models of the latest save, for any earlier and later set of models", async () => {
+    const { testDb } = await import("./helpers/db.ts");
+    const d = await testDb();
+    const [s] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('v.test', 'llms', 'https://v.test') RETURNING id`;
+    const [p] = await d.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${s.id}, 'https://v.test/a', 'read', 'x', 'A') RETURNING id`;
+    const f = async (q: string) => (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm) VALUES (${p.id}, 'x', 'S', 'a', ${q}, 0, 'm', '1', 'exact', 'count', 'x') RETURNING id`)[0].id;
+    const [fa, fb] = [await f("one"), await f("two")];
+    const [pr] = await d.sql<{ id: number }>`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${fa}, ${fb}, TRUE, 'differs', 'strict', ${s.id}) RETURNING id`;
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const subset = () => MODELS.filter(() => rnd() < 0.5);
+    for (let round = 0; round < 25; round++) {
+      const first = subset();
+      await store.saveVotes(d, pr.id, first.map((m) => rec(m)));
+      const second = subset();
+      const failed = second.filter(() => rnd() < 0.3);
+      await store.saveVotes(d, pr.id, second.map((m) => rec(m, !failed.includes(m))));
+      const kept = (await d.sql<{ model: string }>`SELECT model FROM votes WHERE pair_id = ${pr.id} ORDER BY model`).map((v) => v.model);
+      expect(kept).toEqual(second.filter((m) => !failed.includes(m)).sort());
+    }
+    await d.close();
+  }, 30000);
+  it("updates values_differ when a pair is found again with a different answer", async () => {
+    const { testDb } = await import("./helpers/db.ts");
+    const d = await testDb();
+    const [s] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('w.test', 'llms', 'https://w.test') RETURNING id`;
+    const [p] = await d.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${s.id}, 'https://w.test/a', 'read', 'x', 'A') RETURNING id`;
+    const f = async (q: string) => (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm) VALUES (${p.id}, 'x', 'S', 'a', ${q}, 0, 'm', '1', 'exact', 'count', 'x') RETURNING id`)[0].id;
+    const a = { id: await f("one") } as never as import("../src/core/pair.ts").PairFact;
+    const b = { id: await f("two") } as never as import("../src/core/pair.ts").PairFact;
+    const cand = (kind: "differs" | "unit_wording") => [{ a, b, kind, level: "strict" as const, note: "n" }];
+    for (const write of [store.replacePairs, store.savePairs]) {
+      await write(d, s.id, cand("differs"));
+      expect((await d.sql<{ v: boolean }>`SELECT values_differ AS v FROM pairs`)[0].v).toBe(true);
+      await write(d, s.id, cand("unit_wording"));
+      expect((await d.sql<{ v: boolean; k: string }>`SELECT values_differ AS v, kind AS k FROM pairs`)[0]).toEqual({ v: false, k: "unit_wording" });
+      await d.sql`DELETE FROM pairs`;
+    }
+    await d.close();
+  }, 30000);
+});
