@@ -45,7 +45,11 @@ export function layoutPage(page: ParsedPage): PageText {
 /** Tracks the heading stack while a page is walked from top to bottom. */
 export class HeadingTracker {
   private stack: string[] = [];
-  constructor(private readonly title: string | null = null) {}
+  private readonly title: string | null;
+
+  constructor(title: string | null = null) {
+    this.title = title;
+  }
 
   push(level: number, text: string): void {
     const depth = Math.max(1, Math.min(level, 6));
