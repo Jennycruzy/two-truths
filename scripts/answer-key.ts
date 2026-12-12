@@ -1,6 +1,6 @@
 // Loads the answer-key fixtures: real docs pages, the contradictions known to be in them,
 // and look-alike facts that are not contradictions. Used by the recorder and by the recall test.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,8 @@ import { layoutPage } from "../src/core/page.ts";
 import { buildSnippets, type Snippet } from "../src/core/snippets.ts";
 import { sha256Hex } from "../src/core/text.ts";
 import type { PairCandidate, PairFact } from "../src/core/pair.ts";
-import { decide, JURY_MEMBERS, pairHash, type JuryPair, type JurySide, type Verdict, type Vote } from "../src/core/jury.ts";
+import { decide, decideWithEscalation, JURY_MEMBERS, JURY_PROMPT_VERSION, needsEscalation, pairHash, STRONG_MEMBERS, type FinalVerdict, type JuryPair, type JurySide, type Vote } from "../src/core/jury.ts";
+import { withinStatedRange } from "../src/core/within.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "answer-key");
 
@@ -196,25 +197,59 @@ export const toJuryPair = (p: { a: PairFact; b: PairFact }): JuryPair => ({ a: t
 export const juryCandidates = (pairs: PairCandidate[]): PairCandidate[] => pairs.filter((p) => p.kind === "differs");
 
 export interface JuryRecording {
+  label: string;
+  promptVersion: string;
   recordedAt: string;
   members: string[];
   entries: Record<string, { votes: Record<string, { vote: Vote | null; error: string | null; tokensIn: number; tokensOut: number; ms: number }> }>;
 }
 
-export const juryRecordingPath = () => join(ROOT, "jury.json");
+export const juryDir = () => join(ROOT, "jury");
 
-export function loadJuryRecording(): JuryRecording | null {
+/** Every recording of jury votes, keyed inside by model name. Only recordings made with the current prompt count. */
+export function loadJuryRecordings(): JuryRecording[] {
+  let files: string[] = [];
   try {
-    return JSON.parse(readFileSync(juryRecordingPath(), "utf8")) as JuryRecording;
+    files = readdirSync(juryDir()).filter((f) => f.endsWith(".json"));
   } catch {
-    return null;
+    return [];
   }
+  return files.map((f) => JSON.parse(readFileSync(join(juryDir(), f), "utf8")) as JuryRecording).filter((r) => r.promptVersion === JURY_PROMPT_VERSION);
 }
 
-/** The verdict the recorded votes give a pair, or null when the recording has no votes for it. */
-export function replayVerdict(rec: JuryRecording, pair: JuryPair): (Verdict & { votes: (Vote | null)[] }) | null {
-  const entry = rec.entries[pairHash(pair)];
-  if (!entry) return null;
-  const votes = JURY_MEMBERS.map((m) => entry.votes[m.id]?.vote ?? null);
-  return { ...decide(votes), votes };
+/** A model's recorded vote on a pair: a vote, null when it gave none, undefined when it was never asked. */
+export function recordedVote(recs: JuryRecording[], model: string, pair: JuryPair): Vote | null | undefined {
+  const hash = pairHash(pair);
+  for (const r of recs) {
+    const v = r.entries[hash]?.votes[model];
+    if (v) return v.vote;
+  }
+  return undefined;
 }
+
+export interface Setup {
+  name: string;
+  cheap: string[];
+  strong?: string[];
+}
+
+/** The verdict a setup gives a pair from the recorded votes, or null when a vote it needs was never recorded. */
+export function replaySetup(recs: JuryRecording[], setup: Setup, pair: JuryPair, level: string): (FinalVerdict & { votes: (Vote | null)[] }) | null {
+  const cheap = setup.cheap.map((m) => recordedVote(recs, m, pair));
+  if (cheap.some((v) => v === undefined)) return null;
+  const cheapVotes = cheap as (Vote | null)[];
+  let strongVotes: (Vote | null)[] | null = null;
+  if (setup.strong && needsEscalation(level, decide(cheapVotes).agreeing)) {
+    const st = setup.strong.map((m) => recordedVote(recs, m, pair));
+    if (st.some((v) => v === undefined)) return null;
+    strongVotes = st as (Vote | null)[];
+  }
+  const verdict = decideWithEscalation(level, cheapVotes, strongVotes);
+  return { ...verdict, votes: verdict.escalated && strongVotes ? strongVotes : cheapVotes };
+}
+
+/** The setup the engine runs. */
+export const ENGINE_SETUP: Setup = { name: "engine", cheap: JURY_MEMBERS.map((m) => m.model), strong: STRONG_MEMBERS.map((m) => m.model) };
+
+/** The code rule: a value inside a stated range or list of options is grey before any model is asked. */
+export const ruleGrey = (p: { a: PairFact; b: PairFact }): string | null => withinStatedRange(p.a, p.b);
