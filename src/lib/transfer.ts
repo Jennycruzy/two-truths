@@ -6,23 +6,25 @@ export interface TableSpec {
   name: string;
   /** Columns that identify a row; the import upserts on them. */
   key: string[];
+  /** What the row is, apart from its id: a row with this id in the target must be the same thing as the one in the export. */
+  natural?: string[];
 }
 
 /** Parents before children, so every foreign key points at a row that is already there. */
 export const TABLES: TableSpec[] = [
-  { name: "sites", key: ["id"] },
-  { name: "pages", key: ["id"] },
-  { name: "snippets", key: ["id"] },
-  { name: "facts", key: ["id"] },
-  { name: "pairs", key: ["id"] },
-  { name: "votes", key: ["id"] },
-  { name: "clashes", key: ["id"] },
-  { name: "fixes", key: ["id"] },
-  { name: "witness", key: ["id"] },
-  { name: "scans", key: ["id"] },
-  { name: "runs", key: ["id"] },
+  { name: "sites", key: ["id"], natural: ["domain"] },
+  { name: "pages", key: ["id"], natural: ["site_id", "url"] },
+  { name: "snippets", key: ["id"], natural: ["page_id", "idx"] },
+  { name: "facts", key: ["id"], natural: ["page_id", "page_sha", "model", "quote", "attribute", "COALESCE({t}.scope, '')", "COALESCE({t}.value_text, '')"] },
+  { name: "pairs", key: ["id"], natural: ["fact_a", "fact_b"] },
+  { name: "votes", key: ["id"], natural: ["pair_id", "model"] },
+  { name: "clashes", key: ["id"], natural: ["pair_id"] },
+  { name: "fixes", key: ["id"], natural: ["clash_id", "url"] },
+  { name: "witness", key: ["id"], natural: ["clash_id", "model"] },
+  { name: "scans", key: ["id"], natural: ["site_id", "kind", "started"] },
+  { name: "runs", key: ["id"], natural: ["stage", "started"] },
   { name: "model_cache", key: ["page_sha", "snippet_hash", "model"] },
-  { name: "model_calls", key: ["id"] },
+  { name: "model_calls", key: ["id"], natural: ["model", "purpose", "at"] },
   { name: "featured", key: ["slot"] },
 ];
 
@@ -31,6 +33,10 @@ const spec = (name: string): TableSpec => {
   if (!t) throw new TransferError(400, `unknown table ${name}`);
   return t;
 };
+
+/** The most rows one import request may carry, and the most bytes (the function body limit is 6 MB). */
+export const MAX_ROWS_PER_REQUEST = 1000;
+export const MAX_BODY_BYTES = 5_000_000;
 
 export class TransferError extends Error {
   constructor(public status: number, message: string) {
@@ -95,20 +101,25 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
   const names = TABLES.map((t) => t.name).filter((n) => (req.tables[n]?.length ?? 0) > 0);
   for (const n of Object.keys(req.tables)) spec(n);
   if (names.length === 0) return { inserted: {}, updated: {} };
+  const total = names.reduce((n, t) => n + req.tables[t].length, 0);
+  if (total > MAX_ROWS_PER_REQUEST) throw new TransferError(413, `${total} rows in one request; the most is ${MAX_ROWS_PER_REQUEST}`);
 
   const [s] = await query<{ newest: Date | string | null }>(db, "SELECT max(started) AS newest FROM scans");
   if (s?.newest && (!req.newestScan || new Date(s.newest).getTime() > new Date(req.newestScan).getTime())) {
     throw new TransferError(409, `the target holds a scan from ${new Date(s.newest).toISOString()}, newer than this export`);
   }
-  for (const [table, ident] of [["sites", "domain"], ["pages", "url"]] as const) {
-    const rows = req.tables[table] ?? [];
-    if (rows.length === 0) continue;
+  // Every table: a row in the target with the same id as a row in the export must be the same thing, or the upsert
+  // would overwrite a row that belongs to the target.
+  for (const name of names) {
+    const t = spec(name);
+    if (!t.natural) continue;
+    const expr = (alias: string) => t.natural!.map((c) => (c.includes("{t}") ? c.split("{t}").join(alias) : `${alias}.${c}`)).join(", ");
     const [clash] = await query<{ n: number }>(
       db,
-      `SELECT count(*)::int AS n FROM ${table} t JOIN jsonb_to_recordset($1::jsonb) AS x(id int, ${ident} text) ON x.id = t.id WHERE t.${ident} IS DISTINCT FROM x.${ident}`,
-      [JSON.stringify(rows)],
+      `SELECT count(*)::int AS n FROM ${name} t JOIN jsonb_populate_recordset(NULL::${name}, $1::jsonb) x ON x.id = t.id WHERE ROW(${expr("t")}) IS DISTINCT FROM ROW(${expr("x")})`,
+      [JSON.stringify(req.tables[name])],
     );
-    if (clash.n > 0) throw new TransferError(409, `${clash.n} ${table} in the target use an id that belongs to a different row in the export`);
+    if (clash.n > 0) throw new TransferError(409, `${clash.n} rows in ${name} in the target use an id that belongs to a different row in the export, so nothing was copied`);
   }
 
   const params: string[] = [];
