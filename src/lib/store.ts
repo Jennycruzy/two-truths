@@ -5,6 +5,7 @@ import type { PageResult } from "./fetcher.ts";
 import { buildSnippets, filterStats, FILTER_VERSION, type Snippet } from "../core/snippets.ts";
 import type { VerifiedFact } from "../core/facts.ts";
 import type { PairCandidate, PairFact } from "../core/pair.ts";
+import { planMoves } from "./checkmove.ts";
 import { placeFacts } from "../core/position.ts";
 import { parseValueText, type NormQuantity } from "../core/units.ts";
 import type { CallLogEntry } from "./extract.ts";
@@ -500,46 +501,43 @@ export async function backfillValuePositions(db: Db): Promise<number> {
 }
 
 /**
- * Moves each hand check from the key its pair had before its facts were placed again to the key it has now. A check whose old
- * key now fits several pairs stays on one and is copied to the others; nothing is deleted.
+ * Moves each hand check from the key its pair had before its facts were placed again to the key it has now. The whole mapping
+ * is worked out first (src/lib/checkmove.ts) and applied as a set, so keys that swap or chain move correctly. A check whose old
+ * key now fits several pairs stays on one and is copied to the others. The only rows removed are the same ruling twice under
+ * one key; a different ruling that meets another is kept (under its old key) and listed with the conflicts.
  */
 async function moveChecksToNewKeys(db: Db): Promise<void> {
   const [t] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM pair_keys_before`;
   if (t.n === 0) return;
-  await rawSql(db, `
+  // a run that stopped between the two steps below left checks under a marked key; their own key is the part before the mark
+  const own = `split_part(h.pair_key, E'\\x02', 1)`;
+  const checks = (await rawSql<{ id: number; site: number; key: string; kind: string }>(db, `SELECT h.id, h.site_id AS site, ${own} AS key, h.kind FROM hand_checks h ORDER BY h.id`)).map((r) => ({ ...r }));
+  const mapping = await rawSql<{ id: number; k3: string }>(db, `
     WITH cur AS (
       SELECT DISTINCT bf.site_id, bf.k AS k2, ${PAIR_KEY_SQL} AS k3
       FROM pair_keys_before bf JOIN pairs pr ON pr.id = bf.pair_id
       JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
-      JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id),
-    m AS (
-      SELECT h.id AS hid, h.site_id, h.kind, h.note, h.checked_at, cur.k3,
-             row_number() OVER (PARTITION BY h.id ORDER BY (cur.k3 <> cur.k2), cur.k3) AS rn
-      FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = h.pair_key),
-    copies AS (
-      INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at)
-      SELECT site_id, k3, kind, note, checked_at FROM m WHERE rn > 1 ON CONFLICT (site_id, pair_key) DO NOTHING RETURNING 1)
-    UPDATE hand_checks h SET pair_key = m.k3 FROM m
-    WHERE m.hid = h.id AND m.rn = 1 AND m.k3 <> h.pair_key
-      AND NOT EXISTS (SELECT 1 FROM hand_checks x WHERE x.site_id = h.site_id AND x.pair_key = m.k3)`);
-  // A check that could not move because its new key already holds a check is never left under a key nothing matches: the same
-  // ruling is a duplicate and goes; a different ruling is listed with the conflicts for a person.
-  await rawSql(db, `
-    WITH cur AS (
-      SELECT DISTINCT bf.site_id, bf.k AS k2, ${PAIR_KEY_SQL} AS k3
-      FROM pair_keys_before bf JOIN pairs pr ON pr.id = bf.pair_id
-      JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
-      JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id),
-    m AS (
-      SELECT h.id AS hid, h.site_id, h.kind, h.note, h.checked_at, cur.k3,
-             row_number() OVER (PARTITION BY h.id ORDER BY (cur.k3 <> cur.k2), cur.k3) AS rn
-      FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = h.pair_key),
-    stuck AS (SELECT m.hid, m.site_id, m.k3, m.kind, m.checked_at FROM m JOIN hand_checks h ON h.id = m.hid WHERE m.rn = 1 AND h.pair_key <> m.k3),
-    conf AS (
-      INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, checked_at)
-      SELECT st.site_id, st.k3, 'a check moved to a new key met a different ruling there', st.kind, st.checked_at
-      FROM stuck st JOIN hand_checks x ON x.site_id = st.site_id AND x.pair_key = st.k3 AND x.kind <> st.kind RETURNING 1)
-    DELETE FROM hand_checks h USING stuck WHERE h.id = stuck.hid`);
+      JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id)
+    SELECT h.id, cur.k3 FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = ${own}`);
+  const targets = new Map<number, string[]>();
+  for (const r of mapping) targets.set(r.id, [...(targets.get(r.id) ?? []), r.k3]);
+  const plan = planMoves(checks, targets);
+  const json = (v: unknown) => JSON.stringify(v);
+  await rawSql(db, `UPDATE hand_checks h SET pair_key = ${own} WHERE h.pair_key LIKE E'%\\x02%'`);
+  if (plan.moves.length > 0) {
+    // step one: out of the way under a key of their own, so a swap or a chain never meets itself
+    await rawSql(db, `UPDATE hand_checks h SET pair_key = h.pair_key || E'\\x02' || h.id::text WHERE h.id IN (SELECT (e->>'id')::int FROM jsonb_array_elements($1::jsonb) e)`, json(plan.moves));
+  }
+  if (plan.duplicates.length > 0) await rawSql(db, `DELETE FROM hand_checks WHERE id IN (SELECT (e)::int FROM jsonb_array_elements_text($1::jsonb) e)`, json(plan.duplicates));
+  if (plan.moves.length > 0) {
+    await rawSql(db, `UPDATE hand_checks h SET pair_key = v.key FROM jsonb_to_recordset($1::jsonb) v(id int, key text) WHERE h.id = v.id`, json(plan.moves));
+  }
+  if (plan.copies.length > 0) {
+    await rawSql(db, `INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) SELECT h.site_id, v.key, h.kind, h.note, h.checked_at FROM hand_checks h JOIN jsonb_to_recordset($1::jsonb) v(src int, key text) ON h.id = v.src ON CONFLICT (site_id, pair_key) DO NOTHING`, json(plan.copies.map((c) => ({ src: c.from, key: c.key }))));
+  }
+  if (plan.conflicts.length > 0) {
+    await rawSql(db, `INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, checked_at) SELECT h.site_id, v.key, 'a check moved to a new key met a different ruling there', h.kind, h.checked_at FROM hand_checks h JOIN jsonb_to_recordset($1::jsonb) v(id int, key text) ON h.id = v.id`, json(plan.conflicts));
+  }
   await db.sql`DELETE FROM pair_keys_before`;
 }
 

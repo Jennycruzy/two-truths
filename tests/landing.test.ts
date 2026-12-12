@@ -315,3 +315,19 @@ describe("attack: hourly cron ticks with run end times a few seconds after the t
     await db.close();
   });
 });
+
+describe("a refresh leaves a fact that is still hidden in an open copy hidden", () => {
+  it("does not clear its batch tag, and does not remove the page's other facts or the featured rows", async () => {
+    const d = await testDb();
+    await refreshLanding(d, opts());
+    const [b] = await d.sql<{ id: number }>`INSERT INTO import_batches (source) VALUES ('x') RETURNING id`;
+    await d.sql`UPDATE facts SET import_batch = ${b.id} WHERE id = (SELECT min(id) FROM facts WHERE model = 'code')`;
+    const before = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts`;
+    const feat = JSON.stringify(await d.sql`SELECT slot, fact_id FROM featured ORDER BY slot`);
+    await refreshLanding(d, opts());
+    expect((await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts WHERE import_batch IS NOT NULL`)[0].n).toBe(1);
+    expect((await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts`)[0].n).toBe(before[0].n);
+    expect(JSON.stringify(await d.sql`SELECT slot, fact_id FROM featured ORDER BY slot`)).toBe(feat);
+    await d.close();
+  }, 60000);
+});

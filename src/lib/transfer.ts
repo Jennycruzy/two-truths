@@ -126,6 +126,8 @@ export interface ImportResult {
   existing: Record<string, number>;
   /** Rows left out because the target has a newer version of their page. */
   skipped: Record<string, number>;
+  /** The batch this request belongs to, so a script can tell its own copy from another. */
+  batch?: number;
 }
 
 /** The part of a statement that reads the request's rows and swaps every source id for this database's id. $1 is the source name, $2 the rows. */
@@ -391,5 +393,6 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
     await backfillHandChecks(db);
     await reapplyHandChecks(db);
   }
+  if (batch !== null) result.batch = batch;
   return result;
 }

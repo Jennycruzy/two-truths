@@ -840,3 +840,23 @@ describe("abandoning a copy after a landing refresh adopted its staged version",
     await dst.close();
   }, 120000);
 });
+
+describe("the lost-answer check only counts this run's own batch", () => {
+  it("an older published copy from the same source is not taken for this run's copy", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const a = await serve(src);
+    const ok = await serve(dst);
+    expect((await script(a.url, ok.url, [])).code).toBe(0);
+    ok.server.close();
+    // a second run whose only request is the publishing one, which fails before the target does anything
+    const b = await serve(dst, { failImportAt: 1 });
+    const r = await script(a.url, b.url, [], { COPY_MAX_ROWS: "100000" });
+    expect(r.code, r.out).toBe(3);
+    expect(r.out).toContain("The copy stopped");
+    expect(r.out).not.toContain("reports the copy as published");
+    for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 150000);
+});

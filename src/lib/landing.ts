@@ -198,7 +198,7 @@ async function readAndStore(db: Db, fetchOpts: FetchOptions, runId: number): Pro
                          value_text, value_hi, value_norm_hi, qualifier, dimension)
       SELECT page_id, sha, 'Netlify Database', attribute, 'Free plan', days, 'days', norm_lo, unit_norm, quote, "offset", 'code',
              days::text, days, norm_hi, 'exact', dimension FROM input
-      ON CONFLICT (page_sha, model, quote, attribute, COALESCE(scope, ''), COALESCE(value_text, '')) DO UPDATE SET value_num = EXCLUDED.value_num, import_batch = NULL
+      ON CONFLICT (page_sha, model, quote, attribute, COALESCE(scope, ''), COALESCE(value_text, '')) DO UPDATE SET value_num = EXCLUDED.value_num WHERE facts.import_batch IS NULL
       RETURNING id, page_id
     ), fe AS (
       INSERT INTO featured (slot, fact_id, shown)
@@ -206,7 +206,8 @@ async function readAndStore(db: Db, fetchOpts: FetchOptions, runId: number): Pro
       ON CONFLICT (slot) DO UPDATE SET fact_id = EXCLUDED.fact_id, shown = EXCLUDED.shown, set_at = NOW()
       RETURNING slot
     )
-    DELETE FROM facts WHERE model = 'code' AND page_id IN (SELECT page_id FROM input) AND id NOT IN (SELECT id FROM nf)`;
+    -- a page whose fact is still hidden in an open copy is left as it is (the card keeps its old facts) until that copy is published
+    DELETE FROM facts WHERE model = 'code' AND page_id IN (SELECT page_id FROM nf) AND id NOT IN (SELECT id FROM nf)`;
   const slots = picked.map((p) => p.source.slot);
   await store.finishRun(db, runId, { found: true, slots });
   return { found: true, slots };

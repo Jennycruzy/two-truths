@@ -70,7 +70,7 @@ function unitScore(after: string, token: string, f: PlaceInput): number {
   return 0;
 }
 
-const SKIP = new Set(["that", "this", "with", "from", "their", "which", "each", "plan", "tier", "the", "and", "for", "per", "are", "its", "all", "any", "can", "not", "use", "too", "has", "have", "was", "you", "one"]);
+const SKIP = new Set(["that", "this", "with", "from", "their", "which", "each", "plan", "tier", "the", "and", "for", "per", "are", "its", "all", "any", "can", "not", "use", "too", "has", "have", "was", "you", "one", "limit", "limits", "timeout", "timeouts", "maximum", "default", "duration"]);
 const wordsOf = (s: string) => (s.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !SKIP.has(w));
 
 /** The words of a header cell or a scope, case-folded; a column matches a scope by whole words, never by part of one ("pro" is not "production"). */
@@ -130,7 +130,19 @@ function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: bool
     const winners = pick.filter((_, i) => score[i] === top);
     return winners;
   };
-  const own = decide(wordsOf(f.attribute)) ?? decide(wordsOf(f.scope ?? "")) ?? decide(wordsOf(f.subject ?? ""));
+  // Words that name what the number is about come first: the subject and scope words that stand in one clause and not the other
+  // (a subject that opens the whole sentence, before the first number, speaks for every clause and only breaks a tie at the end).
+  // Then the attribute words. When the two point at different clauses nothing in the text settles it, and the fact is marked.
+  const opening = clauseOf(Math.min(...pick)) === 0 ? nq.slice(0, Math.min(...pick)) : "";
+  const named = [...new Set([...wordsOf(f.subject ?? ""), ...wordsOf(f.scope ?? "")])];
+  const inOpening = (w: string) => new RegExp(`\\b${w}`).test(opening);
+  const bySubject = decide(named.filter((w) => !inOpening(w)));
+  const byAttribute = decide(wordsOf(f.attribute));
+  if (bySubject && byAttribute) {
+    const agree = bySubject.length === 1 && byAttribute.length === 1 && bySubject[0] === byAttribute[0];
+    return agree ? { spots: bySubject, settled: true } : { spots: [bySubject[0]], settled: false };
+  }
+  const own = bySubject ?? byAttribute ?? decide(named.filter(inOpening));
   if (own) {
     if (own.length === 1) return { spots: own, settled: true };
     pick = own;

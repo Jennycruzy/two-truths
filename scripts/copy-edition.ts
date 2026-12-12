@@ -60,6 +60,8 @@ show(`Source ${from}`, sourceBefore);
 show(`Target ${to} before`, targetBefore);
 if (args.includes("--dry-run")) process.exit(0);
 
+// The batch this run's copy lives in, taken from the first reply the target accepted (or from the open copy being resumed).
+let myBatch: number | null = null;
 let start: Progress = { table: sourceBefore.order[0], offset: 0, newestScan: sourceBefore.newestScan };
 let resuming = false;
 if (args.includes("--resume")) {
@@ -69,6 +71,7 @@ if (args.includes("--resume")) {
   else if (!saved) {
     // The first request failed after it had written rows: the open copy has no place kept yet, so it goes on from the first table.
     resuming = true;
+    myBatch = open.id;
     console.log("\nThe open copy on the target has not reported a place yet; resuming from the first table.");
   } else if (saved.newestScan !== sourceBefore.newestScan) {
     console.error(`\nThe source has changed since the earlier copy stopped (a newer scan), so it cannot be resumed. Abandon the open copy (POST ${to}/api/engine/import-batches with {"abandon": ${open!.id}}) and run without --resume.`);
@@ -76,6 +79,7 @@ if (args.includes("--resume")) {
   } else {
     start = saved;
     resuming = true;
+    myBatch = open.id;
     console.log(`\nResuming at ${saved.table}, row ${saved.offset}.`);
   }
 }
@@ -97,8 +101,10 @@ async function flush(last = false) {
   const r = (await call(`${to}/api/engine/import`, toToken, { method: "POST", body: JSON.stringify({ source: from, fresh: firstRequest, publish: last, progress: last ? undefined : endsAt, tables: batch }) })) as unknown as {
     inserted: Record<string, number>;
     existing: Record<string, number>;
+    batch?: number;
   };
   firstRequest = false;
+  myBatch ??= r.batch ?? null;
   for (const t of Object.keys(r.inserted)) {
     sent[t] ??= { inserted: 0, existing: 0 };
     sent[t].inserted += r.inserted[t];
@@ -136,7 +142,8 @@ try {
   if (publishing) {
     try {
       const r = (await call(`${to}/api/engine/import-batches`, toToken)) as unknown as { batches: { id: number; source: string; state: string }[] };
-      const latest = r.batches.find((x) => x.source === from);
+      // only the batch this run created counts: an older published copy from the same source says nothing about this one
+      const latest = myBatch === null ? undefined : r.batches.find((x) => x.id === myBatch);
       if (latest?.state === "published") {
         console.log(`\nThe last answer did not arrive (${msg}), but the target reports the copy as published (batch ${latest.id}). Nothing more to run.`);
         show(`Target ${to} now`, await counts(to, toToken));

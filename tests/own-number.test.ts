@@ -372,7 +372,7 @@ describe("the fact's own words in its own clause decide, and a number is never s
 });
 
 describe("a ruling is never left under a key nothing matches", () => {
-  it("when its new key already holds a different ruling, it is listed with the conflicts, not orphaned", async () => {
+  it("when its new key already holds a different ruling, both stay and the meeting is listed", async () => {
     const d = await testDb();
     const t = await sharedNumber(d);
     await store.handCheck(d, t.mb, { action: "not_clash", note: "ruled out" });
@@ -386,7 +386,9 @@ describe("a ruling is never left under a key nothing matches", () => {
     await d.sql`INSERT INTO hand_checks (site_id, pair_key, kind) VALUES (${t.site}, ${keyNow}, 'confirm')`;
     await store.backfillValuePositions(d);
     const rows = await d.sql<{ pair_key: string; kind: string }>`SELECT pair_key, kind FROM hand_checks`;
-    expect(rows).toEqual([{ pair_key: keyNow, kind: "confirm" }]);
+    // both rulings stay: the arriving one under its old key, and the meeting is listed
+    expect(rows.map((r) => r.kind).sort()).toEqual(["confirm", "not_clash"]);
+    expect(rows.find((r) => r.kind === "confirm")!.pair_key).toBe(keyNow);
     const conflicts = await d.sql<{ kind: string; pair_key: string }>`SELECT kind, pair_key FROM hand_check_conflicts`;
     expect(conflicts).toEqual([{ kind: "not_clash", pair_key: keyNow }]);
     await d.close();
@@ -402,4 +404,33 @@ describe("a ruling is never left under a key nothing matches", () => {
     expect((await d.sql`SELECT 1 FROM hand_checks`).length).toBe(1);
     await d.close();
   }, 30000);
+});
+
+describe("subject words that name the clause come before an attribute word that stands in one clause", () => {
+  const norm = (value: string, unit: string, attribute: string) => normaliseFactValue(value, unit, attribute)?.unit ?? null;
+  const fact = (quote: string, attribute: string, value: string, unit: string, extra: Partial<Parameters<typeof placeFacts>[0][number]> = {}) => ({ quote, valueText: value, unit, unitNorm: norm(value, unit, attribute), attribute, ...extra });
+  const nth = (q: string, needle: string, n: number) => { let i = -1; for (let k = 0; k <= n; k++) i = q.toLowerCase().indexOf(needle, i + 1); return i + 1; };
+
+  it("Synchronous and scheduled functions with a generic attribute word in one clause", () => {
+    const q = "Synchronous functions have a 10 second limit, and scheduled functions run for 10 seconds";
+    const sync = fact(q, "execution limit", "10", "second", { subject: "Synchronous functions" });
+    const sched = fact(q, "execution limit", "10", "seconds", { subject: "Scheduled functions" });
+    for (const order of [[sync, sched], [sched, sync]]) {
+      const placed = placeFacts(order);
+      const at = (f: typeof sync) => placed[order.indexOf(f)];
+      expect(at(sync)).toEqual({ pos: nth(q, "10 second", 0), occ: 0 });
+      expect(at(sched)).toEqual({ pos: nth(q, "10 seconds", 0) > 0 ? q.toLowerCase().lastIndexOf("10 seconds") + 1 : 0, occ: 0 });
+    }
+  });
+  it("a non-generic attribute word in one clause cannot override a subject that names the other clause: marked ambiguous", () => {
+    const q = "Synchronous functions have a 10 second ceiling, and scheduled functions run for 10 seconds";
+    const sched = fact(q, "ceiling", "10", "seconds", { subject: "Scheduled functions" });
+    const [p] = placeFacts([sched]);
+    expect(p.occ).toBe(-1);
+  });
+  it("the sentence-initial subject of the whole sentence does not decide against the attribute", () => {
+    const q = "The limit is 10 seconds for synchronous functions. It is 10 seconds for scheduled functions too.";
+    const placed = placeFacts([fact(q, "scheduled function timeout", "10", "seconds", { subject: "The limit" }), fact(q, "synchronous function timeout", "10", "seconds", { subject: "The limit" })]);
+    expect(placed).toEqual([{ pos: q.toLowerCase().lastIndexOf("10 seconds") + 1, occ: 0 }, { pos: q.toLowerCase().indexOf("10 seconds") + 1, occ: 0 }]);
+  });
 });

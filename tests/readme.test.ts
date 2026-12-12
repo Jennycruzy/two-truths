@@ -44,6 +44,10 @@ describe("README claims", () => {
     expect(readme).toContain("the model-call cost and credits");
     expect(readme).toContain("the landing card is kept");
     expect(readme).toContain("never inside a number");
+    expect(readme).toContain("the only check ever removed is the same ruling repeated under one key");
+    expect(readme).not.toContain("never deleted");
+    expect(readme).not.toContain("  the source");
+    expect(readme).toContain("only if the batch is the one this run created");
     expect(readme).toContain("is not brought again");
     expect(readme).toContain("reports the copy as published");
     expect(readme).toContain("even when one bucket alone is bigger than a run's budget");
