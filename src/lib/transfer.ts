@@ -13,6 +13,7 @@ export interface TableSpec {
 /** Parents before children, so every foreign key points at a row that is already there. */
 export const TABLES: TableSpec[] = [
   { name: "sites", key: ["id"], natural: ["domain"] },
+  { name: "hand_checks", key: ["id"], natural: ["site_id", "pair_key"] },
   { name: "pages", key: ["id"], natural: ["site_id", "url"] },
   { name: "snippets", key: ["id"], natural: ["page_id", "idx"] },
   { name: "facts", key: ["id"], natural: ["page_id", "page_sha", "model", "quote", "attribute", "COALESCE({t}.scope, '')", "COALESCE({t}.value_text, '')"] },

@@ -397,6 +397,35 @@ export async function saveClash(
     ON CONFLICT (pair_id) DO UPDATE SET verdict = EXCLUDED.verdict, strength = EXCLUDED.strength, agreeing = EXCLUDED.agreeing, voted = EXCLUDED.voted,
       fix_text = EXCLUDED.fix_text, fix_side = EXCLUDED.fix_side, fix_tokens_in = EXCLUDED.fix_tokens_in, fix_tokens_out = EXCLUDED.fix_tokens_out,
       grey_note = EXCLUDED.grey_note, escalated = EXCLUDED.escalated, last_seen = NOW()`;
+  await reapplyHandCheck(db, pairId);
+}
+
+/** The pair's identity for a person's check: both pages and both quotes, in a fixed order, so it survives re-reading the pages. */
+const PAIR_KEY_SQL = `LEAST(pa.url || E'\t' || fa.quote, pb.url || E'\t' || fb.quote) || E'\n' || GREATEST(pa.url || E'\t' || fa.quote, pb.url || E'\t' || fb.quote)`;
+
+async function pairKey(db: Db, pairId: number): Promise<{ siteId: number; key: string } | null> {
+  const sql = `SELECT pr.site_id AS site_id, ${PAIR_KEY_SQL} AS key FROM pairs pr
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.id = $1`;
+  const pieces = sql.split("$1");
+  const rows = await (db.sql as unknown as (s: TemplateStringsArray, ...v: unknown[]) => PromiseLike<{ site_id: number | null; key: string }[]>)(Object.assign([...pieces], { raw: [...pieces] }) as unknown as TemplateStringsArray, pairId);
+  return rows[0]?.site_id ? { siteId: rows[0].site_id, key: rows[0].key } : null;
+}
+
+/**
+ * Puts a person's earlier check back on a clash after the pair was found again. A pair a person ruled out stays grey
+ * with their note; a pair they confirmed and the jury still calls red is hand-checked again with the original date.
+ */
+export async function reapplyHandCheck(db: Db, pairId: number): Promise<void> {
+  const k = await pairKey(db, pairId);
+  if (!k) return;
+  const [h] = await db.sql<{ kind: string; note: string | null; checked_at: Date | string }>`SELECT kind, note, checked_at FROM hand_checks WHERE site_id = ${k.siteId} AND pair_key = ${k.key}`;
+  if (!h) return;
+  if (h.kind === "not_clash") {
+    await db.sql`UPDATE clashes SET verdict = 'grey', strength = NULL, hand_checked = FALSE, checked_not_clash = TRUE, check_note = ${h.note}, hand_checked_at = ${new Date(h.checked_at).toISOString()} WHERE pair_id = ${pairId}`;
+  } else {
+    await db.sql`UPDATE clashes SET hand_checked = TRUE, checked_not_clash = FALSE, check_note = NULL, hand_checked_at = ${new Date(h.checked_at).toISOString()} WHERE pair_id = ${pairId} AND verdict = 'red'`;
+  }
 }
 
 export type HandAction = { action: "confirm" } | { action: "not_clash"; note: string };
@@ -415,7 +444,15 @@ export async function handCheck(db: Db, clashId: number, a: HandAction): Promise
           UPDATE clashes SET verdict = 'grey', strength = NULL, hand_checked = FALSE, checked_not_clash = TRUE, check_note = ${a.note}, hand_checked_at = NOW()
           WHERE id = ${clashId} RETURNING id, verdict, hand_checked, checked_not_clash`;
   const r = rows[0];
-  return r ? { id: r.id, verdict: r.verdict, handChecked: r.hand_checked, checkedNotClash: r.checked_not_clash } : null;
+  if (!r) return null;
+  const [c] = await db.sql<{ pair_id: number; at: Date | string }>`SELECT pair_id, hand_checked_at AS at FROM clashes WHERE id = ${r.id}`;
+  const k = await pairKey(db, c.pair_id);
+  if (k) {
+    await db.sql`
+      INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) VALUES (${k.siteId}, ${k.key}, ${a.action === "confirm" ? "confirm" : "not_clash"}, ${a.action === "not_clash" ? a.note : null}, ${new Date(c.at).toISOString()})
+      ON CONFLICT (site_id, pair_key) DO UPDATE SET kind = EXCLUDED.kind, note = EXCLUDED.note, checked_at = EXCLUDED.checked_at`;
+  }
+  return { id: r.id, verdict: r.verdict, handChecked: r.hand_checked, checkedNotClash: r.checked_not_clash };
 }
 
 export async function juryCacheGet(db: Db, hash: string, key: string): Promise<string | null> {

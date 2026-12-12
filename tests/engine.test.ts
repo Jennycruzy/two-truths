@@ -428,3 +428,64 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
     expect(TABLES.map((t) => t.name)).not.toContain("budget");
   });
 });
+
+describe("a person's check survives re-reading the pages", { timeout: 30000 }, () => {
+  const model = "claude-haiku-5-5";
+  const yes = JSON.stringify({ same_fact: true, same_scope: true, conflict: true, reason: "Same plan and same retention, different days." });
+  const call = async (_m: unknown, system: string) => ({ ok: true, text: system.startsWith("You compare") ? yes : '{"sentence":"The Free plan keeps database backups for 3 days."}', tokensIn: 400, tokensOut: 50, ms: 5 });
+  const build = async () => {
+    const d = await testDb();
+    const crawl = await runCrawl(d, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: noSleep, delayMs: 0 });
+    const reread = async (force: boolean) => {
+      await runExtract(d, { siteId: crawl.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep, force });
+      await runPair(d, crawl.siteId, model);
+      await runJury(d, crawl.siteId, model, { members: JURY_MEMBERS, call, budgetUsd: 1, sleep: noSleep });
+    };
+    await reread(false);
+    return { d, id: crawl.siteId, reread };
+  };
+
+  it("keeps a confirmed red hand-checked, with the same date, after a forced re-extract", async () => {
+    const { d, id, reread } = await build();
+    const [c] = await store.listClashes(d, id);
+    await store.handCheck(d, c.id, { action: "confirm" });
+    const [before] = await store.listClashes(d, id);
+    await reread(true);
+    const [after] = await store.listClashes(d, id);
+    expect(after.id).not.toBe(before.id);
+    expect(after).toMatchObject({ verdict: "red", handChecked: true, handCheckedAt: before.handCheckedAt });
+    await d.close();
+  });
+
+  it("keeps a pair a person ruled out grey, with their note, after a forced re-extract", async () => {
+    const { d, id, reread } = await build();
+    const [c] = await store.listClashes(d, id);
+    await store.handCheck(d, c.id, { action: "not_clash", note: "different plans" });
+    await reread(true);
+    const [after] = await store.listClashes(d, id);
+    expect(after).toMatchObject({ verdict: "grey", checkedNotClash: true, checkNote: "different plans" });
+    await d.close();
+  });
+
+  it("keeps the check when only the quote text moves to another offset but the quote stays", async () => {
+    const { d, id, reread } = await build();
+    const [c] = await store.listClashes(d, id);
+    await store.handCheck(d, c.id, { action: "confirm" });
+    await d.sql`UPDATE facts SET quote_offset = quote_offset + 1`;
+    await reread(true);
+    expect((await store.listClashes(d, id))[0].handChecked).toBe(true);
+    await d.close();
+  });
+
+  it("holds the checks in their own table, keyed by site and both quotes", async () => {
+    const { d, id } = await build();
+    const [c] = await store.listClashes(d, id);
+    await store.handCheck(d, c.id, { action: "confirm" });
+    const rows = await d.sql<{ pair_key: string; kind: string }>`SELECT pair_key, kind FROM hand_checks`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].kind).toBe("confirm");
+    expect(rows[0].pair_key).toContain("Free | 3 days");
+    expect(rows[0].pair_key).toContain("7-day backup retention");
+    await d.close();
+  });
+});
