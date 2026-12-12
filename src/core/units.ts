@@ -190,11 +190,20 @@ function toNumber(whole: string, frac: string | undefined, suffix: string | unde
 
 const UNLIMITED_WORDS = /^(?:unlimited|no\s+limits?|no\s+maximum|no\s+cap|none|not\s+limited|infinite)\.?$/i;
 
+/** "2019-2025", "2024-06", "06-2024": two years, or a year and a month, are a date and not a range of amounts. */
+function looksLikeDateRange(a: string, b: string, whole: string): boolean {
+  if (/[,$€£]/.test(whole)) return false;
+  const year = (x: string) => /^(?:19|20)\d\d$/.test(x);
+  const month = (x: string) => /^(?:0?[1-9]|1[0-2])$/.test(x);
+  return (year(a) && (year(b) || month(b))) || (month(a) && year(b));
+}
+
 /** Reads the value text a model returned. Returns null when it holds no usable number. */
 export function parseValueText(raw: string): ParsedValue | null {
   const text = raw.trim().replace(/[–—−]/g, "-").replace(/\s+/g, " ");
   if (text === "") return null;
   if (UNLIMITED_WORDS.test(text)) return { qualifier: "unlimited", lo: Infinity, hi: Infinity };
+  if (/^(?:19|20)\d\d-\d\d-\d\d(?:[T ].*)?$/.test(text)) return null; // an ISO date
 
   let m: RegExpMatchArray | null;
 
@@ -221,6 +230,7 @@ export function parseValueText(raw: string): ParsedValue | null {
     ),
   );
   if (m) {
+    if (looksLikeDateRange(m[2], m[6], m[0])) return null;
     const suffixA = m[4] ?? m[8];
     const suffixB = m[8] ?? m[4];
     const a = toNumber(m[2], m[3], suffixA);

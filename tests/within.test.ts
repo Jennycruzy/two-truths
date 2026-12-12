@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { statedSpan, withinStatedRange } from "../src/core/within.ts";
+import { parseValueText } from "../src/core/units.ts";
 
 // The quotes below are the real text of the two Netlify Pro-credit pairs that the jury marked red and a person
 // checked by hand and found not to be clashes.
@@ -131,5 +132,61 @@ describe("rule: a range rule reads only the fact's own value, never other text i
   });
   it("does not use a ceiling that is not the fact's own number", () => {
     expect(withinStatedRange(f("credit options up to 20,000 credits, 500 per seat", "500"), f("300 credits", "300"))).toBeNull();
+  });
+});
+
+describe("the reviewer's cases: the span is read at the fact's own number", () => {
+  const f = (quote: string, valueText: string, unit: string) => ({ quote, valueText, unit });
+  it("Pro: 100 seats; Free: up to 100 projects, select any, against 20 seats", () => {
+    const q = "Pro: 100 seats; Free: up to 100 projects, select any";
+    expect(withinStatedRange(f(q, "100", "seats"), f("20 seats", "20", "seats"))).toBeNull();
+    expect(withinStatedRange(f(q, "up to 100", "projects"), f("20 seats", "20", "seats"))).toBeNull();
+    expect(withinStatedRange(f(q, "up to 100", "projects"), f("20 projects", "20", "projects"))).toBeNull();
+  });
+  it("Free plan: up to 100 requests per minute. Select a region below. against 50", () => {
+    expect(withinStatedRange(f("Free plan: up to 100 requests per minute. Select a region below.", "up to 100", "requests per minute"), f("50 requests per minute", "50", "requests per minute"))).toBeNull();
+  });
+  it("Configuration options: the request body is up to 100 MB against 10 MB", () => {
+    expect(withinStatedRange(f("Configuration options: the request body is up to 100 MB", "up to 100", "MB"), f("10 MB", "10", "MB"))).toBeNull();
+    expect(withinStatedRange(f("Configuration options: the request body is up to 100 MB", "100", "MB"), f("10 MB", "10", "MB"))).toBeNull();
+  });
+  it("a value text of 2019-2025 is a date and clears nothing, 2021 included", () => {
+    expect(withinStatedRange(f("Supported 2019-2025", "2019-2025", ""), f("2021", "2021", ""))).toBeNull();
+    expect(parseValueText("2019-2025")).toBeNull();
+    expect(parseValueText("2024-06")).toBeNull();
+    expect(parseValueText("2024-06-15")).toBeNull();
+    expect(parseValueText("2,019-2,025")).not.toBeNull();
+    expect(parseValueText("5-10")).toMatchObject({ qualifier: "range" });
+    expect(parseValueText("1990 to 2020")).toBeNull();
+  });
+  it("still clears where the option word stands right before the ceiling or range", () => {
+    expect(withinStatedRange(f("Credit options up to 20,000 credits", "up to 20,000", "credits"), f("15,000 credits", "15,000", "credits"))).toBe("within the stated ceiling");
+    expect(withinStatedRange(f("Credit options: up to 20,000 credits", "20,000", "credits"), f("15,000 credits", "15,000", "credits"))).toBe("within the stated ceiling");
+    expect(withinStatedRange(f("Choose from 5,000 to 20,000 credits", "5,000 to 20,000", "credits"), f("15,000 credits", "15,000", "credits"))).toBe("one side is a list of options");
+    expect(withinStatedRange(f("Backups are kept between 1 and 90 days", "1-90", "days"), f("30 days", "30", "days"))).toBe("within the stated range");
+  });
+});
+
+describe("attack: same-number ceilings and option words in other clauses never clear a pair", () => {
+  const rng = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const pick = <T,>(r: () => number, xs: T[]): T => xs[Math.floor(r() * xs.length)];
+  const f = (quote: string, valueText: string, unit: string) => ({ quote, valueText, unit });
+  it("400 random quotes put the own number after a plain label and the option words and the same number elsewhere", () => {
+    const r = rng(2026);
+    for (let i = 0; i < 400; i++) {
+      const own = 100 + Math.floor(r() * 800);
+      const other = Math.floor(r() * own);
+      const unit = pick(r, ["MB", "requests", "seats", "projects", "days"]);
+      const elsewhere = pick(r, [
+        `Choose a plan; up to ${own} other things`, `Select a region. Options: up to ${own} regions`, `Configuration options: ${own} to ${own + 5} workers`,
+        `choose between ${own - 5} and ${own + 5} nodes`, `Credit options up to ${own} credits`, `options: ${own} credits`,
+      ]);
+      const mine = pick(r, [`Free: up to ${own} ${unit}`, `The body is up to ${own} ${unit}`, `Maximum ${own} ${unit}`, `${own} ${unit}`]);
+      const q = pick(r, [(a: string, b: string) => `${a}; ${b}`, (a: string, b: string) => `${a}. ${b}`, (a: string, b: string) => `${a} | ${b}`, (a: string, b: string) => `${b}\\n${a}`])(elsewhere, mine);
+      for (const vt of [String(own), `up to ${own}`]) {
+        const got = withinStatedRange(f(q, vt, unit), f(`${other} ${unit}`, String(other), unit));
+        expect(got, `${q} | ${vt}`).toBeNull();
+      }
+    }
   });
 });

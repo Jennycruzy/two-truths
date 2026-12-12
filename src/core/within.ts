@@ -15,7 +15,7 @@ const FROM_TO = new RegExp(String.raw`\b(?:from|between)\s+\$?${NUM}\s*(?:to|and
 const RANGE = new RegExp(String.raw`(?<![\d,.\-–—/])\$?${NUM}\s*(?:to|-|–|—)\s*\$?${NUM}(?![\d\-–—/])`, "i");
 const UP_TO = new RegExp(String.raw`\bup to\s+\$?${NUM}`, "i");
 // A quote that offers a choice. "Free tier" is not one: it names a plan, not a list of options.
-const OPTION_WORDS = /\b(?:options?|choices?|choose|select)\b/i;
+const OPTION_WORDS = /^(?:options?|choices?|choose|select|tiers?-?options?)$/i;
 
 const toNumber = (s: string) => Number(s.replace(/,/g, ""));
 
@@ -50,27 +50,69 @@ function sameThing(a: WithinFact, b: WithinFact): boolean {
   return ua === ub || ua === "" || ub === "" || countUnitsOverlap(ua.replace(/\//g, " per "), ub.replace(/\//g, " per "));
 }
 
+const ANY_NUMBER = /\d+(?:,\d{3})*(?:\.\d+)?/g;
+const CEILING_BEFORE = /(?:\bup to|\bat most|\bno more than|\bmax(?:imum)?(?: of)?)\s*[$€£]?\s*$/i;
+
 /**
- * The range or ceiling that is this fact's own value: its value text reads as "5,000 to 20,000" or "up to 20,000", or it is
- * the number written after "up to" in its quote. A range that sits elsewhere in the quote ("retries 1 to 200", "hours 9-17") is
- * about something else and is never used.
+ * Where the fact's own number sits in its quote: the occurrence of the number that has the fact's unit right after it, or else
+ * the first occurrence of that number. Found by code, never by the model.
  */
-function ownSpan(f: WithinFact): { lo: number; hi: number; kind: "range" | "ceiling" } | null {
+function locateValue(f: WithinFact, n: number): { start: number; end: number } | null {
+  const hits = [...f.quote.matchAll(ANY_NUMBER)].filter((m) => Number(m[0].replace(/,/g, "")) === n);
+  if (hits.length === 0) return null;
+  const unit = f.unit.trim().toLowerCase().replace(/[^a-z]/g, "").slice(0, 4);
+  const withUnit = unit ? hits.find((m) => f.quote.slice(m.index! + m[0].length).replace(/^\s*/, "").toLowerCase().replace(/^[^a-z]*/, "").startsWith(unit)) : undefined;
+  const hit = withUnit ?? hits[0];
+  return { start: hit.index!, end: hit.index! + hit[0].length };
+}
+
+/** The sentence or table cell around a position: split on ; . | and line ends. */
+function clauseBefore(quote: string, at: number): string {
+  const before = quote.slice(0, at);
+  const cut = Math.max(before.lastIndexOf(";"), before.lastIndexOf("|"), before.lastIndexOf("\n"), before.search(/\.\s(?!.*\.\s)/));
+  return before.slice(cut + 1);
+}
+
+/** True when a word that offers a choice stands in the three words right before the span, in the same clause. */
+function optionsJustBefore(quote: string, at: number): boolean {
+  const words = clauseBefore(quote, at).trim().split(/\s+/).filter(Boolean).slice(-3).map((w) => w.replace(/[^\p{L}-]/gu, ""));
+  return words.some((w) => OPTION_WORDS.test(w));
+}
+
+interface Span { lo: number; hi: number; kind: "range" | "ceiling"; options: boolean }
+
+/**
+ * The range or ceiling that is this fact's own value, found at the place the fact's own number sits in its quote. A ceiling
+ * is "up to N" written right before that number; a range is the fact's own value text. A range, ceiling or option word
+ * anywhere else in the quote is about something else and is never used.
+ */
+function ownSpan(f: WithinFact): Span | null {
   const v = parseValueText(f.valueText);
   if (!v) return null;
-  if (v.qualifier === "range") return { lo: v.lo, hi: v.hi, kind: "range" };
-  if (v.qualifier === "upto") return { lo: 0, hi: v.hi, kind: "ceiling" };
-  if (v.qualifier === "exact") {
-    const q = statedSpan(f.quote);
-    if (q && q.kind === "ceiling" && q.hi === v.lo) return q;
+  if (v.qualifier === "range") {
+    const at = locateValue(f, v.lo);
+    return { lo: v.lo, hi: v.hi, kind: "range", options: at ? optionsJustBefore(f.quote, rangeStart(f.quote, at.start)) : false };
   }
-  return null;
+  const n = v.qualifier === "upto" || v.qualifier === "exact" ? v.lo : null;
+  if (n === null) return null;
+  const at = locateValue(f, n);
+  if (!at) return null;
+  const before = f.quote.slice(0, at.start);
+  const m = CEILING_BEFORE.exec(before);
+  if (!m) return null;
+  return { lo: 0, hi: n, kind: "ceiling", options: optionsJustBefore(f.quote, m.index) };
+}
+
+/** A range written "from 5 to 20" starts at "from"; one written "5-20" starts at the number. */
+function rangeStart(quote: string, at: number): number {
+  const m = /(?:\bfrom|\bbetween)\s*[$€£]?\s*$/i.exec(quote.slice(0, at));
+  return m ? m.index : at;
 }
 
 /**
  * Returns a plain reason when one fact's own value is a range, or a ceiling on a list of options, and the other fact is a
- * single value inside it. A value outside the span is left to the jury, and so is "up to N" with no list of options:
- * "Free tier: up to 100" against "50" is a real question.
+ * single value inside it. A value outside the span is left to the jury, and so is "up to N" unless an option word stands
+ * right before it ("credit options up to 20,000"): "Free tier: up to 100" against "50" is a real question.
  */
 export function withinStatedRange(a: WithinFact, b: WithinFact): string | null {
   for (const [list, one] of [[a, b], [b, a]] as const) {
@@ -78,8 +120,8 @@ export function withinStatedRange(a: WithinFact, b: WithinFact): string | null {
     if (n === null || !sameThing(list, one)) continue;
     const span = ownSpan(list);
     if (!span || n < span.lo || n > span.hi) continue;
-    if (span.kind === "range") return OPTION_WORDS.test(list.quote) ? "one side is a list of options" : "within the stated range";
-    if (OPTION_WORDS.test(list.quote)) return "within the stated ceiling";
+    if (span.kind === "range") return span.options ? "one side is a list of options" : "within the stated range";
+    if (span.options) return "within the stated ceiling";
   }
   return null;
 }
