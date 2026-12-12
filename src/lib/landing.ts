@@ -1,0 +1,234 @@
+// The live Netlify card on the landing page and in the first game round. The quotes are read
+// from the live docs pages by code, checked word for word, and stored in the database;
+// the page then reads them back from the database.
+import { compareQuantities, normaliseFactValue } from "../core/units.ts";
+import { findQuote } from "../core/text.ts";
+import type { PageText } from "../core/page.ts";
+import type { Db } from "./db.ts";
+import { readPage, type FetchOptions } from "./fetcher.ts";
+import * as store from "./store.ts";
+
+const DOCS = "https://docs.netlify.com";
+const DOMAIN = "docs.netlify.com";
+
+export interface Source {
+  slot: "landing-a" | "landing-b" | "round-c";
+  url: string;
+  mdUrl: string;
+  /** What this page says about free-plan backup retention. */
+  attribute: string;
+  pick(page: PageText): { quote: string; days: number } | null;
+}
+
+const cells = (row: string) => row.split(" | ").map((c) => c.trim());
+const header = (u: { tableHeader?: string }) => cells(u.tableHeader ?? "");
+
+export const SOURCES: Source[] = [
+  {
+    slot: "landing-a",
+    url: `${DOCS}/build/data-and-storage/netlify-database/backup-and-recovery/`,
+    mdUrl: `${DOCS}/build/data-and-storage/netlify-database/backup-and-recovery.md`,
+    attribute: "on-schedule backup retention",
+    pick(page) {
+      for (const u of page.units) {
+        if (u.kind !== "row") continue;
+        const c = cells(u.text);
+        const at = header(u).findIndex((h) => /on-schedule backup retention/i.test(h));
+        const m = at > 0 ? c[at]?.match(/^(\d+)\s*days?$/i) : null;
+        if (c[0] === "Free" && m) return { quote: u.text, days: Number(m[1]) };
+      }
+      return null;
+    },
+  },
+  {
+    slot: "round-c",
+    url: `${DOCS}/build/data-and-storage/netlify-database/billing-and-usage/`,
+    mdUrl: `${DOCS}/build/data-and-storage/netlify-database/billing-and-usage.md`,
+    attribute: "on-schedule backup retention",
+    pick(page) {
+      for (const u of page.units) {
+        if (u.kind !== "row") continue;
+        const c = cells(u.text);
+        const free = header(u).findIndex((h) => h === "Free");
+        const m = free > 0 ? c[free]?.match(/^(\d+)\s*days?$/i) : null;
+        if (/^on-schedule backup retention$/i.test(c[0]) && m) return { quote: u.text, days: Number(m[1]) };
+      }
+      return null;
+    },
+  },
+  {
+    slot: "landing-b",
+    url: `${DOCS}/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/`,
+    mdUrl: `${DOCS}/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans.md`,
+    attribute: "backup retention",
+    pick(page) {
+      for (const u of page.units) {
+        if (u.kind !== "row") continue;
+        const c = cells(u.text);
+        const free = header(u).findIndex((h) => h === "Free");
+        if (c[0] !== "Netlify Database" || free < 1) continue;
+        const cell = c[free] ?? "";
+        const m = cell.match(/(\d+)-day backup retention/i);
+        if (m) return { quote: cell, days: Number(m[1]) };
+      }
+      return null;
+    },
+  },
+];
+
+export interface FeaturedQuote {
+  slot: string;
+  url: string;
+  title: string | null;
+  quote: string;
+  days: number;
+  seenAt: string;
+  attribute: string;
+}
+
+export interface LandingCard {
+  a: FeaturedQuote;
+  b: FeaturedQuote;
+  /** A third page that agrees with the first, used as the other half of the first game round. */
+  c: FeaturedQuote | null;
+  seenAt: string;
+}
+
+export interface RefreshResult {
+  found: boolean;
+  slots: string[];
+  reason?: string;
+}
+
+/** Reads the three pages, stores their quotes, and records whether the pages still disagree. */
+export async function refreshLanding(db: Db, fetchOpts: FetchOptions): Promise<RefreshResult> {
+  const runId = await store.startRun(db, null, "landing", false);
+  const siteRows = await db.sql<{ id: number }>`
+    INSERT INTO sites (domain, source, base_url) VALUES (${DOMAIN}, 'llms', ${DOCS})
+    ON CONFLICT (domain) DO UPDATE SET base_url = EXCLUDED.base_url RETURNING id`;
+  const siteId = siteRows[0].id;
+
+  const picked: { source: Source; quote: string; days: number; pageId: number; sha: string; offset: number }[] = [];
+  let reason: string | undefined;
+  let fetchFailed = false;
+  for (const source of SOURCES) {
+    const res = await readPage({ url: source.url, mdUrl: source.mdUrl, origin: "llms" }, {
+      opts: fetchOpts, robots: { rules: [] }, mdStyle: null,
+    });
+    if (!res.ok) {
+      reason = `${source.url}: ${res.reason}`;
+      fetchFailed = true;
+      break;
+    }
+    const hit = source.pick(res.page);
+    const at = hit ? findQuote(res.page.text, hit.quote) : null;
+    if (!hit || !at) {
+      reason = `${source.url}: the retention figure is no longer on this page`;
+      break;
+    }
+    const saved = await store.savePage(db, siteId, res, "llms");
+    picked.push({ source, quote: at.text, days: hit.days, pageId: saved.pageId, sha: res.sha256, offset: at.start });
+  }
+
+  const a = picked.find((p) => p.source.slot === "landing-a");
+  const b = picked.find((p) => p.source.slot === "landing-b");
+  const differ = a && b && compareQuantities(normaliseFactValue(String(a.days), "days")!, normaliseFactValue(String(b.days), "days")!) === "differ";
+
+  // A page that could not be fetched keeps the last good card and is tried again soon.
+  if (fetchFailed) {
+    await store.finishRun(db, runId, { found: false, error: reason });
+    return { found: false, slots: [], reason };
+  }
+  await db.sql`DELETE FROM featured WHERE slot IN ('landing-a', 'landing-b', 'round-c')`;
+  if (!differ) {
+    await store.finishRun(db, runId, { found: false, reason: reason ?? "the pages now agree" });
+    return { found: false, slots: [], reason: reason ?? "the pages now agree" };
+  }
+
+  const slots: string[] = [];
+  for (const p of picked) {
+    const norm = normaliseFactValue(String(p.days), "days")!;
+    await db.sql`DELETE FROM facts WHERE page_id = ${p.pageId} AND model = 'code'`;
+    const rows = await db.sql<{ id: number }>`
+      INSERT INTO facts (page_id, page_sha, subject, attribute, scope, value_num, unit, value_norm, unit_norm, quote, quote_offset, model,
+                         value_text, value_hi, value_norm_hi, qualifier, dimension)
+      VALUES (${p.pageId}, ${p.sha}, 'Netlify Database', ${p.source.attribute}, 'Free plan', ${p.days}, 'days', ${norm.lo}, ${norm.unit}, ${p.quote}, ${p.offset}, 'code',
+              ${String(p.days)}, ${p.days}, ${norm.hi}, 'exact', ${norm.dimension})
+      RETURNING id`;
+    await db.sql`INSERT INTO featured (slot, fact_id) VALUES (${p.source.slot}, ${rows[0].id})`;
+    slots.push(p.source.slot);
+  }
+  await store.finishRun(db, runId, { found: true, slots });
+  return { found: true, slots };
+}
+
+interface FeaturedRow {
+  slot: string;
+  url: string;
+  title: string | null;
+  quote: string;
+  value_num: number;
+  attribute: string;
+  fetched_at: Date | string;
+}
+
+export async function getLandingCard(db: Db): Promise<LandingCard | null> {
+  const rows = await db.sql<FeaturedRow>`
+    SELECT ft.slot, p.url, p.title, f.quote, f.value_num, f.attribute, p.fetched_at
+    FROM featured ft JOIN facts f ON f.id = ft.fact_id JOIN pages p ON p.id = f.page_id`;
+  const by = new Map(rows.map((r) => [r.slot, r]));
+  const a = by.get("landing-a");
+  const b = by.get("landing-b");
+  if (!a || !b) return null;
+  const view = (r: FeaturedRow): FeaturedQuote => ({
+    slot: r.slot, url: r.url, title: r.title, quote: r.quote, days: Number(r.value_num), attribute: r.attribute,
+    seenAt: new Date(r.fetched_at).toISOString(),
+  });
+  const c = by.get("round-c");
+  const latest = [a, b, c].filter(Boolean).map((r) => new Date(r!.fetched_at).getTime());
+  return { a: view(a), b: view(b), c: c ? view(c) : null, seenAt: new Date(Math.max(...latest)).toISOString() };
+}
+
+/** When the pages were last read for the card, whether or not they disagreed. */
+export async function lastLandingCheck(db: Db): Promise<Date | null> {
+  const rows = await db.sql<{ ended: Date | string | null }>`SELECT ended FROM runs WHERE stage = 'landing' AND ended IS NOT NULL AND NOT (stats ? 'error') ORDER BY id DESC LIMIT 1`;
+  return rows[0]?.ended ? new Date(rows[0].ended) : null;
+}
+
+export interface CensusNumbers {
+  sites: number;
+  pagesRead: number;
+  facts: number;
+  pairs: number;
+}
+
+/** What the engine has stored so far. Anything that is zero is left out by the page. */
+export async function getCensusNumbers(db: Db): Promise<CensusNumbers> {
+  const [r] = await db.sql<{ sites: number; pages: number; facts: number; pairs: number }>`
+    SELECT
+      (SELECT count(DISTINCT site_id) FROM pages WHERE status = 'read' AND snippet_count IS NOT NULL)::int AS sites,
+      (SELECT count(*) FROM pages WHERE status = 'read')::int AS pages,
+      (SELECT count(*) FROM facts WHERE model <> 'code')::int AS facts,
+      (SELECT count(*) FROM pairs WHERE kind = 'differs')::int AS pairs`;
+  return { sites: r.sites, pagesRead: r.pages, facts: r.facts, pairs: r.pairs };
+}
+
+const DAY = 24 * 3600 * 1000;
+
+let inflight: Promise<unknown> | null = null;
+
+/** Returns the card, reading the live pages first when the last check is older than a day. */
+export async function loadLandingCard(
+  db: Db,
+  fetchOpts: FetchOptions,
+  now: () => number = Date.now,
+): Promise<LandingCard | null> {
+  const last = await lastLandingCheck(db);
+  if (!last || now() - last.getTime() > DAY) {
+    inflight ??= refreshLanding(db, fetchOpts).catch(() => undefined).finally(() => {
+      inflight = null;
+    });
+    await inflight;
+  }
+  return getLandingCard(db);
+}
