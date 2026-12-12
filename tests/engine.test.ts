@@ -368,13 +368,18 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
     const src = await filled();
     const dst = await testDb();
     const payload = await pull(src);
-    const r = await importRows(dst, payload);
+    const r = await importRows(dst, { ...payload, publish: true });
     expect(r.inserted.clashes).toBe(1);
     expect((await manifest(dst)).tables).toEqual((await manifest(src)).tables);
     const back = await pull(dst);
     // ids are the target's own: rows with no gaps in the source come out the same, the history tables only without their ids
     const bare = (rows: Record<string, unknown>[]) => rows.map(({ id: _id, run_id: _r, ...rest }) => rest);
-    for (const t of TABLES) expect(['scans', 'runs', 'model_calls'].includes(t.name) ? bare(back.tables[t.name]) : back.tables[t.name], t.name).toEqual(['scans', 'runs', 'model_calls'].includes(t.name) ? bare(payload.tables[t.name]) : payload.tables[t.name]);
+    const dropPublish = (rows: Record<string, unknown>[]) => rows.map(({ published_at: _p, copying_since: _c, ...rest }) => rest);
+    for (const t of TABLES) {
+      const hist = ['scans', 'runs', 'model_calls'].includes(t.name);
+      const norm = (rows: Record<string, unknown>[]) => (hist ? bare(rows) : t.name === 'sites' ? dropPublish(rows) : rows);
+      expect(norm(back.tables[t.name]), t.name).toEqual(norm(payload.tables[t.name]));
+    }
     expect(JSON.stringify(await store.listClashes(dst, 1))).toBe(JSON.stringify(await store.listClashes(src, 1)));
     const [c] = await store.listClashes(dst, 1);
     expect(c).toMatchObject({ handChecked: true });

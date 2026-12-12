@@ -40,7 +40,7 @@ describe("the public status is worked out once a minute", () => {
   const counting = (db: Awaited<ReturnType<typeof testDb>>) => {
     let counts = 0;
     const wrapped = { sql: ((s: TemplateStringsArray, ...v: unknown[]) => {
-      if (s.join("?").includes("FROM sites ORDER BY id")) counts++;
+      if (s.join("?").includes("FROM sites WHERE published_at")) counts++;
       return db.sql(s, ...v);
     }) as typeof db.sql };
     return { wrapped, counts: () => counts };
