@@ -1,0 +1,310 @@
+// A live check: a visitor pastes a docs address, and a capped check runs now. The page watches it through the numbers in the
+// database and the list of Netlify AI Gateway calls the check writes as it goes. Everything that decides whether a check may
+// start (the address, a saved edition, one check per visitor, the daily credit budget) is here, in code.
+import type { Db } from "./db.ts";
+import { refusal } from "./fetcher.ts";
+import type { PagePlan } from "../core/discover.ts";
+import { costUsd, creditsFor, MODEL_KEY, type ModelCallResult } from "./extract.ts";
+import { allowRequest } from "./ratelimit.ts";
+import { runCrawl, runExtract, runJury, runPair } from "./engine.ts";
+import { JURY_MEMBERS, JURY_SYSTEM, parseVote, type JuryMember } from "../core/jury.ts";
+import { providerOf } from "./figures.ts";
+import * as store from "./store.ts";
+
+/** Stop starting new checks when the day's spend reaches this many credits (45 credits is $0.25). */
+export const DAILY_CREDIT_CAP = 45;
+/** What one check may spend on fact reading and the jury together. */
+export const CHECK_USD_CAP = 0.045;
+export const EXTRACT_SHARE_USD = 0.025;
+export const MAX_PAGES = 30;
+export const VISITOR_GAP_SECONDS = 600;
+/** A site checked live within this many hours opens its saved edition instead of a new check. */
+export const FRESH_HOURS = 24;
+export const MAX_RUNNING = 2;
+export const MAX_EVENTS = 600;
+export const EXTRACT_MODEL = "claude-haiku-5-5";
+const JURY_PAIR_LIMIT = 20;
+
+const WORDS = /pric|limit|quota|plan|billing|usage|rate|credit|tier|cost|allowance|capacity|restriction|retention|storage|bandwidth|faq/i;
+
+/** The pages most likely to state numbers that can clash: pricing, limits and quota pages first, then the rest in the site's order. */
+export function pickFocused(plan: PagePlan[], max = MAX_PAGES): PagePlan[] {
+  const score = (p: PagePlan) => {
+    let path = p.url;
+    try {
+      path = decodeURIComponent(new URL(p.url).pathname);
+    } catch {
+      /* keep the address as it is */
+    }
+    return (path.match(new RegExp(WORDS.source, "gi")) ?? []).length;
+  };
+  return plan
+    .map((p, i) => ({ p, i, s: score(p) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .slice(0, max)
+    .map((x) => x.p);
+}
+
+export type Target = { ok: true; host: string; baseUrl: string } | { ok: false; error: string };
+
+const HOST = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/** A docs address as a visitor types it: "docs.example.com" or a full link. Only the site (its https address) is kept. */
+export function parseTarget(input: string): Target {
+  const text = (input ?? "").trim();
+  if (!text || text.length > 200) return { ok: false, error: "paste the address of a docs site, for example docs.example.com" };
+  let u: URL;
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return { ok: false, error: "that is not a web address" };
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return { ok: false, error: "only http and https addresses can be checked" };
+  if (u.username || u.password) return { ok: false, error: "the address must not carry a login" };
+  if (u.port) return { ok: false, error: "only the standard web port can be checked" };
+  const host = u.hostname.toLowerCase().replace(/\.+$/, "");
+  if (!HOST.test(host) || /^[0-9.]+$/.test(host)) return { ok: false, error: "that is not a public docs site address" };
+  return { ok: true, host, baseUrl: `https://${host}` };
+}
+
+const day = (now: number) => new Date(now).toISOString().slice(0, 10);
+
+export interface Budget {
+  usedCredits: number;
+  capCredits: number;
+  open: boolean;
+}
+
+export async function budgetToday(db: Db, now: () => number = Date.now): Promise<Budget> {
+  const [r] = await db.sql<{ used: number }>`SELECT credits_used AS used FROM budget WHERE day = ${day(now())}`;
+  const used = Number(r?.used ?? 0);
+  return { usedCredits: Number(used.toFixed(2)), capCredits: DAILY_CREDIT_CAP, open: used < DAILY_CREDIT_CAP };
+}
+
+export async function addSpend(db: Db, credits: number, now: () => number = Date.now): Promise<void> {
+  if (!(credits > 0)) return;
+  await db.sql`
+    INSERT INTO budget (day, credits_used, cap) VALUES (${day(now())}, ${credits}, ${DAILY_CREDIT_CAP})
+    ON CONFLICT (day) DO UPDATE SET credits_used = budget.credits_used + EXCLUDED.credits_used`;
+}
+
+export type StartResult =
+  | { kind: "started"; id: number; domain: string }
+  | { kind: "joined"; id: number; domain: string }
+  | { kind: "saved"; domain: string }
+  | { kind: "refused"; reason: "invalid" | "budget" | "busy" | "visitor"; error: string; budget?: Budget; retryAfter?: number };
+
+/**
+ * Decides whether a check starts. In this order: the address must be a public docs site; a saved edition is opened as it is (a site
+ * checked live within 24 hours, or any census edition); a check already running for the site is joined; the day's credit budget must
+ * be open; no more than two checks run at once; and one visitor starts one check per 10 minutes.
+ */
+export async function startCheck(
+  db: Db,
+  o: { input: string; bucket: string; now?: () => number; fetchImpl?: typeof fetch; resolve?: (host: string) => Promise<string[]> },
+): Promise<StartResult> {
+  const now = o.now ?? Date.now;
+  const t = parseTarget(o.input);
+  if (!t.ok) return { kind: "refused", reason: "invalid", error: t.error };
+  const why = await refusal(t.baseUrl, { fetchImpl: o.fetchImpl ?? fetch, resolve: o.resolve });
+  if (why) return { kind: "refused", reason: "invalid", error: `that address cannot be checked: ${why}` };
+
+  const [running] = await db.sql<{ id: number }>`SELECT id FROM live_checks WHERE domain = ${t.host} AND status IN ('queued', 'running') AND created_at > ${new Date(now() - 20 * 60_000).toISOString()} ORDER BY id DESC LIMIT 1`;
+  if (running) return { kind: "joined", id: running.id, domain: t.host };
+
+  const [site] = await db.sql<{ id: number; published: boolean; last_scan_at: Date | string | null; kind: string | null }>`
+    SELECT s.id, (s.published_at IS NOT NULL) AS published, s.last_scan_at,
+           (SELECT sc.kind FROM scans sc WHERE sc.site_id = s.id AND sc.import_batch IS NULL ORDER BY sc.id DESC LIMIT 1) AS kind
+    FROM sites s WHERE s.domain = ${t.host}`;
+  if (site) {
+    if (!site.published) return { kind: "refused", reason: "busy", error: "this site is being updated right now; try again in a few minutes" };
+    const fresh = site.last_scan_at && now() - new Date(site.last_scan_at).getTime() < FRESH_HOURS * 3600_000;
+    if (site.kind && (site.kind !== "live" || fresh)) return { kind: "saved", domain: t.host };
+  }
+
+  const budget = await budgetToday(db, now);
+  if (!budget.open) return { kind: "refused", reason: "budget", budget, error: `Today's live-check budget is used up (${budget.usedCredits} of ${budget.capCredits} credits). New checks start again tomorrow. Every saved edition can still be opened.` };
+  const [n] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM live_checks WHERE status IN ('queued', 'running') AND created_at > ${new Date(now() - 20 * 60_000).toISOString()}`;
+  if (n.n >= MAX_RUNNING) return { kind: "refused", reason: "busy", error: "Two checks are running right now. Try again in a minute." };
+  if (!(await allowRequest(db, o.bucket, 1, VISITOR_GAP_SECONDS, now))) {
+    return { kind: "refused", reason: "visitor", retryAfter: VISITOR_GAP_SECONDS, error: "One live check per visitor every 10 minutes. Saved editions can be opened at any time." };
+  }
+  const [row] = await db.sql<{ id: number }>`INSERT INTO live_checks (domain, base_url, bucket, status) VALUES (${t.host}, ${t.baseUrl}, ${o.bucket}, 'queued') RETURNING id`;
+  return { kind: "started", id: row.id, domain: t.host };
+}
+
+async function emit(db: Db, checkId: number, kind: "stage" | "gateway" | "note", body: Record<string, unknown>): Promise<void> {
+  if (kind === "gateway") await db.sql`UPDATE live_checks SET calls = calls + 1 WHERE id = ${checkId}`;
+  await db.sql`
+    INSERT INTO live_events (check_id, kind, body)
+    SELECT ${checkId}, ${kind}, ${JSON.stringify(body)}::jsonb WHERE (SELECT count(*) FROM live_events WHERE check_id = ${checkId}) < ${MAX_EVENTS}`;
+}
+
+const verdictWords = (text: string): { verdict: string; reason: string | null } => {
+  const p = parseVote(text);
+  if (!p.ok) return { verdict: "no usable answer", reason: null };
+  const v = p.vote;
+  const verdict = v.same_fact && v.same_scope && v.conflict ? "same fact, same scope, conflict" : !v.same_fact ? "not the same fact" : !v.same_scope ? "different scope" : "no conflict";
+  return { verdict, reason: v.reason ? String(v.reason).slice(0, 140) : null };
+};
+
+export interface LiveDeps {
+  fetchImpl: typeof fetch;
+  userAgent: string;
+  /** A fact-reading call through Netlify AI Gateway (Anthropic). */
+  callExtract(system: string, user: string, maxTokens: number): Promise<ModelCallResult>;
+  /** A jury or fix-wording call through Netlify AI Gateway, to the member's provider. */
+  callJury(member: JuryMember, system: string, user: string, maxTokens: number): Promise<ModelCallResult>;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  delayMs?: number;
+  /** Epoch milliseconds after which no new work starts. */
+  deadline?: number;
+}
+
+export interface LiveOutcome {
+  status: "done" | "failed" | "skipped";
+  credits: number;
+  usd: number;
+  calls: number;
+}
+
+/** Runs a queued check from the first page list to the saved edition. A check that fails keeps what it had read and says why. */
+export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Promise<LiveOutcome> {
+  const now = deps.now ?? Date.now;
+  const [claimed] = await db.sql<{ domain: string; base_url: string }>`UPDATE live_checks SET status = 'running', started_at = NOW() WHERE id = ${checkId} AND status = 'queued' RETURNING domain, base_url`;
+  if (!claimed) return { status: "skipped", credits: 0, usd: 0, calls: 0 };
+  let usd = 0;
+  let calls = 0;
+  const stage = async (s: string, text: string) => {
+    await db.sql`UPDATE live_checks SET stage = ${s} WHERE id = ${checkId}`;
+    await emit(db, checkId, "stage", { stage: s, text });
+  };
+  try {
+    // The site row is made first and stays unpublished until the check ends, so a half-read site is never listed.
+    const [pre] = await db.sql<{ id: number }>`
+      INSERT INTO sites (domain, source, base_url, published_at) VALUES (${claimed.domain}, 'sitemap', ${claimed.base_url}, NULL)
+      ON CONFLICT (domain) DO UPDATE SET base_url = sites.base_url RETURNING id`;
+    await db.sql`UPDATE live_checks SET site_id = ${pre.id} WHERE id = ${checkId}`;
+
+    await stage("list", "Listing the pages from llms.txt and the sitemap");
+    const crawl = await runCrawl(db, {
+      baseUrl: claimed.base_url, census: false, cap: MAX_PAGES, userAgent: deps.userAgent, fetchImpl: deps.fetchImpl, sleep: deps.sleep, delayMs: deps.delayMs ?? 250, deadline: deps.deadline,
+      choose: (plan) => pickFocused(plan, MAX_PAGES),
+      onPlan: async (read, listed) => {
+        await db.sql`UPDATE live_checks SET pages_total = ${read}, pages_listed = ${listed}, stage = 'read' WHERE id = ${checkId}`;
+        await emit(db, checkId, "stage", { stage: "read", text: `Reading ${read} of ${listed} listed pages, the ones about pricing, limits and quotas first` });
+      },
+    });
+    const siteId = crawl.siteId;
+    if (siteId !== pre.id) await db.sql`UPDATE live_checks SET site_id = ${siteId} WHERE id = ${checkId}`;
+
+    await stage("extract", "Reading the numbers on each page with an AI model, through Netlify AI Gateway");
+    const before = await store.callTotals(db, MODEL_KEY(EXTRACT_MODEL));
+    const spentBefore = costUsd(EXTRACT_MODEL, before.tokensIn, before.tokensOut);
+    const budget = await budgetToday(db, now);
+    const room = Math.max(0, Math.min(CHECK_USD_CAP, ((DAILY_CREDIT_CAP - budget.usedCredits) / 180) * 1.0));
+    const extractUsd = Math.min(EXTRACT_SHARE_USD, room);
+    const ex = await runExtract(db, {
+      siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep,
+      call: async (system, user, maxTokens) => {
+        const r = await deps.callExtract(system, user, maxTokens);
+        calls++;
+        await emit(db, checkId, "gateway", { provider: providerOf(EXTRACT_MODEL), model: EXTRACT_MODEL, purpose: "read the numbers in a snippet", ok: r.ok, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut, verdict: r.ok ? "facts returned" : "call failed" });
+        return r;
+      },
+    });
+    usd += ex.spentUsdThisRun;
+    await addSpend(db, creditsFor(ex.spentUsdThisRun), now);
+
+    await stage("pair", "Lining up facts about the same thing and comparing their numbers");
+    await runPair(db, siteId, EXTRACT_MODEL, { deadline: deps.deadline });
+
+    const budget2 = await budgetToday(db, now);
+    const juryUsd = Math.max(0, Math.min(CHECK_USD_CAP - usd, (DAILY_CREDIT_CAP - budget2.usedCredits) / 180));
+    if (juryUsd > 0.001) {
+      await stage("jury", "Three models from Anthropic, OpenAI and Google vote on each pair, through Netlify AI Gateway");
+      const jr = await runJury(db, siteId, EXTRACT_MODEL, {
+        members: JURY_MEMBERS, budgetUsd: juryUsd, limit: JURY_PAIR_LIMIT, deadline: deps.deadline, sleep: deps.sleep, scanKind: "live",
+        call: async (member, system, user, maxTokens) => {
+          const r = await deps.callJury(member, system, user, maxTokens);
+          calls++;
+          const vote = system === JURY_SYSTEM;
+          const w = vote && r.ok ? verdictWords(r.text) : { verdict: r.ok ? "fix wording written" : "call failed", reason: null };
+          await emit(db, checkId, "gateway", { provider: providerOf(member.model), model: member.model, purpose: vote ? "vote on a pair" : "write fix wording", ok: r.ok, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut, verdict: w.verdict, reason: w.reason });
+          return r;
+        },
+      });
+      usd += jr.spentUsdThisRun;
+      await addSpend(db, creditsFor(jr.spentUsdThisRun), now);
+    } else {
+      await emit(db, checkId, "note", { text: "The day's credit budget ran out before the jury could vote, so the pairs found are listed without a verdict." });
+      const summary = await store.crawlSummary(db, siteId);
+      await store.saveScan(db, siteId, { pagesRead: summary.read, pagesSkipped: summary.notRead, facts: ex.factsStored, reds: 0, greys: 0, credits: creditsFor(usd) }, "live");
+    }
+
+    await db.sql`UPDATE sites SET published_at = COALESCE(published_at, NOW()) WHERE id = ${siteId}`;
+    const credits = Number(creditsFor(usd).toFixed(3));
+    await db.sql`UPDATE live_checks SET status = 'done', stage = 'done', cost_usd = ${usd}, credits = ${credits}, calls = ${calls}, finished_at = NOW() WHERE id = ${checkId}`;
+    await emit(db, checkId, "stage", { stage: "done", text: "Saved as an edition" });
+    return { status: "done", credits, usd, calls };
+  } catch (e) {
+    const message = (e instanceof Error ? e.message : "the check failed").slice(0, 200);
+    await db.sql`UPDATE live_checks SET status = 'failed', error = ${message}, cost_usd = ${usd}, credits = ${Number(creditsFor(usd).toFixed(3))}, calls = ${calls}, finished_at = NOW() WHERE id = ${checkId}`;
+    await emit(db, checkId, "note", { text: `The check stopped: ${message}` }).catch(() => undefined);
+    await addSpend(db, 0, now);
+    return { status: "failed", credits: creditsFor(usd), usd, calls };
+  }
+}
+
+export interface LiveState {
+  id: number;
+  domain: string;
+  status: string;
+  stage: string | null;
+  error: string | null;
+  pagesTotal: number;
+  pagesListed: number;
+  pagesRead: number;
+  pagesNotRead: number;
+  facts: number;
+  possibleClashes: number;
+  reds: number;
+  greys: number;
+  calls: number;
+  credits: number;
+  costUsd: number;
+  site: string | null;
+  events: { id: number; kind: string; at: string; body: Record<string, unknown> }[];
+  /** The last event id returned; ask again with `after` set to it. */
+  last: number;
+  budget: Budget;
+}
+
+/** What the page shows while a check runs: the numbers so far and the events after `after`. */
+export async function liveState(db: Db, id: number, after = 0, now: () => number = Date.now): Promise<LiveState | null> {
+  const [c] = await db.sql<{ id: number; domain: string; status: string; stage: string | null; error: string | null; pages_total: number; pages_listed: number; site_id: number | null; calls: number; credits: number; cost_usd: number }>`
+    SELECT id, domain, status, stage, error, pages_total, pages_listed, site_id, calls, credits, cost_usd FROM live_checks WHERE id = ${id}`;
+  if (!c) return null;
+  let read = 0, notRead = 0, facts = 0, pairs = 0, reds = 0, greys = 0;
+  if (c.site_id) {
+    const [p] = await db.sql<{ read: number; not_read: number }>`
+      SELECT (count(*) FILTER (WHERE p.status = 'read'))::int AS read, (count(*) FILTER (WHERE p.status = 'not_read'))::int AS not_read
+      FROM pages p WHERE p.site_id = ${c.site_id} AND p.import_batch IS NULL`;
+    const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${c.site_id} AND f.model <> 'code' AND f.page_sha = p.sha256 AND f.import_batch IS NULL AND p.import_batch IS NULL`;
+    const [q] = await db.sql<{ n: number; reds: number; greys: number }>`
+      SELECT count(*)::int AS n, (count(*) FILTER (WHERE c2.verdict = 'red'))::int AS reds, (count(*) FILTER (WHERE c2.verdict = 'grey'))::int AS greys
+      FROM pairs pr LEFT JOIN clashes c2 ON c2.pair_id = pr.id AND c2.import_batch IS NULL
+      WHERE pr.site_id = ${c.site_id} AND pr.kind = 'differs' AND pr.import_batch IS NULL`;
+    [read, notRead, facts, pairs, reds, greys] = [p.read, p.not_read, f.n, q.n, q.reds, q.greys];
+  }
+  const events = await db.sql<{ id: number; kind: string; at: Date | string; body: Record<string, unknown> }>`SELECT id, kind, at, body FROM live_events WHERE check_id = ${id} AND id > ${after} ORDER BY id LIMIT 120`;
+  return {
+    id: c.id, domain: c.domain, status: c.status, stage: c.stage, error: c.error, pagesTotal: c.pages_total, pagesListed: c.pages_listed,
+    pagesRead: read, pagesNotRead: notRead, facts, possibleClashes: pairs, reds, greys, calls: c.calls, credits: Number(c.credits), costUsd: Number(c.cost_usd),
+    site: c.status === "done" ? c.domain : null,
+    events: events.map((e) => ({ id: e.id, kind: e.kind, at: new Date(e.at).toISOString(), body: e.body })),
+    last: events.length ? events[events.length - 1].id : after,
+    budget: await budgetToday(db, now),
+  };
+}

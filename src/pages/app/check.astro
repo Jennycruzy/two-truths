@@ -5,6 +5,7 @@ import { openDb } from "../../lib/db";
 import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listClashes, lastScan, type ClashView } from "../../lib/store";
 import { agreeLabel, creditsLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../lib/quote-view";
+import { budgetToday, type Budget } from "../../lib/livecheck";
 import { cachedFigures, providerOf, type Figures } from "../../lib/figures";
 import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
@@ -16,6 +17,7 @@ let clashes: ClashView[] = [];
 let scan: Awaited<ReturnType<typeof lastScan>> = null;
 let upstream: FixRow[] = fixRows([]);
 let liveFigures: Figures | null = null;
+let liveBudget: Budget | null = null;
 let byModel: { model: string; provider: string; calls: number }[] = [];
 try {
   const db = openDb();
@@ -23,6 +25,7 @@ try {
   const status = await cachedEngineStatus(db);
   const sites = status.sites;
   liveFigures = await cachedFigures(db);
+  liveBudget = await budgetToday(db);
   byModel = status.model.byModel.map((m) => ({ model: m.model, provider: providerOf(m.model), calls: m.calls }));
   site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
   if (site) {
@@ -42,6 +45,13 @@ const stateOf = (g: ClashGroup) => (g.members.every((m) => m.handChecked) ? "che
 const checkedGroups = groups.filter((g) => stateOf(g) === "checked");
 const waitingGroups = groups.filter((g) => stateOf(g) !== "checked");
 const greys = clashes.filter((c) => c.verdict === "grey");
+const suggestions = [
+  { host: "neon.com", note: "database plans and limits" },
+  { host: "docs.pinecone.io", note: "index and usage limits" },
+  { host: "docs.turso.tech", note: "database limits" },
+  { host: "hono.dev", note: "a small docs site" },
+  { host: "docs.railway.com", note: "plans and usage" },
+];
 const order = ["claude", "gpt", "gemini"];
 const strongModels = new Set(STRONG_MEMBERS.map((m) => m.model));
 const currentModels = new Set(JURY_MEMBERS.map((m) => m.model));
@@ -63,6 +73,30 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
     <p class="eyebrow">Check your docs</p>
     <h1>One site in. Every place two pages disagree, out.</h1>
     <p class="lede">A check starts from a site's llms.txt and sitemap, reads every page they list, keeps the numbers, and lines up the facts that are about the same thing.</p>
+  </section>
+  <section class="wrap" data-live style="padding-bottom: 28px">
+    <div class="card panel live-box">
+      <p class="eyebrow">Live check</p>
+      <h2>Check a docs site now</h2>
+      <p class="lede" style="font-size:0.98rem">Paste a docs site address. It reads up to 30 pages, the ones about pricing, limits and quotas first. Three models from Anthropic, OpenAI and Google vote through Netlify AI Gateway, and you can watch every call. The result is saved as an edition with its own address.</p>
+      <form class="live-form" method="post" action="/api/live/start" novalidate>
+        <label for="live-url" class="sr">Docs site address</label>
+        <input id="live-url" name="url" type="text" inputmode="url" autocomplete="off" placeholder="docs.example.com" maxlength="200" required />
+        <button class="btn btn-primary" type="submit">Check this site</button>
+      </form>
+      <p class="hint live-suggest">Or try one: {suggestions.map((x) => <button type="button" class="chip" data-suggest={x.host} title={x.note}>{x.host}</button>)}</p>
+      <p class="notice problem" data-live-msg role="alert" hidden></p>
+      <div class="live-run" data-live-run hidden>
+        <p class="live-line mono" data-live-line aria-live="polite"></p>
+        <div class="live-track" aria-hidden="true"><span data-live-bar></span></div>
+        <p class="live-stage" data-live-stage></p>
+        <h3 class="live-logtitle" data-live-logtitle>Netlify AI Gateway calls: 0</h3>
+        <ul class="live-log" data-live-log></ul>
+        <div class="live-done" data-live-done hidden></div>
+      </div>
+      <p class="hint" data-live-budget>{liveBudget ? `Today's live-check budget: ${liveBudget.usedCredits} of ${liveBudget.capCredits} credits used. One check per visitor every 10 minutes; a site checked in the last 24 hours opens its saved edition.` : ""}</p>
+      <noscript><p class="hint">The live check needs JavaScript. The saved editions below work without it.</p></noscript>
+    </div>
   </section>
   <section class="wrap" style="padding-bottom: 80px">
     <div class="stack">
@@ -220,4 +254,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
       )}
     </div>
   </section>
+  <script>
+    import "../../scripts/livecheck";
+  </script>
 </Base>

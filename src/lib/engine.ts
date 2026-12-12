@@ -11,6 +11,7 @@ import * as store from "./store.ts";
 import { findPairs, PairingStopped, minoritySide } from "../core/pair.ts";
 import type { ExtractedFact } from "../core/facts.ts";
 import type { Snippet } from "../core/snippets.ts";
+import type { PagePlan } from "../core/discover.ts";
 
 export const DEFAULT_LIVE_PAGE_CAP = 60;
 
@@ -27,6 +28,10 @@ export interface CrawlOptions {
   baseUrl: string;
   /** An explicit census run reads every listed page. Otherwise `cap` pages at most. */
   census: boolean;
+  /** Picks which listed pages a capped run reads; the first `cap` of what it returns are read. */
+  choose?: (plan: PagePlan[]) => PagePlan[];
+  /** Told how many pages were listed and how many will be read, before reading starts. */
+  onPlan?: (read: number, listed: number) => void | Promise<void>;
   cap: number;
   userAgent: string;
   fetchImpl?: typeof fetch;
@@ -80,7 +85,8 @@ export async function runCrawl(db: Db, opts: CrawlOptions): Promise<CrawlResult>
   const runId = await store.startRun(db, siteId, "crawl", opts.census);
   try {
 
-  const plan = opts.census ? disc.plan : disc.plan.slice(0, opts.cap);
+  const plan = opts.census ? disc.plan : (opts.choose ? opts.choose(disc.plan) : disc.plan).slice(0, opts.cap);
+  await opts.onPlan?.(plan.length, disc.plan.length);
   // A Crawl-delay is honoured up to 10 seconds a page; a longer one is capped and the note says so.
   const asked = disc.robots.crawlDelay ?? 0;
   const crawlDelayMs = Math.min(asked, MAX_CRAWL_DELAY_SECONDS) * 1000;
@@ -388,6 +394,8 @@ export interface JuryOptions {
   concurrency?: number;
   deadline?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** The kind of scan the finished run is saved as. A visitor's live check is saved as 'live'. */
+  scanKind?: "census" | "live";
 }
 
 export interface JuryResult {
@@ -529,7 +537,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
     FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${siteId}`;
   const siteUsage = await store.juryUsage(db, siteId);
   const siteUsd = sumCostUsd(siteUsage).usd;
-  await store.saveScan(db, siteId, { pagesRead: site.read, pagesSkipped: site.notRead, facts: fc.n, reds: totals.reds, greys: totals.greys, credits: creditsFor(siteUsd) });
+  await store.saveScan(db, siteId, { pagesRead: site.read, pagesSkipped: site.notRead, facts: fc.n, reds: totals.reds, greys: totals.greys, credits: creditsFor(siteUsd) }, opts.scanKind);
   const result: JuryResult = {
     runId, pairsQueued: queue.length, pairsJudged: judged, pairsLeft: left, reds, strongReds: strong, greys, calls, cacheHits, failedVotes: failed,
     byModel: [...usage.entries()].map(([m, u]) => ({ model: m, ...u, usd: costUsd(m, u.tokensIn, u.tokensOut) })),

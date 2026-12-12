@@ -803,11 +803,12 @@ export async function juryUsage(db: Db, siteId: number): Promise<{ model: string
   return out;
 }
 
-export async function saveScan(db: Db, siteId: number, s: { pagesRead: number; pagesSkipped: number; facts: number; reds: number; greys: number; credits: number }): Promise<void> {
-  await db.sql`DELETE FROM scans WHERE site_id = ${siteId} AND kind = 'census'`;
+export async function saveScan(db: Db, siteId: number, s: { pagesRead: number; pagesSkipped: number; facts: number; reds: number; greys: number; credits: number }, kind: "census" | "live" = "census"): Promise<void> {
+  // a census edition keeps one scan; a visitor's live checks are each kept, for the history
+  if (kind === "census") await db.sql`DELETE FROM scans WHERE site_id = ${siteId} AND kind = 'census'`;
   await db.sql`
     INSERT INTO scans (site_id, kind, ended, pages_read, pages_skipped, facts, reds, greys, credits_used)
-    VALUES (${siteId}, 'census', NOW(), ${s.pagesRead}, ${s.pagesSkipped}, ${s.facts}, ${s.reds}, ${s.greys}, ${s.credits})`;
+    VALUES (${siteId}, ${kind}, NOW(), ${s.pagesRead}, ${s.pagesSkipped}, ${s.facts}, ${s.reds}, ${s.greys}, ${s.credits})`;
 }
 
 export async function lastScan(db: Db, siteId: number): Promise<{ reds: number; greys: number; credits: number; ended: string | null; kind: string } | null> {
