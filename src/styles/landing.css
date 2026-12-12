@@ -1,0 +1,592 @@
+/* Landing page */
+.hero {
+  padding-top: clamp(40px, 7vw, 88px);
+  padding-bottom: clamp(32px, 5vw, 56px);
+}
+
+.hero .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: clamp(16px, 2.4vw, 26px);
+}
+
+.hero .eyebrow .pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--model-gpt);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--model-gpt) 50%, transparent);
+  animation: ping 2.6s ease-out 1;
+}
+
+@keyframes ping {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--model-gpt) 55%, transparent); }
+  100% { box-shadow: 0 0 0 9px transparent; }
+}
+
+.hero h1 {
+  font-size: clamp(2.5rem, 7.4vw, 5.25rem);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  max-width: 17ch;
+  text-shadow: var(--head-glow);
+}
+
+.hero h1.long {
+  font-size: clamp(1.9rem, 4.2vw, 3.2rem);
+  line-height: 1.08;
+  max-width: 24ch;
+}
+
+.hero h1 .num {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  padding: 0 0.08em;
+  border-radius: 0.12em;
+  background: linear-gradient(var(--hl), var(--hl)) no-repeat left bottom / 100% 0.36em;
+}
+
+.hero .lede {
+  margin-top: clamp(18px, 2.4vw, 26px);
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: clamp(24px, 3.4vw, 36px);
+}
+
+/* The two real quotes */
+.proof {
+  position: relative;
+  margin-top: clamp(36px, 5vw, 60px);
+  display: grid;
+  grid-template-columns: 1fr minmax(48px, 9vw) 1fr;
+  align-items: stretch;
+}
+
+.proof .gap {
+  position: relative;
+}
+
+.quote {
+  padding: clamp(18px, 2.2vw, 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.quote .src {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.quote .src .title {
+  font-family: var(--font-sans);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+}
+
+.quote .src a {
+  color: var(--muted);
+  word-break: break-all;
+  text-decoration-color: transparent;
+}
+
+.quote .src a:hover {
+  color: var(--text);
+  text-decoration-color: var(--accent);
+}
+
+.quote .reading {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: clamp(2rem, 3.6vw, 2.9rem);
+  letter-spacing: -0.05em;
+  line-height: 1;
+  width: fit-content;
+  padding: 2px 4px 2px 0;
+  transform-origin: left center;
+}
+
+.quote blockquote {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: clamp(1.15rem, 1.7vw, 1.4rem);
+  line-height: 1.38;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  text-wrap: pretty;
+}
+
+.quote blockquote .pipe {
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-size: 0.8em;
+  color: var(--faint);
+  white-space: pre;
+}
+
+.hl {
+  color: inherit;
+  background: linear-gradient(var(--hl), var(--hl)) no-repeat left center / 100% 100%;
+  padding: 0.04em 0.18em;
+  margin: 0 -0.18em;
+  border-radius: 0.14em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.quote .foot {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  padding-top: 4px;
+}
+
+.proof .wire {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.proof .wire path {
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.proof .wire circle {
+  fill: var(--red);
+}
+
+.proof .neq {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--red);
+  background: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--red) 55%, transparent);
+  border-radius: 999px;
+  padding: 2px 9px 3px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.proof .legend {
+  grid-column: 1 / -1;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+/* Before the sequence runs, text is held back so it can type in. Scripts remove .js after 4 s as a fallback. */
+.js .proof [data-type] {
+  visibility: hidden;
+}
+.js .proof .ch {
+  opacity: 0;
+}
+.js .proof [data-type].ready {
+  visibility: visible;
+}
+.js .proof .hl {
+  background-size: 0% 100%;
+}
+.js .proof .wire,
+.js .proof .neq {
+  opacity: 0;
+}
+.proof.settled .wire,
+.proof.settled .neq {
+  opacity: 1;
+}
+
+@media (max-width: 760px) {
+  .proof {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 36px auto;
+    padding-left: 14px;
+  }
+  .proof .gap {
+    display: block;
+  }
+}
+
+/* Numbers strip */
+.strip {
+  border-block: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+
+.strip dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0;
+}
+
+.strip .stat {
+  padding: 22px 0 22px 22px;
+  border-left: 1px solid var(--border);
+}
+
+.strip .stat:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+
+.strip dt {
+  order: 2;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.strip dd {
+  order: 1;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+
+.strip .stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.strip .foot {
+  padding-bottom: 18px;
+  color: var(--faint);
+  font-size: 0.8rem;
+}
+
+/* Steps and roles */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-top: 32px;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.step .n {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+
+:root[data-theme="paper"] .step .n {
+  color: var(--text);
+  background: var(--hl);
+  width: fit-content;
+  padding: 0 6px;
+  border-radius: 4px;
+}
+
+.step h3 {
+  font-size: 1.12rem;
+  letter-spacing: -0.02em;
+}
+
+.step p {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.roles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 28px;
+}
+
+.role {
+  padding: 26px;
+}
+
+.role h3 {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+  margin-bottom: 14px;
+}
+
+.role ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 9px;
+  color: var(--muted);
+}
+
+.role li {
+  padding-left: 18px;
+  position: relative;
+}
+
+.role li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 8px;
+  height: 1px;
+  background: var(--accent);
+}
+
+@media (max-width: 980px) {
+  .steps {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .steps,
+  .roles {
+    grid-template-columns: 1fr;
+  }
+  .strip .stat {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
+/* Pages inside the app */
+.page-head {
+  padding-top: clamp(36px, 6vw, 72px);
+  padding-bottom: clamp(20px, 3vw, 32px);
+}
+
+.page-head h1 {
+  font-size: clamp(2rem, 4.6vw, 3.4rem);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  max-width: 20ch;
+  margin-top: 12px;
+}
+
+.page-head .lede {
+  margin-top: 16px;
+}
+
+.panel {
+  padding: 24px;
+}
+
+.panel h2 {
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
+  margin-bottom: 12px;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 18px 28px;
+  margin: 0;
+}
+
+.kv div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+}
+
+.kv dt {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.kv dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 1.6rem;
+  letter-spacing: -0.04em;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table.plain {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+table.plain th,
+table.plain td {
+  text-align: left;
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+table.plain th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 0.82rem;
+}
+
+table.plain td.num,
+table.plain th.num {
+  text-align: right;
+  font-family: var(--font-mono);
+  padding-right: 18px;
+}
+
+.stack {
+  display: grid;
+  gap: 16px;
+}
+
+.hub {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.hub a.card {
+  padding: 24px;
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hub h2 {
+  font-size: 1.2rem;
+  letter-spacing: -0.02em;
+}
+
+.hub p {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+@media (max-width: 800px) {
+  .hub {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* The first game round */
+.round {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.round button.pick {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+  min-height: 200px;
+}
+
+.round .pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.round .letter {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.round .after {
+  margin-top: auto;
+  display: none;
+  gap: 4px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.round.revealed .after {
+  display: flex;
+  flex-direction: column;
+}
+
+.round.revealed .card.odd {
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.round.revealed .card:not(.odd) {
+  opacity: 0.72;
+}
+
+.verdict {
+  margin-top: 20px;
+  min-height: 3.2rem;
+}
+
+.verdict .answer {
+  font-size: 1.05rem;
+}
+
+@media (max-width: 800px) {
+  .round {
+    grid-template-columns: 1fr;
+  }
+  .round button.pick {
+    min-height: 0;
+  }
+}
+
+.status-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.status-list li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.status-list .label {
+  color: var(--muted);
+  min-width: 11ch;
+}
