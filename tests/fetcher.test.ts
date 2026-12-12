@@ -187,3 +187,110 @@ describe("discoverSite", () => {
     expect(d.notes.length).toBeGreaterThan(0);
   });
 });
+
+import { isPrivateAddress, refusal, sameSite } from "../src/lib/fetcher.ts";
+
+const redirect = (to: string, status = 302): Route => () => Promise.resolve(new Response(null, { status, headers: { location: to } }));
+const publicDns = async () => ["93.184.216.34"];
+
+describe("which addresses may be fetched", () => {
+  it("calls loopback, private, link-local, metadata and reserved addresses private", () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "198.18.0.1", "224.0.0.1", "::1", "::", "fc00::1", "fd12:3456::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:a9fe:a9fe"]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+  });
+  it("calls ordinary public addresses public", () => {
+    for (const ip of ["93.184.216.34", "8.8.8.8", "172.32.0.1", "172.15.0.1", "100.63.0.1", "2606:4700::1111", "::ffff:5db8:d822"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+  it("refuses literal private addresses, local names, other schemes and logins, without looking anything up", async () => {
+    const o = { fetchImpl: (async () => new Response("x")) as typeof fetch, resolve: async () => { throw new Error("must not be called"); } };
+    for (const u of ["http://127.0.0.1/", "http://169.254.169.254/latest/meta-data/", "http://[::1]/", "http://localhost/", "http://db.internal/", "file:///etc/passwd", "ftp://x.test/", "https://user:pw@x.test/"]) {
+      expect(await refusal(u, o), u).not.toBeNull();
+    }
+  });
+  it("refuses a host that resolves to a private address, even when one of its addresses is public", async () => {
+    expect(await refusal("https://docs.test/", { fetchImpl: fetch, resolve: async () => ["93.184.216.34", "10.0.0.5"] })).toBe("host resolves to a private address");
+    expect(await refusal("https://docs.test/", { fetchImpl: fetch, resolve: async () => ["93.184.216.34"] })).toBeNull();
+    expect(await refusal("https://docs.test/", { fetchImpl: fetch, resolve: async () => { throw new Error("nx"); } })).toBe("host does not resolve");
+  });
+  it("sameSite: the same host or one registered domain, not a look-alike", () => {
+    expect(sameSite("https://docs.example.com/a", "https://example.com/b")).toBe(true);
+    expect(sameSite("https://a.example.co.uk/", "https://b.example.co.uk/")).toBe(true);
+    expect(sameSite("https://example.com/", "https://example.com.evil.test/")).toBe(false);
+    expect(sameSite("https://example.com/", "https://other.com/")).toBe(false);
+    expect(sameSite("http://1.2.3.4/", "http://1.2.3.4:81/")).toBe(true);
+    expect(sameSite("not a url", "https://x.test")).toBe(false);
+  });
+});
+
+describe("fetchText redirects", () => {
+  const opts = (routes: Record<string, Route>): FetchOptions => baseOpts(routes, { resolve: publicDns, timeoutMs: 1000 });
+  it("follows a redirect that stays on the site", async () => {
+    const r = await fetchText("https://docs.test/a", opts({ "https://docs.test/a": redirect("/b"), "https://docs.test/b": md("hello") }));
+    expect(r).toMatchObject({ kind: "response", status: 200, text: "hello", finalUrl: "https://docs.test/b" });
+  });
+  it("follows a redirect to another host of the same registered domain", async () => {
+    const r = await fetchText("https://docs.test/a", opts({ "https://docs.test/a": redirect("https://www.docs.test/a"), "https://www.docs.test/a": md("ok") }));
+    expect(r).toMatchObject({ kind: "response", text: "ok" });
+  });
+  it("refuses a redirect to another site", async () => {
+    const r = await fetchText("https://docs.test/a", opts({ "https://docs.test/a": redirect("https://other.test/x"), "https://other.test/x": md("secret") }));
+    expect(r).toEqual({ kind: "network", message: "refused: redirect to another site" });
+  });
+  it("refuses a redirect to a private address, and never requests it", async () => {
+    const seen: string[] = [];
+    const f = (async (input: RequestInfo | URL) => {
+      seen.push(String(input));
+      return String(input).includes("docs.test") ? new Response(null, { status: 301, headers: { location: "http://169.254.169.254/latest/meta-data/" } }) : new Response("metadata");
+    }) as typeof fetch;
+    const r = await fetchText("https://docs.test/a", { ...opts({}), fetchImpl: f });
+    expect(r.kind).toBe("network");
+    expect(seen).toEqual(["https://docs.test/a"]);
+  });
+  it("refuses a same-site name that resolves to a private address on the next hop", async () => {
+    const resolve = async (h: string) => (h === "internal.docs.test" ? ["10.0.0.9"] : ["93.184.216.34"]);
+    const r = await fetchText("https://docs.test/a", { ...opts({ "https://docs.test/a": redirect("https://internal.docs.test/x"), "https://internal.docs.test/x": md("secret") }), resolve });
+    expect(r).toEqual({ kind: "network", message: "refused: host resolves to a private address" });
+  });
+  it("stops after 5 redirects", async () => {
+    const routes: Record<string, Route> = {};
+    for (let i = 0; i < 9; i++) routes[`https://docs.test/${i}`] = redirect(`/${i + 1}`);
+    expect(await fetchText("https://docs.test/0", opts(routes))).toEqual({ kind: "network", message: "refused: too many redirects" });
+    const ok: Record<string, Route> = {};
+    for (let i = 0; i < 5; i++) ok[`https://docs.test/${i}`] = redirect(`/${i + 1}`);
+    ok["https://docs.test/5"] = md("end");
+    expect(await fetchText("https://docs.test/0", opts(ok))).toMatchObject({ kind: "response", text: "end" });
+  });
+  it("asks for redirects by hand", async () => {
+    let seen: RequestInit | undefined;
+    await fetchText("https://docs.test/a", opts({ "https://docs.test/a": (init) => { seen = init; return Promise.resolve(new Response("x")); } }));
+    expect(seen?.redirect).toBe("manual");
+  });
+});
+
+describe("discoverSite stays on the site", () => {
+  const robots = (lines: string) => reply(lines, 200, { "content-type": "text/plain" });
+  const xml = (body: string) => reply(body, 200, { "content-type": "application/xml" });
+  it("ignores Sitemap lines and sitemap-index entries on another site, and never requests them", async () => {
+    const seen: string[] = [];
+    const routes: Record<string, Route> = {
+      "https://docs.test/robots.txt": robots("User-agent: *\nSitemap: https://evil.test/sitemap.xml\nSitemap: https://docs.test/sitemap.xml\n"),
+      "https://docs.test/sitemap.xml": xml("<sitemapindex><sitemap><loc>https://evil.test/inner.xml</loc></sitemap><sitemap><loc>https://docs.test/inner.xml</loc></sitemap></sitemapindex>"),
+      "https://docs.test/inner.xml": xml("<urlset><url><loc>https://docs.test/a</loc></url></urlset>"),
+    };
+    const base = mockFetch(routes);
+    const o = baseOpts(routes, { resolve: publicDns, fetchImpl: (async (i: RequestInfo | URL, init?: RequestInit) => { seen.push(String(i)); return base(i, init); }) as typeof fetch });
+    const d = await discoverSite("https://docs.test", o);
+    expect(d.plan.map((p) => p.url)).toEqual(["https://docs.test/a"]);
+    expect(seen.some((u) => u.includes("evil.test"))).toBe(false);
+    expect(d.notes.join(" ")).toContain("another site were ignored");
+  });
+  it("survives a malformed address in a sitemap and keeps the good ones", async () => {
+    const routes: Record<string, Route> = {
+      "https://docs.test/robots.txt": robots("User-agent: *\n"),
+      "https://docs.test/sitemap.xml": xml("<urlset><url><loc>http://[bad</loc></url><url><loc>not a url</loc></url><url><loc>https://docs.test/ok</loc></url><url><loc>https://other.test/x</loc></url></urlset>"),
+    };
+    const d = await discoverSite("https://docs.test", baseOpts(routes, { resolve: publicDns }));
+    expect(d.plan.map((p) => p.url)).toEqual(["https://docs.test/ok"]);
+  });
+});

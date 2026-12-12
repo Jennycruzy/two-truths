@@ -17,6 +17,8 @@ export interface FetchOptions {
   timeoutMs: number;
   maxBytes: number;
   fetchImpl: typeof fetch;
+  /** Looks a host name up. By default the real DNS is used when the real fetch is, and nothing is looked up for a stand-in fetch. */
+  resolve?: (host: string) => Promise<string[]>;
 }
 
 export type RawFetch =
@@ -24,6 +26,90 @@ export type RawFetch =
   | { kind: "timeout" }
   | { kind: "too_large" }
   | { kind: "network"; message: string };
+
+
+const MAX_REDIRECTS = 5;
+
+/** True for addresses that are not on the public internet: loopback, private, link-local (including cloud metadata), carrier and reserved ranges. */
+export function isPrivateAddress(ip: string): boolean {
+  const addr = ip.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const v4 = addr.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0 && Number(v4[3]) === 0) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19))
+    );
+  }
+  if (addr.includes(":")) {
+    if (addr === "::" || addr === "::1") return true;
+    const mapped = addr.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mapped) {
+      const hi = parseInt(mapped[1], 16);
+      const lo = parseInt(mapped[2], 16);
+      return isPrivateAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+    const first = parseInt(addr.split(":")[0] || "0", 16);
+    return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
+  }
+  return false;
+}
+
+const isLiteralIp = (host: string) => /^[\d.]+$/.test(host) || host.includes(":");
+const TWO_PART_SUFFIXES = new Set(["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br", "co.in", "co.za"]);
+
+/** The registered part of a host name: "docs.example.com" and "example.com" both give "example.com". */
+function registrable(host: string): string {
+  const parts = host.toLowerCase().split(".").filter(Boolean);
+  if (parts.length <= 2) return parts.join(".");
+  const last2 = parts.slice(-2).join(".");
+  return TWO_PART_SUFFIXES.has(last2) ? parts.slice(-3).join(".") : last2;
+}
+
+/** True when both addresses belong to the same site: the same host, or hosts under one registered domain. */
+export function sameSite(a: string, b: string): boolean {
+  try {
+    const [x, y] = [new URL(a).hostname, new URL(b).hostname];
+    if (isLiteralIp(x) || isLiteralIp(y)) return x === y;
+    return registrable(x) === registrable(y);
+  } catch {
+    return false;
+  }
+}
+
+const dnsResolve = async (host: string): Promise<string[]> => {
+  const { lookup } = await import("node:dns/promises");
+  return (await lookup(host, { all: true })).map((r) => r.address);
+};
+
+/** Null when the address may be fetched, otherwise the reason it may not. */
+export async function refusal(url: string, opts: Pick<FetchOptions, "fetchImpl" | "resolve">): Promise<string | null> {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return "not a web address";
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return "not an http address";
+  if (u.username || u.password) return "address carries a login";
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) return "private host name";
+  if (isLiteralIp(host)) return isPrivateAddress(host) ? "private address" : null;
+  const resolver = opts.resolve ?? (opts.fetchImpl === globalThis.fetch ? dnsResolve : null);
+  if (!resolver) return null;
+  try {
+    const addresses = await resolver(host);
+    if (addresses.length === 0) return "host does not resolve";
+    return addresses.some(isPrivateAddress) ? "host resolves to a private address" : null;
+  } catch {
+    return "host does not resolve";
+  }
+}
 
 async function readLimited(res: Response, maxBytes: number): Promise<string | null> {
   const declared = Number(res.headers.get("content-length"));
@@ -54,24 +140,46 @@ async function readLimited(res: Response, maxBytes: number): Promise<string | nu
   return new TextDecoder("utf-8").decode(all);
 }
 
-/** One GET with a timeout and a size limit. Never throws. */
+/**
+ * One GET with a timeout and a size limit. Never throws. Only public addresses are fetched; redirects are followed by
+ * hand (at most 5) and only while they stay on the same site and on public addresses.
+ */
 export async function fetchText(url: string, opts: FetchOptions): Promise<RawFetch> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs);
   try {
-    const res = await opts.fetchImpl(url, {
-      headers: { "user-agent": opts.userAgent, accept: "text/markdown, text/plain, text/html;q=0.9, */*;q=0.5" },
-      signal: ctrl.signal,
-      redirect: "follow",
-    });
-    const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
-    if (!res.ok) {
-      void res.body?.cancel().catch(() => undefined);
-      return { kind: "response", status: res.status, contentType, text: "", finalUrl: res.url || url };
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const why = await refusal(current, opts);
+      if (why) return { kind: "network", message: `refused: ${why}` };
+      const res = await opts.fetchImpl(current, {
+        headers: { "user-agent": opts.userAgent, accept: "text/markdown, text/plain, text/html;q=0.9, */*;q=0.5" },
+        signal: ctrl.signal,
+        redirect: "manual",
+      });
+      const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (location) {
+        void res.body?.cancel().catch(() => undefined);
+        let next: string;
+        try {
+          next = new URL(location, current).href;
+        } catch {
+          return { kind: "network", message: "refused: bad redirect address" };
+        }
+        if (!sameSite(url, next)) return { kind: "network", message: "refused: redirect to another site" };
+        current = next;
+        continue;
+      }
+      const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
+      if (!res.ok) {
+        void res.body?.cancel().catch(() => undefined);
+        return { kind: "response", status: res.status, contentType, text: "", finalUrl: current };
+      }
+      const text = await readLimited(res, opts.maxBytes);
+      if (text === null) return { kind: "too_large" };
+      return { kind: "response", status: res.status, contentType, text, finalUrl: current };
     }
-    const text = await readLimited(res, opts.maxBytes);
-    if (text === null) return { kind: "too_large" };
-    return { kind: "response", status: res.status, contentType, text, finalUrl: res.url || url };
+    return { kind: "network", message: "refused: too many redirects" };
   } catch (err) {
     const name = (err as { name?: string })?.name;
     if (name === "AbortError" || name === "TimeoutError" || ctrl.signal.aborted) return { kind: "timeout" };
@@ -203,7 +311,9 @@ export async function discoverSite(baseUrl: string, opts: FetchOptions): Promise
       : { title: null, entries: [] };
   if (llms.entries.length === 0) notes.push("No llms.txt list was found.");
 
-  const queue = [...robotsFile.sitemaps];
+  // A sitemap named by robots.txt, or by another sitemap, is fetched only when it is on this site.
+  const queue = robotsFile.sitemaps.filter((u) => sameSite(u, origin));
+  if (queue.length < robotsFile.sitemaps.length) notes.push("Sitemap lines pointing at another site were ignored.");
   if (queue.length === 0) queue.push(`${origin}/sitemap.xml`);
   const sitemapUrls: string[] = [];
   const seenMaps = new Set<string>();
@@ -217,8 +327,16 @@ export async function discoverSite(baseUrl: string, opts: FetchOptions): Promise
       continue;
     }
     const map = parseSitemap(raw.text);
-    if (map.kind === "index") queue.push(...map.locs);
-    else sitemapUrls.push(...map.locs.filter((u) => new URL(u).host === new URL(origin).host));
+    // One bad <loc> never stops the crawl: an address that does not parse, or is on another host, is dropped.
+    const sameHost = (u: string) => {
+      try {
+        return new URL(u).host === new URL(origin).host;
+      } catch {
+        return false;
+      }
+    };
+    if (map.kind === "index") queue.push(...map.locs.filter((u) => sameSite(u, origin)));
+    else sitemapUrls.push(...map.locs.filter(sameHost));
   }
   if (sitemapUrls.length === 0) notes.push("No sitemap pages were found.");
 
