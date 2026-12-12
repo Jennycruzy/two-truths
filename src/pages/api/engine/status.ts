@@ -21,7 +21,7 @@ export const GET: APIRoute = async ({ url }) => {
     const fragment = url.searchParams.get("facts");
     if (domain && fragment) {
       const rows = await db.sql`
-        SELECT p.url, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.qualifier, f.dimension, f.value_norm, f.value_norm_hi
+        SELECT f.id, f.model, f.quote_offset, p.url, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.qualifier, f.dimension, f.unit_norm, f.value_norm, f.value_norm_hi
         FROM facts f JOIN pages p ON p.id = f.page_id JOIN sites s ON s.id = p.site_id
         WHERE s.domain = ${domain} AND p.url LIKE ${"%" + fragment + "%"} AND f.page_sha = p.sha256
         ORDER BY f.id LIMIT 200`;
