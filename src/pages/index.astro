@@ -1,18 +1,167 @@
 ---
+import Base from "../layouts/Base.astro";
+import "../styles/landing.css";
+import { openDb } from "../lib/db";
+import { userAgent } from "../lib/engine";
+import { getCensusNumbers, loadLandingCard, type CensusNumbers, type LandingCard } from "../lib/landing";
+import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../lib/quote-view";
+import { crawlSummary } from "../lib/store";
+
 const headline =
   "Two Truths finds the places where your docs give two different answers to the same question, so your readers and the AI agents reading your docs stop getting the wrong one.";
+
+let card: LandingCard | null = null;
+let census: CensusNumbers | null = null;
+let ratio = 0;
+try {
+  const db = openDb();
+  const siteUrl = Astro.url.origin;
+  card = await loadLandingCard(db, {
+    userAgent: userAgent(siteUrl),
+    timeoutMs: 6000,
+    maxBytes: 3_000_000,
+    fetchImpl: fetch,
+  });
+  census = await getCensusNumbers(db);
+  const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'docs.netlify.com'`;
+  if (site) ratio = (await crawlSummary(db, site.id)).reductionRatio;
+} catch {
+  card = null;
+  census = null;
+}
+
+Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, stale-while-revalidate=900");
+
+const stats = census
+  ? [
+      { n: census.sites, label: census.sites === 1 ? "docs site read" : "docs sites read" },
+      { n: census.pagesRead, label: "pages read" },
+      { n: census.facts, label: "facts extracted" },
+      { n: census.pairs, label: census.pairs === 1 ? "pair of facts with different values" : "pairs of facts with different values" },
+    ].filter((s) => s.n > 0)
+  : [];
+
+const cards = card
+  ? [
+      { q: card.a, id: "a" },
+      { q: card.b, id: "b" },
+    ]
+  : [];
 ---
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Two Truths</title>
-    <meta name="description" content={headline} />
-  </head>
-  <body>
-    <main>
-      <h1>{headline}</h1>
-      <p><a href="/app">Open the app</a></p>
-    </main>
-  </body>
-</html>
+<Base current="">
+  <section class="hero wrap">
+    {card ? (
+      <p class="eyebrow"><span class="pulse"></span> Read from docs.netlify.com, {seenLabel(card.seenAt)}</p>
+    ) : (
+      <p class="eyebrow">Docs consistency checker</p>
+    )}
+    {card ? (
+      <h1>Netlify's docs say <span class="num">{daysLabel(card.a.days)}</span>. And <span class="num">{card.b.days}</span>.</h1>
+    ) : (
+      <h1 class="long">{headline}</h1>
+    )}
+    {card && <p class="lede">{headline}</p>}
+    <div class="cta">
+      <a class="btn btn-primary" data-magnetic href="/app/play">Play: spot the odd one out <span class="arrow" aria-hidden="true">→</span></a>
+      <a class="btn" data-magnetic href="/app/check">Check your docs</a>
+    </div>
+
+    {card && (
+      <div class="proof" data-proof>
+        {cards.map(({ q, id }, i) => (
+          <>
+            {i === 1 && <div class="gap" aria-hidden="true"></div>}
+            <figure class="card quote" data-quote={id}>
+              <p class="reading" data-reading>{daysLabel(q.days)}</p>
+              <blockquote data-type>
+                {quoteSegments(q.quote, q.days).map((s) =>
+                  s.kind === "hl" ? <mark class="hl">{s.text}</mark> : s.kind === "pipe" ? <span class="pipe">{s.text}</span> : <>{s.text}</>
+                )}
+              </blockquote>
+              <figcaption class="foot src">
+                <span class="title">{q.title ?? "Netlify docs"}</span>
+                <a class="mono" href={q.url} rel="noopener">{shortUrl(q.url)}</a>
+                <span class="mono">Free plan · {q.attribute} · seen {seenLabel(q.seenAt)}</span>
+              </figcaption>
+            </figure>
+          </>
+        ))}
+        <svg class="wire" aria-hidden="true">
+          <path d="M0 0" />
+          <circle r="3.5" cx="0" cy="0" />
+          <circle r="3.5" cx="0" cy="0" />
+        </svg>
+        <span class="neq" aria-hidden="true">≠</span>
+        <p class="legend">Two pages in Netlify's own docs, quoted word for word. Open either link to check.</p>
+      </div>
+    )}
+  </section>
+
+  {stats.length > 0 && (
+    <section class="strip" aria-label="What the engine has read so far">
+      <div class="wrap">
+        <dl>
+          {stats.map((s) => (
+            <div class="stat"><dt>{s.label}</dt><dd>{s.n.toLocaleString("en-US")}</dd></div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  )}
+
+  <section class="section wrap" id="how">
+    <p class="eyebrow">How a check works</p>
+    <h2 class="section-title">Read every page. Keep the numbers. Line them up.</h2>
+    <ol class="steps">
+      <li class="card step">
+        <span class="n">01</span>
+        <h3>Read</h3>
+        <p>The site's llms.txt and sitemap list the pages. Each is read as Markdown when there is a copy, as HTML when there is not. A page we cannot read is listed with the reason.</p>
+      </li>
+      <li class="card step">
+        <span class="n">02</span>
+        <h3>Filter</h3>
+        <p>Only sentences, list items and table rows with a number next to a unit or a limit word go on.{ratio >= 2 ? ` On docs.netlify.com that keeps about 1 character in ${Math.round(ratio)}.` : ""}</p>
+      </li>
+      <li class="card step">
+        <span class="n">03</span>
+        <h3>Extract</h3>
+        <p>A model returns each fact as subject, attribute, scope, value, unit and quote. Code throws away any fact whose quote is not on the page.</p>
+      </li>
+      <li class="card step">
+        <span class="n">04</span>
+        <h3>Pair</h3>
+        <p>Code lines up facts about the same thing, converts units, compares values and ranges, and keeps the pairs that disagree.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="section wrap" style="padding-top:0">
+    <p class="eyebrow">Who decides what</p>
+    <h2 class="section-title">Code checks. The model reads.</h2>
+    <div class="roles">
+      <div class="card role">
+        <h3>Code decides</h3>
+        <ul>
+          <li>Which pages exist and which could not be read</li>
+          <li>Whether a quote is really on the page, character for character</li>
+          <li>What 64 MiB, 168 hours and 6000 per minute equal</li>
+          <li>Whether two values, ranges or ceilings differ</li>
+        </ul>
+      </div>
+      <div class="card role">
+        <h3>The model helps</h3>
+        <ul>
+          <li>It reads one snippet at a time and returns the facts in it as JSON</li>
+          <li>It only sees text that passed the filter</li>
+          <li>Every fact it returns is checked by code before it is kept</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    import "../scripts/landing";
+  </script>
+</Base>
