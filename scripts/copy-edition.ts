@@ -89,9 +89,11 @@ let rowsInBatch = 0;
 let endsAt: Progress | null = null;
 const sent: Record<string, { inserted: number; existing: number }> = {};
 let firstRequest = !resuming;
+let publishing = false;
 
 async function flush(last = false) {
   if (rowsInBatch === 0 && !last) return;
+  publishing = last;
   const r = (await call(`${to}/api/engine/import`, toToken, { method: "POST", body: JSON.stringify({ source: from, fresh: firstRequest, publish: last, progress: last ? undefined : endsAt, tables: batch }) })) as unknown as {
     inserted: Record<string, number>;
     existing: Record<string, number>;
@@ -130,6 +132,20 @@ try {
   await copy();
 } catch (e) {
   const msg = e instanceof Error ? e.message : String(e);
+  // The answer to the publishing request may have been lost after the target published: ask the target before saying anything.
+  if (publishing) {
+    try {
+      const r = (await call(`${to}/api/engine/import-batches`, toToken)) as unknown as { batches: { id: number; source: string; state: string }[] };
+      const latest = r.batches.find((x) => x.source === from);
+      if (latest?.state === "published") {
+        console.log(`\nThe last answer did not arrive (${msg}), but the target reports the copy as published (batch ${latest.id}). Nothing more to run.`);
+        show(`Target ${to} now`, await counts(to, toToken));
+        process.exit(0);
+      }
+    } catch {
+      // the target cannot be asked; the message below says what is known
+    }
+  }
   console.error(`\nThe copy stopped: ${msg}`);
   if (/answered 409/.test(msg)) {
     let mine: OpenBatch | null = null;

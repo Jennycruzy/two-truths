@@ -17,7 +17,7 @@ const run = promisify(execFile);
 type Db = Awaited<ReturnType<typeof testDb>>;
 
 /** A deployment's two routes over a database, as a local server. */
-function serve(db: Db, opts: { failImportAt?: number; failAfterWriteAt?: number } = {}): Promise<{ server: Server; url: string; imports: () => number }> {
+function serve(db: Db, opts: { failImportAt?: number; failAfterWriteAt?: number; loseLastAnswer?: boolean } = {}): Promise<{ server: Server; url: string; imports: () => number }> {
   let imports = 0;
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
@@ -37,7 +37,10 @@ function serve(db: Db, opts: { failImportAt?: number; failAfterWriteAt?: number 
         for await (const c of req) chunks.push(c as Buffer);
         imports++;
         if (opts.failImportAt === imports) return send(500, { ok: false, error: "the import failed" });
-        const done = await importRows(db, JSON.parse(Buffer.concat(chunks).toString()));
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        const done = await importRows(db, body);
+        // the target published, and the answer never arrives
+        if (opts.loseLastAnswer && body.publish) return send(500, { ok: false, error: "the answer was lost" });
         // the rows are in, and the answer is lost
         if (opts.failAfterWriteAt === imports) {
           // a request that died part way has written rows but never reached the line that keeps its place
@@ -768,6 +771,71 @@ describe("an abandoned copy that was replacing a page", () => {
     expect(await count(dst, `SELECT count(*)::int AS n FROM snippets WHERE page_id = ${t.id} AND page_sha = '${pg.sha256}'`)).toBe(0);
     expect(await count(dst, "SELECT count(*)::int AS n FROM import_page_swaps")).toBe(0);
     expect(JSON.stringify((await store.loadSnippets(dst, t.id)).map((s) => s.hash))).toBe(own);
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+describe("a second copy of the same edition changes nothing", () => {
+  it("a check the target moved to a newer key is not added again under the source's older key", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const [cl] = await src.sql<{ id: number }>`SELECT id FROM clashes ORDER BY id LIMIT 1`;
+    await store.handCheck(src, cl.id, { action: "not_clash", note: "ruled out" });
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(await count(dst, "SELECT count(*)::int AS n FROM hand_checks")).toBe(1);
+    // the target has since placed its facts by newer rules and moved the check to the key that now fits
+    await dst.sql`UPDATE facts SET value_pos = value_pos + 1`;
+    await dst.sql`
+      UPDATE hand_checks SET pair_key = (
+        SELECT hand_check_key(hand_check_side4(pa.url, fa.quote, fa.value_text, fa.value_pos, fa.value_occ, fa.unit_norm, fa.attribute, fa.scope), hand_check_side4(pb.url, fb.quote, fb.value_text, fb.value_pos, fb.value_occ, fb.unit_norm, fb.attribute, fb.scope))
+        FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id LIMIT 1)`;
+    const snap = async () => JSON.stringify([await dst.sql`SELECT pair_key, kind, note FROM hand_checks ORDER BY id`, await dst.sql`SELECT count(*)::int AS n FROM facts`, await dst.sql`SELECT count(*)::int AS n FROM pairs`, await dst.sql`SELECT count(*)::int AS n FROM clashes`]);
+    const once = await snap();
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(await snap()).toBe(once);
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+
+describe("the script when the publishing answer is lost", () => {
+  it("asks the target, says published, and exits 0", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const a = await serve(src);
+    const b = await serve(dst, { loseLastAnswer: true });
+    const r = await script(a.url, b.url, []);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("reports the copy as published");
+    expect(r.out).not.toContain("The copy stopped");
+    expect(await listBatches(dst)).toMatchObject([{ state: "published" }]);
+    for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+
+describe("abandoning a copy after a landing refresh adopted its staged version", () => {
+  it("keeps the snippets of the version the page now holds", async () => {
+    const src = await filled();
+    const dst = await filled();
+    const [pg] = await src.sql<{ url: string; sha256: string }>`SELECT p.url, p.sha256 FROM pages p WHERE EXISTS (SELECT 1 FROM snippets s WHERE s.page_id = p.id) ORDER BY p.id LIMIT 1`;
+    const [t] = await dst.sql<{ id: number }>`SELECT id FROM pages WHERE url = ${pg.url}`;
+    await dst.sql`UPDATE facts SET page_sha = 'mine' WHERE page_id = ${t.id}`;
+    await dst.sql`UPDATE snippets SET page_sha = 'mine' WHERE page_id = ${t.id}`;
+    await dst.sql`UPDATE pages SET sha256 = 'mine', fetched_at = '2020-01-01'::timestamptz WHERE id = ${t.id}`;
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites, pages: p.tables.pages, snippets: p.tables.snippets } });
+    // a refresh read the page as the staged version before the copy was abandoned
+    await dst.sql`UPDATE pages SET sha256 = ${pg.sha256}, fetched_at = NOW() WHERE id = ${t.id}`;
+    const before = await count(dst, `SELECT count(*)::int AS n FROM snippets WHERE page_id = ${t.id} AND page_sha = '${pg.sha256}'`);
+    expect(before).toBeGreaterThan(0);
+    const [open] = await listBatches(dst);
+    await abandonBatch(dst, open.id);
+    expect(await count(dst, `SELECT count(*)::int AS n FROM snippets WHERE page_id = ${t.id} AND page_sha = '${pg.sha256}'`)).toBe(before);
     await src.close();
     await dst.close();
   }, 120000);

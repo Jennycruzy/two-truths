@@ -449,7 +449,7 @@ export async function saveClash(
  * minute and 100 MB of storage") stay apart because their units sit after different occurrences.
  */
 /** Bumped when the rules that place a fact's own number change; facts placed by older rules are placed again. */
-export const POSITION_VERSION = 2;
+export const POSITION_VERSION = 3;
 
 const SIDE_SQL = (p: string, f: string) => `hand_check_side4(${p}.url, ${f}.quote, ${f}.value_text, ${f}.value_pos, ${f}.value_occ, ${f}.unit_norm, ${f}.attribute, ${f}.scope)`;
 const PAIR_KEY_SQL = `hand_check_key(${SIDE_SQL("pa", "fa")}, ${SIDE_SQL("pb", "fb")})`;
@@ -522,6 +522,24 @@ async function moveChecksToNewKeys(db: Db): Promise<void> {
     UPDATE hand_checks h SET pair_key = m.k3 FROM m
     WHERE m.hid = h.id AND m.rn = 1 AND m.k3 <> h.pair_key
       AND NOT EXISTS (SELECT 1 FROM hand_checks x WHERE x.site_id = h.site_id AND x.pair_key = m.k3)`);
+  // A check that could not move because its new key already holds a check is never left under a key nothing matches: the same
+  // ruling is a duplicate and goes; a different ruling is listed with the conflicts for a person.
+  await rawSql(db, `
+    WITH cur AS (
+      SELECT DISTINCT bf.site_id, bf.k AS k2, ${PAIR_KEY_SQL} AS k3
+      FROM pair_keys_before bf JOIN pairs pr ON pr.id = bf.pair_id
+      JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+      JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id),
+    m AS (
+      SELECT h.id AS hid, h.site_id, h.kind, h.note, h.checked_at, cur.k3,
+             row_number() OVER (PARTITION BY h.id ORDER BY (cur.k3 <> cur.k2), cur.k3) AS rn
+      FROM hand_checks h JOIN cur ON cur.site_id = h.site_id AND cur.k2 = h.pair_key),
+    stuck AS (SELECT m.hid, m.site_id, m.k3, m.kind, m.checked_at FROM m JOIN hand_checks h ON h.id = m.hid WHERE m.rn = 1 AND h.pair_key <> m.k3),
+    conf AS (
+      INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, checked_at)
+      SELECT st.site_id, st.k3, 'a check moved to a new key met a different ruling there', st.kind, st.checked_at
+      FROM stuck st JOIN hand_checks x ON x.site_id = st.site_id AND x.pair_key = st.k3 AND x.kind <> st.kind RETURNING 1)
+    DELETE FROM hand_checks h USING stuck WHERE h.id = stuck.hid`);
   await db.sql`DELETE FROM pair_keys_before`;
 }
 

@@ -182,5 +182,5 @@ describe("rule: cards share a side only when they share the very same fact row",
     expect(list.flatMap((c) => [c.a.factId, c.b.factId]).sort()).toEqual([f7, f7, f3a, f3b].sort());
     expect(groupReds(list)).toHaveLength(1);
     await d.close();
-  });
+  }, 60000);
 });

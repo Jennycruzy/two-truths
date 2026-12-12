@@ -43,6 +43,9 @@ describe("README claims", () => {
     expect(readme).toContain("one that fails after it wrote rows leaves an open copy");
     expect(readme).toContain("the model-call cost and credits");
     expect(readme).toContain("the landing card is kept");
+    expect(readme).toContain("never inside a number");
+    expect(readme).toContain("is not brought again");
+    expect(readme).toContain("reports the copy as published");
     expect(readme).toContain("even when one bucket alone is bigger than a run's budget");
     expect(readme).not.toContain("gives its first part each run");
     expect(readme).not.toContain("where the number sits in the quote");

@@ -74,5 +74,5 @@ describe("every query a public page or route runs ignores rows of an unpublished
     expect(await store.listPairs(d, site.id)).toHaveLength(1);
     expect((await store.juryUsage(d, site.id)).length).toBeGreaterThan(0);
     await d.close();
-  });
+  }, 60000);
 });

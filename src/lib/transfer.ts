@@ -195,7 +195,8 @@ export async function abandonBatch(db: Db, id: number): Promise<boolean> {
     WITH b AS (UPDATE import_batches SET abandoned_at = NOW() WHERE id = ${n} AND published_at IS NULL AND abandoned_at IS NULL RETURNING id, source),
     ${dels},
     s AS (DELETE FROM sites WHERE import_batch = ${n} AND published_at IS NULL AND EXISTS (SELECT 1 FROM b)),
-    ds AS (DELETE FROM snippets x USING import_page_swaps sw WHERE sw.batch_id = ${n} AND x.page_id = sw.page_id AND x.page_sha = sw.row->>'sha256' AND EXISTS (SELECT 1 FROM b)),
+    ds AS (DELETE FROM snippets x USING import_page_swaps sw WHERE sw.batch_id = ${n} AND x.page_id = sw.page_id AND x.page_sha = sw.row->>'sha256'
+              AND NOT EXISTS (SELECT 1 FROM pages cp WHERE cp.id = x.page_id AND cp.sha256 = x.page_sha) AND EXISTS (SELECT 1 FROM b)),
     dw AS (DELETE FROM import_page_swaps WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b)),
     l AS (DELETE FROM import_locks WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b))
     SELECT (SELECT count(*) FROM b)::int AS n, (SELECT source FROM b) AS source`);
@@ -326,7 +327,9 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
         if (bad.n > 0) throw new TransferError(422, `${bad.n} rows in ${name} point at a row that was not copied before them; nothing in ${name} was copied`);
       }
       const list = cols.filter((c) => c !== "id").map((c) => `"${c}"`).join(", ");
-      const fresh = `WHERE NOT mapped.src_skipped${t.match ? ` AND NOT EXISTS (SELECT 1 FROM ${name} t WHERE ${sameRow(t, "t", "mapped")})` : ""}`;
+      // A check this source already brought is not brought again, even when the target has moved it to a newer key since.
+      const seen = name === "hand_checks" ? " AND NOT EXISTS (SELECT 1 FROM imported_checks ic WHERE ic.source = (SELECT source FROM cfg) AND ic.site_id = mapped.site_id AND ic.pair_key = mapped.pair_key)" : "";
+      const fresh = `WHERE NOT mapped.src_skipped${seen}${t.match ? ` AND NOT EXISTS (SELECT 1 FROM ${name} t WHERE ${sameRow(t, "t", "mapped")})` : ""}`;
       const conflict = t.key.join() === "id" ? "ON CONFLICT DO NOTHING" : `ON CONFLICT (${t.key.join(", ")}) DO NOTHING`;
       const [ins] = await query<{ n: number }>(
         db,
@@ -334,6 +337,9 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
         [source, json],
       );
       const [sk] = await query<{ n: number }>(db, `WITH ${m.cte} SELECT count(*)::int AS n FROM mapped WHERE src_skipped`, [source, json]);
+      if (name === "hand_checks") {
+        await query(db, `WITH ${m.cte} INSERT INTO imported_checks (source, site_id, pair_key) SELECT (SELECT source FROM cfg), mapped.site_id, mapped.pair_key FROM mapped ON CONFLICT DO NOTHING`, [source, json]);
+      }
       result.inserted[name] = ins.n;
       result.skipped[name] = sk.n;
       result.existing[name] = rows.length - ins.n - sk.n;

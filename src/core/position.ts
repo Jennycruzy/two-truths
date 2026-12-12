@@ -70,7 +70,8 @@ function unitScore(after: string, token: string, f: PlaceInput): number {
   return 0;
 }
 
-const wordsOf = (s: string) => (s.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((w) => !["that", "this", "with", "from", "their", "which", "each", "plan", "tier"].includes(w));
+const SKIP = new Set(["that", "this", "with", "from", "their", "which", "each", "plan", "tier", "the", "and", "for", "per", "are", "its", "all", "any", "can", "not", "use", "too", "has", "have", "was", "you", "one"]);
+const wordsOf = (s: string) => (s.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !SKIP.has(w));
 
 /** The words of a header cell or a scope, case-folded; a column matches a scope by whole words, never by part of one ("pro" is not "production"). */
 const tokensOf = (t: string): string[] => (t.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
@@ -89,6 +90,11 @@ function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: bool
   let pick = scored.filter((h) => h.score === best).map((h) => h.at);
   if (pick.length === 1) return { spots: pick, settled: true };
 
+  // the number written as the fact wrote it ("125k" against "125,000") when only one place is written that way
+  const written = f.valueText.replace(/\s+/g, "").toLowerCase();
+  const literal = pick.filter((at) => nq.slice(at).replace(/\s+/g, "").startsWith(written));
+  if (literal.length === 1) return { spots: literal, settled: true };
+
   // a table row: the cell under the column the fact's scope names
   const cells = nq.split(" | ");
   const header = (f.tableHeader ?? "").toLowerCase().split(" | ").map((c) => c.trim());
@@ -96,36 +102,38 @@ function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: bool
   if (cells.length > 1 && header.length === cells.length && scope) {
     const byColumn = pick.filter((at) => {
       const h = header[cellIndex(nq, at)] ?? "";
-      return h !== "" && (h === scope || tokensOf(h).every((t) => tokensOf(scope).includes(t)));
+      if (h === "") return false;
+      const [ht, st] = [tokensOf(h), tokensOf(scope)];
+      // whole words, either way round: scope "Free" under "Free plan", or header "Pro" under scope "Pro plan limits"
+      return h === scope || (st.length > 0 && st.every((t) => ht.includes(t))) || (ht.length > 0 && ht.every((t) => st.includes(t)));
     });
     if (byColumn.length === 1) return { spots: byColumn, settled: true };
     if (byColumn.length > 1) pick = byColumn;
   }
 
-  // prose: a number's own words are the ones in its own clause (clauses end at "," ";" "." and, while, whereas, but, or a table
-  // cell), and the subject usually comes before the value, so words before the number rank first
-  const words = [...new Set([...wordsOf(f.attribute), ...wordsOf(f.subject ?? "")])];
-  const cuts = [...nq.matchAll(/[,;.|]|\b(?:and|while|whereas|but)\b/g)].map((m) => m.index!);
+  // prose: inside its own clause (clauses end at "," ";" "." and, while, whereas, but or a table cell; never inside a number such as
+  // "125,000" or "2.5"), the fact's own attribute and scope words decide, whether they come before or after the number. A word
+  // that stands in every candidate's clause (a subject both clauses share) carries no weight. The subject's words are asked only
+  // when the attribute and scope leave the choice open.
+  const cuts = [...nq.matchAll(/[;|]|(?<!\d)[,.]|[,.](?!\d)|\b(?:and|while|whereas|but)\b/g)].map((m) => m.index!);
   const clauseOf = (i: number) => cuts.filter((c) => c < i).length;
-  const own = pick.map((at) => {
-    const c = clauseOf(at);
-    let before = 0;
-    let after = 0;
-    for (const w of words) {
-      for (const m of nq.matchAll(new RegExp(`\\b${w}`, "g"))) {
-        if (clauseOf(m.index!) !== c) continue;
-        if (m.index! < at) before++;
-        else after++;
-      }
-    }
-    return { at, before, after };
-  });
-  if (own.some((o) => o.before + o.after > 0)) {
-    const score = (o: { before: number; after: number }) => (o.before > 0 ? 1000 + o.before : 0) + o.after;
-    const top = Math.max(...own.map(score));
-    const winners = own.filter((o) => score(o) === top);
-    if (winners.length === 1) return { spots: [winners[0].at], settled: true };
-    pick = winners.map((o) => o.at);
+  // a label that opens the sentence ("Free plan: ...") speaks for every clause after it, so its words tell the clauses apart by nothing
+  const colon = nq.indexOf(":");
+  const label = colon >= 0 && colon < Math.min(...pick) ? nq.slice(0, colon) : "";
+  const inClause = (w: string, c: number) => [...nq.matchAll(new RegExp(`\\b${w}`, "g"))].some((m) => clauseOf(m.index!) === c);
+  const clauses = pick.map(clauseOf);
+  const decide = (words: string[]): number[] | null => {
+    const told = words.filter((w) => !new RegExp(`\\b${w}`).test(label) && !clauses.every((c) => inClause(w, c)));
+    const score = clauses.map((c) => told.filter((w) => inClause(w, c)).length);
+    const top = Math.max(0, ...score);
+    if (top === 0) return null;
+    const winners = pick.filter((_, i) => score[i] === top);
+    return winners;
+  };
+  const own = decide(wordsOf(f.attribute)) ?? decide(wordsOf(f.scope ?? "")) ?? decide(wordsOf(f.subject ?? ""));
+  if (own) {
+    if (own.length === 1) return { spots: own, settled: true };
+    pick = own;
   }
   return { spots: pick, settled: false };
 }

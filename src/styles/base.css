@@ -160,3 +160,15 @@ time {
     navigation: none;
   }
 }
+
+/* Netlify puts its badge in an iframe fixed to the bottom of the window. On a phone that covers the text under it, so there it is
+   placed at the end of the page, in the flow, and never over content. */
+@media (max-width: 760px) {
+  #nl-badge-frame,
+  #nl-hud-frame {
+    position: static !important;
+    display: block !important;
+    margin: 0 0 0 auto !important;
+    max-width: 100% !important;
+  }
+}

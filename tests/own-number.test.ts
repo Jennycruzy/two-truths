@@ -309,3 +309,97 @@ describe("migration 0023 can be run again", () => {
     await d.close();
   }, 30000);
 });
+
+describe("the fact's own words in its own clause decide, and a number is never split", () => {
+  const norm = (value: string, unit: string, attribute: string) => normaliseFactValue(value, unit, attribute)?.unit ?? null;
+  const fact = (quote: string, attribute: string, value: string, unit: string, extra: Partial<Parameters<typeof placeFacts>[0][number]> = {}) => ({ quote, valueText: value, unit, unitNorm: norm(value, unit, attribute), attribute, ...extra });
+  const nth = (q: string, needle: string, n: number) => { let i = -1; for (let k = 0; k <= n; k++) i = q.toLowerCase().indexOf(needle, i + 1); return i + 1; };
+  const both = (a: ReturnType<typeof fact>, b: ReturnType<typeof fact>, pa: number, pb: number) => {
+    expect(placeFacts([a, b])).toEqual([{ pos: pa, occ: 0 }, { pos: pb, occ: 0 }]);
+    expect(placeFacts([b, a])).toEqual([{ pos: pb, occ: 0 }, { pos: pa, occ: 0 }]);
+  };
+
+  it("a sentence-initial subject does not take the first number from the second clause's own attribute", () => {
+    const q = "The limit is 10 seconds for synchronous functions. It is 10 seconds for scheduled functions too.";
+    both(fact(q, "synchronous function timeout", "10", "seconds", { subject: "The limit" }), fact(q, "scheduled function timeout", "10", "seconds", { subject: "The limit" }), nth(q, "10 seconds", 0), nth(q, "10 seconds", 1));
+  });
+  it("a shared subject label carries no weight: logs and metrics under Free plan", () => {
+    const q = "Free plan: 100 MB for logs and 100 MB for metrics";
+    both(fact(q, "logs", "100", "MB", { subject: "Free plan" }), fact(q, "metrics", "100", "MB", { subject: "Free plan" }), nth(q, "100 mb", 0), nth(q, "100 mb", 1));
+  });
+  it("bandwidth and storage in one sentence, in either order", () => {
+    const q = "Netlify gives 100 GB of bandwidth and 100 GB of storage";
+    both(fact(q, "bandwidth", "100", "GB", { subject: "Netlify" }), fact(q, "storage", "100", "GB", { subject: "Netlify" }), nth(q, "100 gb", 0), nth(q, "100 gb", 1));
+  });
+  it("125k and 125,000: the comma inside a number is not a clause boundary, and the number is found as the fact wrote it", () => {
+    const q = "Free: 125k requests and 125,000 requests on Pro";
+    both(fact(q, "requests", "125k", "requests", { scope: "Free" }), fact(q, "requests", "125,000", "requests", { scope: "Pro" }), nth(q, "125k", 0), nth(q, "125,000", 0));
+  });
+  it("a decimal such as 2.5 does not end a clause", () => {
+    const q = "Logs keep 2.5 days of data, metrics keep 2.5 days of data";
+    both(fact(q, "logs", "2.5", "days"), fact(q, "metrics", "2.5", "days"), nth(q, "2.5", 0), nth(q, "2.5", 1));
+  });
+  it("Free and Pro columns settle by whole header word: scope Free under Free plan, Pro under Pro plan", () => {
+    const q = "Retention | 7 days | 7 days | 7 days";
+    const header = "Feature | Free plan | Production plan | Pro plan";
+    const free = fact(q, "retention", "7", "days", { scope: "Free", tableHeader: header });
+    const pro = fact(q, "retention", "7", "days", { scope: "Pro", tableHeader: header });
+    expect(placeFacts([free])[0]).toEqual({ pos: nth(q, "7 days", 0), occ: 0 });
+    expect(placeFacts([pro])[0]).toEqual({ pos: nth(q, "7 days", 2), occ: 0 });
+  });
+  it("two facts nothing separates stay marked", () => {
+    const q = "Free plan: 100 MB and 100 MB";
+    expect(placeFacts([fact(q, "alpha", "100", "MB", { scope: "Free plan" })])[0].occ).toBe(-1);
+  });
+  it("attack: random sentences, a shared subject up front, two clauses with their own attribute word, numbers with commas and decimals", () => {
+    let seed = 99;
+    const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const nums = ["10", "2.5", "1,000", "125,000", "30"];
+    const things = ["synchronous", "scheduled", "background", "interactive", "metrics", "traces"];
+    const glue = [", and ", "; ", ". It is ", " and ", " while ", ", but "];
+    for (let i = 0; i < 300; i++) {
+      const n = nums[rnd(nums.length)];
+      const a = things[rnd(3)];
+      const b = things[3 + rnd(3)];
+      const q = `The limit is ${n} seconds for ${a} functions${glue[rnd(glue.length)]}${n} seconds for ${b} functions too`;
+      const fa = fact(q, `${a} function timeout`, n, "seconds", { subject: "The limit" });
+      const fb = fact(q, `${b} function timeout`, n, "seconds", { subject: "The limit" });
+      const first = q.indexOf(n) + 1;
+      const second = q.lastIndexOf(n) + 1;
+      both(fa, fb, first, second);
+    }
+  });
+});
+
+describe("a ruling is never left under a key nothing matches", () => {
+  it("when its new key already holds a different ruling, it is listed with the conflicts, not orphaned", async () => {
+    const d = await testDb();
+    const t = await sharedNumber(d);
+    await store.handCheck(d, t.mb, { action: "not_clash", note: "ruled out" });
+    const [{ k: keyNow }] = await d.sql<{ k: string }>`SELECT pair_key AS k FROM hand_checks`;
+    await d.sql`UPDATE facts SET value_pos = value_pos + 1, pos_version = 1`;
+    const [{ stale }] = await d.sql<{ stale: string }>`
+      SELECT hand_check_key(hand_check_side4(pa.url, fa.quote, fa.value_text, fa.value_pos, fa.value_occ, fa.unit_norm, fa.attribute, fa.scope), hand_check_side4(pb.url, fb.quote, fb.value_text, fb.value_pos, fb.value_occ, fb.unit_norm, fb.attribute, fb.scope)) AS stale
+      FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.id = ${t.mbPair}`;
+    // the old key holds the ruling out; the new key already holds a confirmation
+    await d.sql`UPDATE hand_checks SET pair_key = ${stale}`;
+    await d.sql`INSERT INTO hand_checks (site_id, pair_key, kind) VALUES (${t.site}, ${keyNow}, 'confirm')`;
+    await store.backfillValuePositions(d);
+    const rows = await d.sql<{ pair_key: string; kind: string }>`SELECT pair_key, kind FROM hand_checks`;
+    expect(rows).toEqual([{ pair_key: keyNow, kind: "confirm" }]);
+    const conflicts = await d.sql<{ kind: string; pair_key: string }>`SELECT kind, pair_key FROM hand_check_conflicts`;
+    expect(conflicts).toEqual([{ kind: "not_clash", pair_key: keyNow }]);
+    await d.close();
+  }, 30000);
+  it("a ruling that moved is the one the card reads, and facts are placed again once per version", async () => {
+    const d = await testDb();
+    const t = await sharedNumber(d);
+    await store.handCheck(d, t.mb, { action: "not_clash", note: "x" });
+    await d.sql`UPDATE facts SET pos_version = 2`;
+    expect(await store.backfillValuePositions(d)).toBeGreaterThan(0);
+    expect(await store.backfillValuePositions(d)).toBe(0);
+    expect((await t.list()).find((c) => c.id === t.mb)).toMatchObject({ checkedNotClash: true });
+    expect((await d.sql`SELECT 1 FROM hand_checks`).length).toBe(1);
+    await d.close();
+  }, 30000);
+});

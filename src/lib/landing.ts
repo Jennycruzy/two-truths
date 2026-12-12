@@ -198,7 +198,7 @@ async function readAndStore(db: Db, fetchOpts: FetchOptions, runId: number): Pro
                          value_text, value_hi, value_norm_hi, qualifier, dimension)
       SELECT page_id, sha, 'Netlify Database', attribute, 'Free plan', days, 'days', norm_lo, unit_norm, quote, "offset", 'code',
              days::text, days, norm_hi, 'exact', dimension FROM input
-      ON CONFLICT (page_sha, model, quote, attribute, COALESCE(scope, ''), COALESCE(value_text, '')) DO UPDATE SET value_num = EXCLUDED.value_num
+      ON CONFLICT (page_sha, model, quote, attribute, COALESCE(scope, ''), COALESCE(value_text, '')) DO UPDATE SET value_num = EXCLUDED.value_num, import_batch = NULL
       RETURNING id, page_id
     ), fe AS (
       INSERT INTO featured (slot, fact_id, shown)
