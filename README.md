@@ -22,35 +22,36 @@ The site is built with Astro and deployed on Netlify. Tests use Vitest.
 
 ## How a check runs
 
-1. **Read.** The site's `llms.txt` and sitemap list the pages. Each page is read as Markdown when the site serves a `.md` copy, as HTML when it does not (`robots.txt` is followed, four pages at a time, with a pause between requests). A page that cannot be read is stored as `not_read` with a plain reason: not found, server error, blocked by robots.txt, timed out, too large, not text, or no text in the markup. A page whose text hash has not changed is never processed again.
-2. **Filter.** Only the sentences, list items and table rows that can hold a hard fact go on: a number beside a unit, a price, a rate, a percentage, a limit word, or "unlimited". Each one keeps its heading path and, for a table row, its header. Lines in a code block or transcript that name a limit and its number (`250-SIZE 5242880`) are kept too, and a bare number in a list under a lead-in such as "Limits:" keeps that lead-in. Grids made from `div`s are read as rows.
-3. **Extract.** A model returns each fact as strict JSON: subject, attribute, scope, value, unit and the quote it came from. Code throws away any fact whose quote is not word for word on the page or whose value is not in its quote. When the text holds a figure that no returned fact covers, the model is asked once more about just that figure. Every answer is cached by page hash, snippet hash and model, so nothing is sent twice.
-4. **Pair.** Code lines up facts about the same thing (subject, attribute, scope, what the number is per), converts units (sizes to bytes, durations to seconds, rates to a count per second, prices to dollars), compares values, ranges, "up to" and "unlimited", and keeps the pairs that differ. A pair of 10 MB and 10 MiB is marked as unit wording, not as a clash.
+1. **Read.** The site's `llms.txt` and sitemap list the pages. Each page is read as Markdown when the site serves a `.md` copy, as HTML when it does not (`robots.txt` is followed, four pages at a time, with a pause between requests). A page that cannot be read is stored as `not_read` with a plain reason. A page whose text hash has not changed is never processed again.
+2. **Filter.** Only the sentences, list items and table rows that can hold a hard fact go on: a number beside a unit, a price, a rate, a percentage, a limit word, or "unlimited". Each keeps its heading path and table header. Limit lines inside code blocks and transcripts are kept, and grids made from `div`s are read as rows.
+3. **Extract.** A model returns each fact as strict JSON: subject, attribute, scope, value, unit and the quote it came from. Code throws away any fact whose quote is not word for word on the page or whose value is not in its quote. Every answer is cached by page hash, snippet hash and model.
+4. **Pair.** Code lines up facts about the same thing, converts units (sizes to bytes, durations to seconds, rates to a count per second, prices to dollars), compares values, ranges, "up to" and "unlimited", and keeps the pairs that differ. A wider candidate stage adds pairs that name the same property in different words ("retention period" and "metrics data available"), through a small synonym map and the page address.
+5. **Jury.** Claude Haiku 5.5, GPT 5.4 nano and Gemini 3.5 Flash-Lite each get both quotes with their page, headings and table header, and answer `{same_fact, same_scope, conflict, reason}` as strict JSON. Every vote is stored with its time and tokens, and cached by the pair's content, so the same pair is never asked twice.
+6. **Red card.** A pair is red only when both quotes are verbatim on their pages (code), the values differ (code), and at least two of the three models say same fact, same scope and conflict. Three of three is strong. Every other pair that passed the code checks is grey, shown collapsed as "worded differently or different scope". Red cards get one replacement sentence worded as "make these agree", for the side fewer pages agree with. The hand-check flag is never set by the engine.
 
-On docs.netlify.com this reads 450 pages (105 from `llms.txt`, 441 from the sitemap, 450 together), 450 read and none unreadable. The filter keeps 1,027 snippets and 148,208 of the 2,677,957 characters, about 1 character in 18. Extraction returns 1,640 facts for 172 pages with snippets, and the pairer lists 214 pairs, among them the Free-plan database backup retention (3 days on the backup and billing pages, 7-day on the credit-based plans page), both quoted and linked.
+## Results
+
+On docs.netlify.com the engine reads 450 pages (105 from `llms.txt`, 441 from the sitemap, 450 together) and all 450 are read. The filter keeps 1,027 snippets and 148,208 of the 2,677,957 characters, about 1 character in 18. Extraction returns 1,640 facts. The pairer lists 226 pairs (94 strict, 120 loose, 12 candidates) and the jury sorts them into 5 red cards (3 strong) and 221 grey.
+
+The first red card is the one on the home page: Free-plan database backup retention is 3 days on the backup and billing pages and 7 days on the credit-based plans page. All three models agree. Each red card on the check page shows both quotes with links, the three votes with a one-line reason each, who decided what, and the fix sentence.
 
 ## Checked against real docs
 
-`tests/fixtures/answer-key` holds the real text of 29 pages behind 16 contradictions that were found by hand in public docs (13 on live pages, 3 that were fixed after they were reported and are kept as web-archive copies from before the fix), plus 10 look-alike pairs that are not contradictions (different plans, different products, "up to" against an exact number). Each page file is the bytes as fetched, compressed; `key.json` says where and when it was fetched and gives the two quotes for every clash. The recordings next to it are the model's real answers, made once through a deploy preview and replayed offline, so the test makes no model call.
+`tests/fixtures/answer-key` holds the real text of 29 pages behind 16 contradictions found by hand in public docs (13 on live pages, 3 fixed after they were reported and kept as web-archive copies from before the fix), plus 10 look-alike pairs that are not contradictions (different plans, different products, "up to" against an exact number). Each page file is the bytes as fetched, compressed. The recordings next to it are the models' real answers, made once through a deploy preview and replayed offline, so `npm test` makes no model call and prints the numbers.
 
-`npm test` prints the result:
+| Stage | Clashes found (in scope) | False alarms |
+|---|---|---|
+| Pair stage (strict, loose and candidate) | 14 of 14 | 0 of 10 |
+| Red cards (two of three models agree) | 9 of 14 | 0 of 10 |
 
-| | |
-|---|---|
-| Clashes found | 12 of 16 |
-| False alarms | 0 of 10 |
+Of the 80 pairs and candidates the key produces, the jury makes 16 red and 64 grey. Four of the 16 reds match no entry in the key: two are the same SMTP pair listed twice, one is the Netlify retention pair, and one is a PostHog price tier pair that is probably a false red.
 
-The four it does not find, and why:
+Cost: reading all of docs.netlify.com took 309 calls (521,962 tokens in, 535,951 out). The jury, its prompt checks on the key and the fix sentences took 1,498 more calls, about $0.35 or 64 credits (the gateway rate is 180 credits to the dollar). The check page shows what the jury and fix wording cost for the last site: 29 credits for Netlify. To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://<preview> PROBE_TOKEN=... node scripts/record-fixtures.ts` and `node scripts/record-jury.ts`.
 
-- **Cloudflare, Vectorize on Workers Free.** One page says "only available on the Workers paid plan", the other lists Free and Paid. There is no number in either sentence, and the filter keeps only text with a hard value.
-- **Fly.io, the Heroku guide.** The guide's $3.44 for a database server is stale; showing that takes arithmetic (a Machine at $2.19 plus 10 GB of volume at $0.15), and the two facts are about different things.
-- **Railway, metrics retention.** The model words the same measure two ways ("retention period" and "metrics data available") that share no word.
-- **Temporal Cloud retention.** The table says "Temporal Cloud" and the limits page says "Namespace"; the scope "Temporal Cloud" appears only in the page title.
+## Limits
 
-Changes made after the first replay (7 of 16, 2 of 10): a number over a counted noun (`50/request`) passes the filter; the pairer compares counts named with and without their noun (`subrequests per request` and `per request`), reads `requests per 10 seconds` as a rate, treats volume tiers such as "above 1 million" and "1,000,001 – 2,000,000" as one scope when they overlap, pairs facts that share a subject and a scope but word the attribute differently, no longer treats `Workers Free` and `Workers Paid` as one scope because they share a word, skips a general rule when its quote names an exception, and keeps "storage per account" apart from "storage per object". The misses above are what was left.
-
-To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://<preview> PROBE_TOKEN=... node scripts/record-fixtures.ts [page-id ...]`.
-
-## Cost
-
-Facts are extracted with `claude-haiku-5-5` through Netlify AI Gateway. Reading all of docs.netlify.com took 309 calls, 521,962 tokens in and 535,951 out: about $0.32, or 58 credits (the gateway rate is 180 credits to the dollar). That includes recording the answer-key pages.
+- Wording-only contradictions with no number (Vectorize on the Free plan) are out of scope: the engine compares hard values.
+- A clash that needs arithmetic (a Machine plus a volume adding up to a price) is out of scope.
+- Five in-scope clashes are found by the pair stage but stay grey: two pages of Cloudflare script size limits that the models judge to be different measures, the Railway Hobby replica count (the pricing card names no plan), Railway metrics retention, the Clerk request rate and the Temporal retention range (the models read a range as containing the other). They are listed, not red.
+- Two of the five Netlify red cards are two-of-three votes, and one of them looks like a list of options read as a clash; red means "the rule was met", not "hand-checked".
+- Facts the model leaves out are not compared. A follow-up pass asks again about figures no fact covers, which closed the Netlify gap, but it is not a guarantee.
