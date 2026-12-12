@@ -9,6 +9,8 @@ import { parseMarkdown } from "../src/core/markdown.ts";
 import { layoutPage } from "../src/core/page.ts";
 import { buildSnippets, type Snippet } from "../src/core/snippets.ts";
 import { sha256Hex } from "../src/core/text.ts";
+import type { PairCandidate, PairFact } from "../src/core/pair.ts";
+import { decide, JURY_MEMBERS, pairHash, type JuryPair, type JurySide, type Verdict, type Vote } from "../src/core/jury.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "tests", "fixtures", "answer-key");
 
@@ -41,6 +43,9 @@ export interface Clash {
   b: Side;
   report?: string;
   note?: string;
+  /** False for a clash the engine is not built to find (no number in it, or it needs arithmetic). */
+  inScope: boolean;
+  outOfScopeReason?: string;
 }
 
 export interface FalseAlarm {
@@ -140,6 +145,7 @@ export async function replayAll(key: AnswerKey = loadKey()): Promise<Replayed> {
     }
     total.rejected.quote_not_on_page += result.stats.rejected.quote_not_on_page;
     total.rejected.value_not_in_quote += result.stats.rejected.value_not_in_quote;
+    const snippetOf = new Map(page.snippets.map((sn) => [sn.hash, sn]));
     for (const f of result.facts) {
       facts.push({
         id: nextId++,
@@ -153,6 +159,10 @@ export async function replayAll(key: AnswerKey = loadKey()): Promise<Replayed> {
         quote: f.quote,
         norm: f.norm,
         snippet: f.snippetHash,
+        pageTitle: page.title ?? undefined,
+        pageUrl: page.url,
+        headingPath: snippetOf.get(f.snippetHash)?.headingPath ?? [],
+        tableHeader: snippetOf.get(f.snippetHash)?.tableHeader,
       });
     }
   }
@@ -170,4 +180,42 @@ export function matchesSide(fact: PairFact, side: Side): boolean {
 
 export function pairMatches(pair: { a: PairFact; b: PairFact }, x: Side, y: Side): boolean {
   return (matchesSide(pair.a, x) && matchesSide(pair.b, y)) || (matchesSide(pair.a, y) && matchesSide(pair.b, x));
+}
+
+// ---- The jury, replayed ----------------------------------------------------------------------
+
+export function toJurySide(f: PairFact): JurySide {
+  return {
+    url: f.pageUrl ?? f.pageKey, title: f.pageTitle ?? null, headingPath: f.headingPath ?? [], tableHeader: f.tableHeader,
+    quote: f.quote, subject: f.subject, attribute: f.attribute, scope: f.scope, value: f.valueText, unit: f.unit,
+  };
+}
+
+export const toJuryPair = (p: { a: PairFact; b: PairFact }): JuryPair => ({ a: toJurySide(p.a), b: toJurySide(p.b) });
+
+/** The pairs a jury is asked about: values differ, and not a pair that only words the same value in other units. */
+export const juryCandidates = (pairs: PairCandidate[]): PairCandidate[] => pairs.filter((p) => p.kind === "differs");
+
+export interface JuryRecording {
+  recordedAt: string;
+  members: string[];
+  entries: Record<string, { votes: Record<string, { vote: Vote | null; error: string | null; tokensIn: number; tokensOut: number; ms: number }> }>;
+}
+
+export const juryRecordingPath = () => join(ROOT, "jury.json");
+
+export function loadJuryRecording(): JuryRecording | null {
+  try {
+    return JSON.parse(readFileSync(juryRecordingPath(), "utf8")) as JuryRecording;
+  } catch {
+    return null;
+  }
+}
+
+/** The verdict the recorded votes give a pair, or null when the recording has no votes for it. */
+export function replayVerdict(rec: JuryRecording, pair: JuryPair): (Verdict & { votes: (Vote | null)[] }) | null {
+  const entry = rec.entries[pairHash(pair)];
+  if (!entry) return null;
+  const votes = JURY_MEMBERS.map((m) => entry.votes[m.id]?.vote ?? null);
+  return { ...decide(votes), votes };
 }

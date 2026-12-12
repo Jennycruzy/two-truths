@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPairs, tokens, type PairFact } from "../src/core/pair.ts";
+import { findPairs, minoritySide, tokens, type PairFact } from "../src/core/pair.ts";
 import { normaliseFactValue } from "../src/core/units.ts";
 
 let n = 0;
@@ -283,5 +283,75 @@ describe("tokens", () => {
     expect([...tokens("databases")]).toEqual(["database"]);
     expect([...tokens("processes")]).toEqual(["process"]);
     expect([...tokens("branches boxes")]).toEqual(["branch", "box"]);
+  });
+});
+
+describe("findPairs: the candidate stage", () => {
+  const withCandidates = (...fs: PairFact[]) => findPairs(fs, { levels: ["strict", "loose", "candidate"] });
+
+  it("lines up retention on one page with data available on another through the synonym map", () => {
+    const r = withCandidates(
+      fact({ pageKey: "a", pageTitle: "Observability", subject: "Metrics", attribute: "retention period", scope: "", value: "90", unit: "days" }),
+      fact({ pageKey: "b", pageTitle: "Metrics", subject: "Metrics", attribute: "metrics data available", scope: "each project", value: "30", unit: "days" }),
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0].level).toBe("candidate");
+  });
+
+  it("is not listed unless asked for", () => {
+    expect(pairs(
+      fact({ pageKey: "a", subject: "Metrics", attribute: "retention period", scope: "", value: "90", unit: "days" }),
+      fact({ pageKey: "b", subject: "Metrics", attribute: "metrics data available", scope: "each project", value: "30", unit: "days" }),
+    )).toEqual([]);
+  });
+
+  it("links a subject that is a place a setting lives (Namespace) to the product named in the page address", () => {
+    const r = withCandidates(
+      fact({ pageKey: "a", pageUrl: "https://docs.temporal.io/evaluate/features", subject: "Temporal", attribute: "application state retention", scope: "Temporal Cloud", value: "30-90", unit: "days" }),
+      fact({ pageKey: "b", pageUrl: "https://docs.temporal.io/cloud/limits", subject: "Namespace", attribute: "retention period range", scope: "", value: "1-90", unit: "days" }),
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0].level).toBe("candidate");
+  });
+
+  it("does not link a place-name subject to a different product", () => {
+    expect(withCandidates(
+      fact({ pageKey: "a", pageUrl: "https://docs.one.test/features", subject: "Postgres", attribute: "retention", scope: "", value: "30", unit: "days" }),
+      fact({ pageKey: "b", pageUrl: "https://docs.two.test/limits", subject: "Namespace", attribute: "retention period", scope: "", value: "1-90", unit: "days" }),
+    )).toEqual([]);
+  });
+
+  it("does not pair two named scopes that differ, and does not pair a different property", () => {
+    expect(withCandidates(
+      fact({ pageKey: "a", subject: "Metrics", attribute: "retention period", scope: "Free plan", value: "90", unit: "days" }),
+      fact({ pageKey: "b", subject: "Metrics", attribute: "data available", scope: "Enterprise", value: "30", unit: "days" }),
+    )).toEqual([]);
+    expect(withCandidates(
+      fact({ pageKey: "a", subject: "Metrics", attribute: "request timeout", scope: "", value: "90", unit: "days" }),
+      fact({ pageKey: "b", subject: "Metrics", attribute: "data available", scope: "", value: "30", unit: "days" }),
+    )).toEqual([]);
+  });
+
+  it("still keeps strict pairs strict", () => {
+    const r = withCandidates(
+      fact({ pageKey: "a", value: "3", unit: "days" }),
+      fact({ pageKey: "b", value: "7", unit: "days" }),
+    );
+    expect(r[0].level).toBe("strict");
+  });
+});
+
+describe("minoritySide", () => {
+  it("picks the side fewer other pages agree with", () => {
+    const x = fact({ pageKey: "backup", value: "3", unit: "days" });
+    const y = fact({ pageKey: "plans", value: "7", unit: "days" });
+    const third = fact({ pageKey: "billing", value: "3", unit: "days" });
+    expect(minoritySide([x, y, third], { a: x, b: y })).toBe("b");
+    expect(minoritySide([x, y, third], { a: y, b: x })).toBe("a");
+  });
+  it("returns b on a tie", () => {
+    const x = fact({ pageKey: "a", value: "3", unit: "days" });
+    const y = fact({ pageKey: "b", value: "7", unit: "days" });
+    expect(minoritySide([x, y], { a: x, b: y })).toBe("b");
   });
 });

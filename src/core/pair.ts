@@ -17,10 +17,18 @@ export interface PairFact {
   norm: NormQuantity | null;
   /** The snippet the fact came from. Two facts from one snippet are never paired. */
   snippet?: string;
+  /** The title of the page the fact is on. Stands in for a scope the fact does not name. */
+  pageTitle?: string;
+  /** The address of the page, when pageKey is not the address. */
+  pageUrl?: string;
+  /** Where in the page the quote sits, and the header of its table: context for the jury. */
+  headingPath?: string[];
+  tableHeader?: string;
 }
 
 export type PairKind = "differs" | "unit_wording";
-export type MatchLevel = "strict" | "loose";
+/** strict and loose are lined up by wording; a candidate is lined up only through a small synonym map and page titles, and is left to the jury. */
+export type MatchLevel = "strict" | "loose" | "candidate";
 
 export interface PairCandidate {
   a: PairFact;
@@ -187,9 +195,76 @@ function related(a: Prepared, b: Prepared): { level: MatchLevel; why: string } |
 }
 
 export interface FindPairsOptions {
-  /** Keep only candidates of these levels. Default: both. */
+  /** Keep only candidates of these levels. Default: strict and loose. */
   levels?: MatchLevel[];
 }
+
+/** Words that name the same property in docs: how long data is kept, and what the data is. */
+const SAME_PROPERTY: Record<string, string> = {
+  retention: "retention", kept: "retention", retained: "retention", retain: "retention", keep: "retention", stored: "retention",
+  store: "retention", available: "retention", availability: "retention", history: "retention", ttl: "retention", expire: "retention",
+  expiry: "retention", expiration: "retention", lifetime: "retention",
+  metric: "metrics", metrics: "metrics", data: "metrics", observability: "metrics",
+  timeout: "timeout", timeouts: "timeout", duration: "timeout",
+};
+/** Words too general to say what a fact is about. */
+const FILLER = new Set(["period", "range", "window", "time", "length", "span", "data", "type"]);
+
+function propertyWords(attribute: string): Set<string> {
+  const out = new Set<string>();
+  for (const w of words(attribute)) {
+    const mapped = SAME_PROPERTY[w] ?? SAME_PROPERTY[stem(w)];
+    if (mapped) out.add(mapped);
+    else if (!STOPWORDS.has(w) && !FILLER.has(w) && !/^\d+$/.test(w)) out.add(stem(w));
+  }
+  return out;
+}
+
+/** The properties both attributes name through the synonym map, leaving out words that carry no property of their own. */
+function sharedProperty(a: string, b: string): boolean {
+  const pa = propertyWords(a);
+  const pb = propertyWords(b);
+  const named = new Set(Object.values(SAME_PROPERTY));
+  for (const w of pa) if (pb.has(w) && named.has(w) && w !== "metrics") return true;
+  return false;
+}
+
+/** Facts the wording rules did not line up, but that name the same property of the same thing. A model decides these. */
+function candidateRelated(a: Prepared, b: Prepared): { level: MatchLevel; why: string } | null {
+  if (!sharedProperty(a.fact.attribute, b.fact.attribute)) return null;
+  if (a.polarity.size > 0 && b.polarity.size > 0 && intersectionSize(a.polarity, b.polarity) === 0) return null;
+  if (a.per.size > 0 && b.per.size > 0 && intersectionSize(a.per, b.per) === 0) return null;
+
+  const ta = tokens(a.fact.pageTitle ?? "", TITLE_STOP);
+  const tb = tokens(b.fact.pageTitle ?? "", TITLE_STOP);
+  const subjectOk =
+    a.subject.size === 0 ||
+    b.subject.size === 0 ||
+    isContained(a.subject, b.subject) ||
+    isContained(b.subject, a.subject) ||
+    jaccard(a.subject, b.subject) >= 0.5 ||
+    // "Metrics" on a page titled for metrics; "Temporal" on a page titled for Temporal Cloud.
+    isContained(a.subject, tb) || isContained(b.subject, ta) ||
+    // "Namespace", "project" and "account" name where a setting lives, not what it is.
+    // The other subject must then name the product the page is about: "Temporal" in docs.temporal.io.
+    (isContained(b.subject, CONTAINER_NOUNS) && isContained(a.subject, urlTokens(b.fact))) ||
+    (isContained(a.subject, CONTAINER_NOUNS) && isContained(b.subject, urlTokens(a.fact)));
+  if (!subjectOk) return null;
+
+  // Two named scopes must still match. A scope the fact leaves out is not held against it.
+  if (a.scope.size > 0 && b.scope.size > 0) {
+    if (!(isContained(a.scope, b.scope) || isContained(b.scope, a.scope) || jaccard(a.scope, b.scope) >= 0.5)) return null;
+  }
+  return { level: "candidate", why: "names the same property of the same thing in different words; left to the jury" };
+}
+
+function urlTokens(f: PairFact): Set<string> {
+  return tokens((f.pageUrl ?? f.pageKey).replace(/^https?:\/\//, "").replace(/[./_-]+/g, " "), TITLE_STOP);
+}
+
+const CONTAINER_NOUNS = new Set(["namespace", "project", "account", "workspace", "service", "system", "platform", "cluster", "instance", "app", "application", "organization", "team", "deployment", "environment"]);
+
+const TITLE_STOP = new Set([...STOPWORDS, "docs", "documentation", "reference", "guide", "overview", "limits", "pricing", "features"]);
 
 /** Lines up facts about the same thing and returns the pairs whose values differ. */
 export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairCandidate[] {
@@ -210,7 +285,8 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
       }
       // "30 per minute for all endpoints except search" does not contradict "10 per minute for search".
       if ((EXCEPTION.test(fa.quote) || EXCEPTION.test(fb.quote)) && !(isContained(A.subject, B.subject) && isContained(B.subject, A.subject))) continue;
-      const rel = related(A, B);
+      let rel = related(A, B);
+      if (!rel && levels.has("candidate")) rel = candidateRelated(A, B);
       if (!rel || !levels.has(rel.level)) continue;
       const cmp = compareQuantities(fa.norm!, fb.norm!);
       if (cmp === "same" || cmp === "incomparable") continue;
@@ -223,4 +299,24 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
     (x, y) =>
       x.a.pageKey.localeCompare(y.a.pageKey) || x.b.pageKey.localeCompare(y.b.pageKey) || x.a.quoteOffset - y.a.quoteOffset || x.b.quoteOffset - y.b.quoteOffset,
   );
+}
+
+/**
+ * Which side of a pair is in the minority: how many other pages state the same value for the same thing.
+ * The side fewer pages agree with is the one a fix is worded for. A tie returns "b".
+ */
+export function minoritySide(all: PairFact[], pair: { a: PairFact; b: PairFact }): "a" | "b" {
+  const prepared = all.filter((f) => f.norm !== null).map(prepare);
+  const support = (f: PairFact): number => {
+    const P = prepare(f);
+    const pages = new Set<string>();
+    for (const Q of prepared) {
+      if (Q.fact.pageKey === f.pageKey || Q.fact.id === f.id) continue;
+      const rel = related(P, Q);
+      if (!rel || rel.level === "loose") continue;
+      if (compareQuantities(f.norm!, Q.fact.norm!) === "same") pages.add(Q.fact.pageKey);
+    }
+    return pages.size;
+  };
+  return support(pair.a) < support(pair.b) ? "a" : "b";
 }
