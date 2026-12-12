@@ -44,12 +44,18 @@ export function parseGemini(body: any): Pick<ModelReply, "text" | "tokensIn" | "
   };
 }
 
+export interface CallOptions {
+  /** A system instruction, sent in each provider's own field. */
+  system?: string;
+}
+
 export function buildRequest(
   provider: Provider,
   model: string,
   prompt: string,
   maxTokens: number,
   env: Env,
+  options: CallOptions = {},
 ): { url: string; init: RequestInit } {
   if (provider === "anthropic") {
     return {
@@ -61,7 +67,12 @@ export function buildRequest(
           "x-api-key": env.ANTHROPIC_API_KEY ?? "",
           "anthropic-version": "2023-06-01",
         },
-        body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "user", content: prompt }] }),
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          ...(options.system ? { system: options.system } : {}),
+          messages: [{ role: "user", content: prompt }],
+        }),
       },
     };
   }
@@ -71,7 +82,11 @@ export function buildRequest(
       init: {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${env.OPENAI_API_KEY ?? ""}` },
-        body: JSON.stringify({ model, max_completion_tokens: maxTokens, messages: [{ role: "user", content: prompt }] }),
+        body: JSON.stringify({
+          model,
+          max_completion_tokens: maxTokens,
+          messages: [...(options.system ? [{ role: "system", content: options.system }] : []), { role: "user", content: prompt }],
+        }),
       },
     };
   }
@@ -81,6 +96,7 @@ export function buildRequest(
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY ?? "" },
       body: JSON.stringify({
+        ...(options.system ? { systemInstruction: { parts: [{ text: options.system }] } } : {}),
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: { maxOutputTokens: maxTokens },
       }),
@@ -94,8 +110,9 @@ export async function callModel(
   prompt: string,
   maxTokens: number,
   env: Env,
+  options: CallOptions = {},
 ): Promise<ModelReply> {
-  const { url, init } = buildRequest(provider, model, prompt, maxTokens, env);
+  const { url, init } = buildRequest(provider, model, prompt, maxTokens, env, options);
   const t0 = Date.now();
   try {
     const res = await fetch(url, init);

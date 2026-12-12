@@ -50,3 +50,20 @@ describe("gateway request bodies", () => {
     expect(h["x-api-key"]).toBe("k1");
   });
 });
+
+describe("gateway system instructions", () => {
+  const env = { ANTHROPIC_BASE_URL: "https://a.test", ANTHROPIC_API_KEY: "k", OPENAI_BASE_URL: "https://o.test", OPENAI_API_KEY: "k", GOOGLE_GEMINI_BASE_URL: "https://g.test", GEMINI_API_KEY: "k" };
+  const body = (provider: "anthropic" | "openai" | "gemini", system?: string) =>
+    JSON.parse(String(buildRequest(provider, "m", "hello", 10, env, { system }).init.body));
+
+  it("sends a system field to Anthropic", () => expect(body("anthropic", "be brief").system).toBe("be brief"));
+  it("sends a system message first to OpenAI", () => {
+    expect(body("openai", "be brief").messages).toEqual([{ role: "system", content: "be brief" }, { role: "user", content: "hello" }]);
+  });
+  it("sends systemInstruction to Gemini", () => expect(body("gemini", "be brief").systemInstruction).toEqual({ parts: [{ text: "be brief" }] }));
+  it("leaves the system field out when there is none", () => {
+    expect("system" in body("anthropic")).toBe(false);
+    expect(body("openai").messages).toEqual([{ role: "user", content: "hello" }]);
+    expect("systemInstruction" in body("gemini")).toBe(false);
+  });
+});
