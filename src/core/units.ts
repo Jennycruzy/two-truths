@@ -89,12 +89,13 @@ function singular(word: string): string {
 /** Splits "requests per minute", "req/s" or "calls / hour" into a thing and a period in seconds. */
 export function parseRate(unit: string): { thing: string; periodSeconds: number } | null {
   const u = clean(unit);
-  const m = u.match(/^(.*?)(?:\s*\/\s*|(?:^|\s)(?:per|a|each)\s+)(?:1\s+)?([a-z]+)$/);
+  const m = u.match(/^(.*?)(?:\s*\/\s*|(?:^|\s)(?:per|a|each)\s+)(?:(\d+)\s+)?([a-z]+)$/);
   if (!m) return null;
-  const period = PERIOD_WORDS[singular(m[2])] ?? PERIOD_WORDS[m[2]];
+  const period = PERIOD_WORDS[singular(m[3])] ?? PERIOD_WORDS[m[3]];
   if (!period) return null;
   const thing = m[1].trim();
-  return { thing: thing ? singular(thing) : "unit", periodSeconds: period };
+  // "requests per 10 seconds" is a window of 10 seconds.
+  return { thing: thing ? singular(thing) : "unit", periodSeconds: period * (m[2] ? Number(m[2]) : 1) };
 }
 
 /** Converts one value and unit into its comparable form. Returns null for an empty unit. */
@@ -260,9 +261,13 @@ function parsePerUnit(unit: string): { per: string; multiplier: number } {
  * Turns the value text and unit text of one fact into a quantity that can be compared with another.
  * Returns null when the value holds no number and is not "unlimited".
  */
-export function normaliseFactValue(valueText: string, unitText: string): NormQuantity | null {
+export function normaliseFactValue(valueText: string, unitText: string, attribute = ""): NormQuantity | null {
   const pv = parseValueText(valueText);
   if (!pv) return null;
+  // A bare number against a "size" attribute, as in an SMTP "SIZE 5242880" line, is a count of bytes.
+  if (unitText.trim() === "" && pv.qualifier !== "unlimited" && /\bsize\b/i.test(attribute) && pv.lo >= 1024) {
+    unitText = "bytes";
+  }
   if (pv.qualifier === "unlimited") return { qualifier: "unlimited", lo: Infinity, hi: Infinity, dimension: "any", unit: "any" };
 
   const unit = unitText.trim();
@@ -301,10 +306,22 @@ const close = (a: number, b: number) => {
   return Math.abs(a - b) / scale < 1e-9;
 };
 
+const unitWords = (unit: string): Set<string> =>
+  new Set(unit.split(" ").filter((w) => w && w !== "per" && w !== "a" && w !== "each").map(singular));
+
+/** "subrequests per request" and "per request" name the same count; so do "databases per account" and "database". */
+export function countUnitsOverlap(a: string, b: string): boolean {
+  const x = unitWords(a);
+  const y = unitWords(b);
+  if (x.size === 0 || y.size === 0) return false;
+  const [small, big] = x.size <= y.size ? [x, y] : [y, x];
+  return [...small].every((w) => big.has(w));
+}
+
 function sameUnitClass(a: NormQuantity, b: NormQuantity): boolean {
   if (a.dimension === "any" || b.dimension === "any") return true;
   if (a.dimension !== b.dimension) return false;
-  if (a.dimension === "count") return a.unit === "" || b.unit === "" || a.unit === b.unit;
+  if (a.dimension === "count") return a.unit === "" || b.unit === "" || a.unit === b.unit || countUnitsOverlap(a.unit, b.unit);
   if (a.dimension === "rate" && (a.unit.startsWith("unit/") || b.unit.startsWith("unit/"))) {
     return a.unit.split("/")[1] === b.unit.split("/")[1];
   }

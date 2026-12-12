@@ -15,6 +15,8 @@ export interface PairFact {
   unit: string;
   quote: string;
   norm: NormQuantity | null;
+  /** The snippet the fact came from. Two facts from one snippet are never paired. */
+  snippet?: string;
 }
 
 export type PairKind = "differs" | "unit_wording";
@@ -46,7 +48,7 @@ function stem(w: string): string {
   const canon = CANON[w];
   if (canon) return canon;
   if (w.length > 4 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
-  if (w.length > 4 && /(ses|xes|ches|shes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 4 && /(sses|xes|ches|shes)$/.test(w)) return w.slice(0, -2);
   if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") && !w.endsWith("us")) return w.slice(0, -1);
   return w;
 }
@@ -81,30 +83,77 @@ interface Prepared {
   topic: Set<string>;
   scope: Set<string>;
   polarity: Set<string>;
+  /** What the attribute is measured per: "storage per account" gives {account}. */
+  per: Set<string>;
+  /** A numeric span in the scope, such as "above 1 million" or "1,000,001 - 2,000,000". */
+  range: [number, number] | null;
 }
+
+const MAGNITUDE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6, b: 1e9, billion: 1e9 };
+
+function magnitude(num: string, word?: string): number {
+  return Number(num.replace(/,/g, "")) * (word ? MAGNITUDE[word.toLowerCase()] ?? 1 : 1);
+}
+
+const NUMBER_WITH_WORD = String.raw`(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|k|m|b)?\b`;
+const RANGE_BETWEEN = new RegExp(String.raw`${NUMBER_WITH_WORD}\s*(?:-|–|—|to|and)\s*${NUMBER_WITH_WORD}`, "i");
+const RANGE_ABOVE = new RegExp(String.raw`(?:above|over|more than|greater than|exceeding|beyond)\s+${NUMBER_WITH_WORD}|${NUMBER_WITH_WORD}\s*\+`, "i");
+const RANGE_BELOW = new RegExp(String.raw`(?:below|under|less than|up to|first)\s+${NUMBER_WITH_WORD}`, "i");
+
+/** Reads a numeric span out of a scope such as "monthly volume 1,000,001 – 2,000,000" or "events above 1 million". */
+export function scopeRange(scope: string): [number, number] | null {
+  const between = scope.match(RANGE_BETWEEN);
+  if (between) {
+    const hi = magnitude(between[3], between[4]);
+    // "1 - 2 million": the magnitude word at the end applies to both ends.
+    const lo = magnitude(between[1], between[2] ?? between[4]);
+    if (lo >= 100 || hi >= 100) return [Math.min(lo, hi), Math.max(lo, hi)];
+  }
+  const above = scope.match(RANGE_ABOVE);
+  if (above) {
+    const n = above[1] ? magnitude(above[1], above[2]) : magnitude(above[3], above[4]);
+    if (n >= 100) return [n, Infinity];
+  }
+  const below = scope.match(RANGE_BELOW);
+  if (below) {
+    const n = magnitude(below[1], below[2]);
+    if (n >= 100) return [0, n];
+  }
+  return null;
+}
+
+const EXCEPTION = /\b(?:except(?:\s+for)?|other than|excluding|apart from|besides)\b/i;
 
 function prepare(f: PairFact): Prepared {
   const subject = tokens(f.subject);
   const attribute = tokens(f.attribute);
   const topic = new Set([...subject, ...attribute]);
   const polarity = new Set([...topic].filter((t) => t === "maximum" || t === "minimum"));
-  return { fact: f, subject, attribute, topic, scope: tokens(f.scope, GENERIC_SCOPE), polarity };
+  const perMatch = f.attribute.match(/\bper\s+(.+)$/i);
+  const per = perMatch ? tokens(perMatch[1]) : new Set<string>();
+  return { fact: f, subject, attribute, topic, scope: tokens(f.scope, GENERIC_SCOPE), polarity, per, range: scopeRange(f.scope) };
 }
 
 type ScopeVerdict = "match" | "both-empty" | "one-empty" | "conflict";
 
 function scopeVerdict(a: Prepared, b: Prepared): ScopeVerdict {
+  // Two volume tiers are the same scope when their spans overlap, whatever words describe them.
+  if (a.range && b.range) return a.range[0] <= b.range[1] && b.range[0] <= a.range[1] ? "match" : "conflict";
   if (a.scope.size === 0 && b.scope.size === 0) return "both-empty";
   if (a.scope.size === 0 || b.scope.size === 0) return "one-empty";
-  return intersectionSize(a.scope, b.scope) > 0 ? "match" : "conflict";
+  // Sharing one word is not enough: "Workers Free" and "Workers Paid" share "workers" and are different plans.
+  const sameScope = isContained(a.scope, b.scope) || isContained(b.scope, a.scope) || jaccard(a.scope, b.scope) >= 0.5;
+  return sameScope ? "match" : "conflict";
 }
 
-/** Facts on one page are paired only when they are not from the same table or paragraph. */
-const SAME_PAGE_MIN_DISTANCE = 1500;
+/** Two facts on one page closer together than this are too near to be two separate statements. */
+const SAME_PAGE_MIN_DISTANCE = 120;
 
 function related(a: Prepared, b: Prepared): { level: MatchLevel; why: string } | null {
   // A maximum and a minimum are different facts.
   if (a.polarity.size > 0 && b.polarity.size > 0 && intersectionSize(a.polarity, b.polarity) === 0) return null;
+  // "Storage per account" and "storage per Durable Object" measure different things.
+  if (a.per.size > 0 && b.per.size > 0 && intersectionSize(a.per, b.per) === 0) return null;
 
   const subjectOk =
     a.subject.size === 0 ||
@@ -119,7 +168,15 @@ function related(a: Prepared, b: Prepared): { level: MatchLevel; why: string } |
 
   const contained = isContained(a.topic, b.topic) || isContained(b.topic, a.topic);
   const similar = jaccard(a.topic, b.topic) >= 0.55;
-  if (!contained && !similar) return null;
+  if (!contained && !similar) {
+    // The same thing described in different words: same subject, a named scope that matches, and
+    // an attribute that shares a word ("price" and "price per event").
+    const sameSubject = a.subject.size > 0 && isContained(a.subject, b.subject) && isContained(b.subject, a.subject);
+    if (sameSubject && scope === "match" && (a.scope.size > 0 || a.range) && intersectionSize(a.attribute, b.attribute) > 0) {
+      return { level: "loose", why: "same subject and scope; attribute worded differently" };
+    }
+    return null;
+  }
 
   const strict = contained && (scope === "match" || scope === "both-empty");
   const why = `${contained ? "same subject and attribute" : "similar subject and attribute"}; scope ${scope.replace("-", " ")}`;
@@ -143,9 +200,13 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
       const fa = A.fact;
       const fb = B.fact;
       if (fa.pageKey === fb.pageKey) {
+        // Facts from one table row or one sentence are the row's own columns, not two statements.
+        if (fa.snippet !== undefined && fa.snippet === fb.snippet) continue;
         if (Math.abs(fa.quoteOffset - fb.quoteOffset) < SAME_PAGE_MIN_DISTANCE) continue;
         if (fa.quote === fb.quote) continue;
       }
+      // "30 per minute for all endpoints except search" does not contradict "10 per minute for search".
+      if ((EXCEPTION.test(fa.quote) || EXCEPTION.test(fb.quote)) && !(isContained(A.subject, B.subject) && isContained(B.subject, A.subject))) continue;
       const rel = related(A, B);
       if (!rel || !levels.has(rel.level)) continue;
       const cmp = compareQuantities(fa.norm!, fb.norm!);

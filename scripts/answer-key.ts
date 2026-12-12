@@ -97,3 +97,77 @@ export function loadRecording(id: string): { entries: Record<string, { subject: 
     return null;
   }
 }
+
+// ---- Replay: the pair stage run on recorded model answers, with no model call ----
+
+import { extractPage, emptyStats, type PageExtractionStats } from "../src/lib/extract.ts";
+import type { ExtractedFact } from "../src/core/facts.ts";
+import type { PairFact } from "../src/core/pair.ts";
+
+export interface Replayed {
+  facts: PairFact[];
+  stats: PageExtractionStats;
+  /** Pages that have no recording yet. */
+  missing: string[];
+}
+
+/** Runs the extraction path over the recorded answers of every page that has one. */
+export async function replayAll(key: AnswerKey = loadKey()): Promise<Replayed> {
+  const facts: PairFact[] = [];
+  const missing: string[] = [];
+  const total = emptyStats();
+  let nextId = 1;
+  for (const id of Object.keys(key.pages)) {
+    const rec = loadRecording(id);
+    const page = loadPage(id, key);
+    if (!rec) {
+      missing.push(id);
+      continue;
+    }
+    const entries = rec.entries as Record<string, ExtractedFact[]>;
+    const result = await extractPage(
+      {
+        cache: { get: async (_sha, hash) => entries[hash] ?? null, put: async () => undefined },
+        call: async () => ({ ok: false, text: "", tokensIn: 0, tokensOut: 0, ms: 0, error: "replay makes no model calls" }),
+        allowCall: () => false,
+      },
+      { url: page.url, title: page.title, sha: page.sha },
+      page.snippets,
+    );
+    for (const k of Object.keys(total) as (keyof PageExtractionStats)[]) {
+      const v = result.stats[k];
+      if (typeof v === "number") (total[k] as number) += v;
+    }
+    total.rejected.quote_not_on_page += result.stats.rejected.quote_not_on_page;
+    total.rejected.value_not_in_quote += result.stats.rejected.value_not_in_quote;
+    for (const f of result.facts) {
+      facts.push({
+        id: nextId++,
+        pageKey: id,
+        quoteOffset: f.quoteOffset,
+        subject: f.subject,
+        attribute: f.attribute,
+        scope: f.scope,
+        valueText: f.value,
+        unit: f.unit,
+        quote: f.quote,
+        norm: f.norm,
+        snippet: f.snippetHash,
+      });
+    }
+  }
+  return { facts, stats: total, missing };
+}
+
+const fold = (s: string) => s.replace(/\s+/g, " ").toLowerCase();
+
+/** True when a fact is on the side's page, its quote holds the side's text, and its scope matches when one is given. */
+export function matchesSide(fact: PairFact, side: Side): boolean {
+  if (fact.pageKey !== side.page) return false;
+  if (!fold(fact.quote).includes(fold(side.quote))) return false;
+  return !side.scope || fold(fact.scope).includes(fold(side.scope));
+}
+
+export function pairMatches(pair: { a: PairFact; b: PairFact }, x: Side, y: Side): boolean {
+  return (matchesSide(pair.a, x) && matchesSide(pair.b, y)) || (matchesSide(pair.a, y) && matchesSide(pair.b, x));
+}

@@ -159,6 +159,6 @@ export function verifyFact(
   if (wanted.some((d) => !inQuote.has(d))) return { ok: false, reason: "value_not_in_quote" };
   return {
     ok: true,
-    fact: { ...fact, quote: at.text, quoteOffset: snippet.offset + at.start, norm: normaliseFactValue(fact.value, fact.unit) },
+    fact: { ...fact, quote: at.text, quoteOffset: snippet.offset + at.start, norm: normaliseFactValue(fact.value, fact.unit, fact.attribute) },
   };
 }

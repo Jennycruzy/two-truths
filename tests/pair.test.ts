@@ -104,11 +104,25 @@ describe("findPairs: things that are not the same fact", () => {
     )).toEqual([]);
   });
 
-  it("does not pair two facts close together on one page", () => {
+  it("does not pair two facts a few characters apart on one page", () => {
     expect(pairs(
       fact({ quoteOffset: 100, value: "3", unit: "days" }),
-      fact({ quoteOffset: 600, value: "7", unit: "days" }),
+      fact({ quoteOffset: 160, value: "7", unit: "days" }),
     )).toEqual([]);
+  });
+
+  it("does not pair two facts that came from one snippet, however far apart they sit", () => {
+    expect(pairs(
+      fact({ quoteOffset: 100, value: "3", unit: "days", snippet: "s1" }),
+      fact({ quoteOffset: 9000, value: "7", unit: "days", snippet: "s1" }),
+    )).toEqual([]);
+  });
+
+  it("pairs facts from different snippets of one page that are only a few hundred characters apart", () => {
+    expect(pairs(
+      fact({ quoteOffset: 100, value: "3", unit: "days", snippet: "s1" }),
+      fact({ quoteOffset: 600, value: "7", unit: "days", snippet: "s2" }),
+    )).toHaveLength(1);
   });
 });
 
@@ -180,5 +194,93 @@ describe("findPairs: loose matches", () => {
       fact({ pageKey: "c", value: "30", unit: "days" }),
     );
     expect(r).toHaveLength(3);
+  });
+});
+
+describe("findPairs: units, scopes and wording", () => {
+  it("compares a count named with and without its noun: subrequests per request and per request", () => {
+    const r = pairs(
+      fact({ pageKey: "a", subject: "Workers", attribute: "subrequests per request", scope: "Workers Paid", value: "1,000", unit: "subrequests per request" }),
+      fact({ pageKey: "b", subject: "Workers", attribute: "subrequests per request", scope: "Workers Paid", value: "10,000", unit: "per request" }),
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0].level).toBe("strict");
+  });
+
+  it("does not treat Workers Free and Workers Paid as one scope because they share a word", () => {
+    expect(pairs(
+      fact({ pageKey: "a", subject: "Workers", attribute: "subrequests per request", scope: "Workers Free", value: "50", unit: "per request" }),
+      fact({ pageKey: "b", subject: "Workers", attribute: "subrequests per request", scope: "Workers Paid", value: "10,000", unit: "per request" }),
+    )).toEqual([]);
+  });
+
+  it("does not treat production and development instances as one scope", () => {
+    expect(pairs(
+      fact({ pageKey: "a", subject: "Backend API", attribute: "request rate", scope: "production instance", value: "100", unit: "requests per second" }),
+      fact({ pageKey: "b", subject: "Backend API", attribute: "request rate", scope: "development instance", value: "10", unit: "requests per second" }),
+    )).toEqual([]);
+  });
+
+  it("compares a rate over a window of seconds with a rate per second", () => {
+    const r = pairs(
+      fact({ pageKey: "a", subject: "Backend API", attribute: "request rate", scope: "production instance", value: "100", unit: "requests per second" }),
+      fact({ pageKey: "b", subject: "Backend API", attribute: "general rate", scope: "production instance", value: "2000", unit: "requests per 10 seconds" }),
+    );
+    expect(r).toHaveLength(1);
+  });
+
+  it("treats a volume tier and a phrase like 'above 1 million' as the same scope when the spans overlap", () => {
+    const r = pairs(
+      fact({ pageKey: "a", subject: "Product Analytics", attribute: "usage-based price", scope: "events above 1 million per month", value: "$0.000015", unit: "per event" }),
+      fact({ pageKey: "b", subject: "Product Analytics", attribute: "price per event", scope: "monthly volume 1,000,001 - 2,000,000", value: "$0.00005", unit: "per event" }),
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0].level).toBe("loose");
+  });
+
+  it("keeps two volume tiers apart when their spans do not overlap", () => {
+    expect(pairs(
+      fact({ pageKey: "a", subject: "Product Analytics", attribute: "price per event", scope: "2,000,001 - 15,000,000", value: "$0.0000343", unit: "per event" }),
+      fact({ pageKey: "b", subject: "Product Analytics", attribute: "price per event", scope: "100,000,001 - 250,000,000", value: "$0.000015", unit: "per event" }),
+    )).toEqual([]);
+  });
+
+  it("does not pair a general rule with the exception it names", () => {
+    expect(pairs(
+      fact({ pageKey: "a", subject: "search endpoints", attribute: "rate limit", scope: "authenticated", value: "30", unit: "requests per minute", quote: "up to 30 requests per minute for all search endpoints except for the Search code endpoint" }),
+      fact({ pageKey: "a", quoteOffset: 9000, subject: "Search code endpoint", attribute: "rate limit", scope: "authenticated", value: "10", unit: "requests per minute", quote: "10 requests per minute" }),
+    )).toEqual([]);
+  });
+
+  it("does not pair storage per account with storage per object", () => {
+    expect(pairs(
+      fact({ pageKey: "a", subject: "Durable Objects", attribute: "storage per Durable Object", scope: "", value: "10", unit: "GB" }),
+      fact({ pageKey: "b", subject: "Durable Objects", attribute: "storage per account", scope: "", value: "50", unit: "GB" }),
+    )).toEqual([]);
+  });
+
+  it("pairs the same subject and scope when the attribute is worded differently but shares a word", () => {
+    const r = pairs(
+      fact({ pageKey: "a", subject: "databases", attribute: "database creation limit per account", scope: "Free plan", value: "5", unit: "databases per account" }),
+      fact({ pageKey: "b", subject: "databases", attribute: "databases included", scope: "Free plan", value: "50", unit: "databases" }),
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0].level).toBe("loose");
+  });
+
+  it("reads a bare number against a size attribute as bytes and compares it with a size in MiB", () => {
+    const r = pairs(
+      fact({ pageKey: "a", subject: "SMTP", attribute: "maximum message size", scope: "", value: "5242880", unit: "", norm: normaliseFactValue("5242880", "", "maximum message size") }),
+      fact({ pageKey: "b", subject: "SMTP", attribute: "maximum message size", scope: "", value: "25", unit: "MiB" }),
+    );
+    expect(r).toHaveLength(1);
+  });
+});
+
+describe("tokens", () => {
+  it("stems databases to database and processes to process", () => {
+    expect([...tokens("databases")]).toEqual(["database"]);
+    expect([...tokens("processes")]).toEqual(["process"]);
+    expect([...tokens("branches boxes")]).toEqual(["branch", "box"]);
   });
 });

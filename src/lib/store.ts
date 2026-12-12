@@ -220,6 +220,7 @@ interface FactRow {
   id: number;
   url: string;
   quote_offset: number;
+  snippet_hash: string | null;
   subject: string;
   attribute: string;
   scope: string | null;
@@ -235,7 +236,7 @@ interface FactRow {
 
 export async function loadPairFacts(db: Db, siteId: number, modelKey: string): Promise<PairFact[]> {
   const rows = await db.sql<FactRow>`
-    SELECT f.id, p.url, f.quote_offset, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote,
+    SELECT f.id, p.url, f.quote_offset, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.snippet_hash,
            f.qualifier, f.dimension, f.unit_norm, f.value_norm, f.value_norm_hi
     FROM facts f JOIN pages p ON p.id = f.page_id
     WHERE p.site_id = ${siteId} AND f.model = ${modelKey} AND f.page_sha = p.sha256
@@ -250,6 +251,7 @@ export async function loadPairFacts(db: Db, siteId: number, modelKey: string): P
     valueText: r.value_text ?? "",
     unit: r.unit ?? "",
     quote: r.quote,
+    snippet: r.snippet_hash ?? undefined,
     norm:
       r.dimension && r.qualifier && r.value_norm !== null
         ? ({ qualifier: r.qualifier, lo: Number(r.value_norm), hi: Number(r.value_norm_hi ?? r.value_norm), dimension: r.dimension, unit: r.unit_norm ?? "" } as NormQuantity)
