@@ -1,7 +1,7 @@
 import type { Config } from "@netlify/functions";
 import { openDb } from "../../src/lib/db.ts";
 import { pageCapFrom, runCrawl, runExtract, runJury, runJuryRecord, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
-import { JURY_MEMBERS, buildJuryPrompt, JURY_SYSTEM, type JuryMember, type JuryPair } from "../../src/core/jury.ts";
+import { JURY_MEMBERS, STRONG_MEMBERS, buildJuryPrompt, JURY_SYSTEM, type JuryMember, type JuryPair } from "../../src/core/jury.ts";
 import { cacheDelete, cachePut } from "../../src/lib/store.ts";
 import { callModel } from "../../src/lib/gateway.ts";
 import { refreshLanding } from "../../src/lib/landing.ts";
@@ -29,6 +29,8 @@ export default async (req: Request) => {
     juryPairs?: JuryPair[];
     gpt?: string;
     members?: JuryMember[];
+    strong?: boolean;
+    rejudge?: boolean;
   };
   const domain = body.domain ?? "docs.netlify.com";
   const siteUrl = env.URL ?? "https://twotruths-docs.netlify.app";
@@ -88,7 +90,7 @@ export default async (req: Request) => {
       } else {
         const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
         if (!site) throw new Error(`no crawled site ${domain}`);
-        const r = await runJury(db, site.id, body.model ?? "claude-haiku-5-5", { members, call, budgetUsd: body.budgetUsd ?? 0.3, limit: body.limit, deadline });
+        const r = await runJury(db, site.id, body.model ?? "claude-haiku-5-5", { members, strong: body.strong ? STRONG_MEMBERS : undefined, rejudge: body.rejudge === true, call, budgetUsd: body.budgetUsd ?? 0.3, limit: body.limit, deadline });
         console.log("jury done", JSON.stringify(r));
       }
     } else if (body.stage === "landing") {

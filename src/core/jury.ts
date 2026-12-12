@@ -160,8 +160,35 @@ export interface JuryMember {
   label: string;
 }
 
+/** The cheap jury asks every pair. */
 export const JURY_MEMBERS: JuryMember[] = [
   { id: "claude", provider: "anthropic", model: "claude-haiku-5-5", label: "Claude" },
   { id: "gpt", provider: "openai", model: "gpt-5.4-nano", label: "GPT" },
   { id: "gemini", provider: "gemini", model: "gemini-3.5-flash-lite", label: "Gemini" },
 ];
+
+/** The stronger jury, asked only about pairs the cheap jury could not settle. */
+export const STRONG_MEMBERS: JuryMember[] = [
+  { id: "claude", provider: "anthropic", model: "claude-sonnet-5-5", label: "Claude" },
+  { id: "gpt", provider: "openai", model: "gpt-5.4-mini", label: "GPT" },
+  { id: "gemini", provider: "gemini", model: "gemini-3.8-flash", label: "Gemini" },
+];
+
+/**
+ * A pair goes to the stronger jury when the cheap one split (one or two of three said conflict) or when it was
+ * lined up only as a candidate and the cheap jury was not unanimous. A unanimous cheap answer stands.
+ */
+export function needsEscalation(level: string, agreeing: number): boolean {
+  return agreeing === 1 || agreeing === 2 || (level === "candidate" && agreeing < 3);
+}
+
+export interface FinalVerdict extends Verdict {
+  escalated: boolean;
+}
+
+/** The cheap jury's verdict, or the stronger jury's when the pair was escalated. */
+export function decideWithEscalation(level: string, cheap: (Vote | null)[], strong: (Vote | null)[] | null): FinalVerdict {
+  const first = decide(cheap);
+  if (strong && needsEscalation(level, first.agreeing)) return { ...decide(strong), escalated: true };
+  return { ...first, escalated: false };
+}

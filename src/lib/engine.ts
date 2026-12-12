@@ -2,7 +2,8 @@
 // extract (model facts with a cache and a budget) and pair (code only).
 import { discoverSite, readPage, type FetchOptions } from "./fetcher.ts";
 import { runPool } from "./pool.ts";
-import { decide, JURY_PROMPT_VERSION, pairHash, type JuryMember, type JuryPair } from "../core/jury.ts";
+import { decide, decideWithEscalation, JURY_PROMPT_VERSION, needsEscalation, pairHash, type JuryMember, type JuryPair } from "../core/jury.ts";
+import { withinStatedRange } from "../core/within.ts";
 import { judgePair, writeFix, type JuryDeps } from "./jury.ts";
 import { MODEL_KEY, costUsd, creditsFor, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
 import type { Db } from "./db.ts";
@@ -320,6 +321,10 @@ export async function runRecord(db: Db, pages: RecordPage[], opts: RecordOptions
 
 export interface JuryOptions {
   members: JuryMember[];
+  /** The stronger jury, asked only about pairs the cheap jury split on, and candidates it was not unanimous about. */
+  strong?: JuryMember[];
+  /** Judge pairs again that already have a verdict, unless a person has checked them. Cached votes are not asked for again. */
+  rejudge?: boolean;
   call(member: JuryMember, system: string, user: string, maxTokens: number): Promise<ModelCallResult>;
   /** Stop starting pairs once this many dollars have been spent on votes and fix wording in this run. */
   budgetUsd: number;
@@ -344,6 +349,9 @@ export interface JuryResult {
   failedVotes: number;
   byModel: { model: string; calls: number; tokensIn: number; tokensOut: number; usd: number }[];
   fixes: number;
+  /** Pairs a code rule put straight to grey because one side is a range or list of options holding the other. */
+  ruleGreys: number;
+  escalated: number;
   spentUsdThisRun: number;
   creditsThisRun: number;
   /** Jury and fix wording credits for the whole site, from the stored votes. */
@@ -360,7 +368,7 @@ export function juryOrder(q: store.QueuedPair[]): store.QueuedPair[] {
 export async function runJury(db: Db, siteId: number, model: string, opts: JuryOptions): Promise<JuryResult> {
   const runId = await store.startRun(db, siteId, "jury", false);
   const all = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
-  const queue = juryOrder((await store.loadJuryQueue(db, siteId)).filter((p) => !p.judged));
+  const queue = juryOrder((await store.loadJuryQueue(db, siteId)).filter((p) => !p.handChecked && (opts.rejudge || !p.judged)));
   const slice = opts.limit ? queue.slice(0, opts.limit) : queue;
   const usage = new Map<string, { calls: number; tokensIn: number; tokensOut: number }>();
   let usd = 0;
@@ -372,6 +380,8 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
   let strong = 0;
   let greys = 0;
   let fixes = 0;
+  let ruleGreys = 0;
+  let escalated = 0;
   let stoppedBecause: JuryResult["stoppedBecause"] = "done";
 
   const allow = () => {
@@ -407,23 +417,41 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
     slice,
     async (item) => {
       if (!allow()) return;
+      const fa = all.find((f) => f.id === item.factA);
+      const fb = all.find((f) => f.id === item.factB);
+      // Code first: a value inside a stated range or list of options is not a contradiction of it.
+      const within = fa && fb ? withinStatedRange(fa, fb) : null;
+      if (within) {
+        await store.saveClash(db, item.pairId, { verdict: "grey", strength: null, agreeing: 0, voted: 0 }, null, { greyNote: within });
+        ruleGreys++;
+        judged++;
+        greys++;
+        return;
+      }
       const recs = await judgePair(deps, opts.members, item.pair);
       cacheHits += recs.filter((r) => r.cached).length;
       failed += recs.filter((r) => !r.vote && !r.error?.includes("budget")).length;
       // A pair with a missing vote because the budget closed is left for a later run.
       if (recs.some((r) => !r.vote && r.error?.includes("budget"))) return;
-      await store.saveVotes(db, item.pairId, recs.map((r) => ({ model: r.member.model, vote: r.vote, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut })));
-      const verdict = decide(recs.map((r) => r.vote));
+      let strongRecs: Awaited<ReturnType<typeof judgePair>> | null = null;
+      if (opts.strong && needsEscalation(item.level, decide(recs.map((r) => r.vote)).agreeing)) {
+        strongRecs = await judgePair(deps, opts.strong, item.pair);
+        cacheHits += strongRecs.filter((r) => r.cached).length;
+        failed += strongRecs.filter((r) => !r.vote && !r.error?.includes("budget")).length;
+        if (strongRecs.some((r) => !r.vote && r.error?.includes("budget"))) return;
+        escalated++;
+      }
+      const all3 = [...recs, ...(strongRecs ?? [])];
+      await store.saveVotes(db, item.pairId, all3.map((r) => ({ model: r.member.model, vote: r.vote, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut })));
+      const verdict = decideWithEscalation(item.level, recs.map((r) => r.vote), strongRecs ? strongRecs.map((r) => r.vote) : null);
       let fix: { sentence: string | null; side: "a" | "b"; tokensIn: number; tokensOut: number } | null = null;
       if (verdict.verdict === "red") {
-        const fa = all.find((f) => f.id === item.factA);
-        const fb = all.find((f) => f.id === item.factB);
         const side = fa && fb ? minoritySide(all, { a: fa, b: fb }) : "b";
         const w = await writeFix(deps, opts.members[0], item.pair, side);
         if (w.sentence) fixes++;
         fix = { sentence: w.sentence, side, tokensIn: w.tokensIn, tokensOut: w.tokensOut };
       }
-      await store.saveClash(db, item.pairId, verdict, fix);
+      await store.saveClash(db, item.pairId, verdict, fix, { escalated: verdict.escalated });
       judged++;
       if (verdict.verdict === "red") {
         reds++;
@@ -445,7 +473,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
   const result: JuryResult = {
     runId, pairsQueued: queue.length, pairsJudged: judged, pairsLeft: left, reds, strongReds: strong, greys, calls, cacheHits, failedVotes: failed,
     byModel: [...usage.entries()].map(([m, u]) => ({ model: m, ...u, usd: costUsd(m, u.tokensIn, u.tokensOut) })),
-    fixes, spentUsdThisRun: usd, creditsThisRun: creditsFor(usd), creditsForSite: creditsFor(siteUsd),
+    fixes, ruleGreys, escalated, spentUsdThisRun: usd, creditsThisRun: creditsFor(usd), creditsForSite: creditsFor(siteUsd),
     stoppedBecause: left === 0 ? "done" : opts.limit && slice.length < queue.length && stoppedBecause === "done" ? "limit" : stoppedBecause,
   };
   await store.finishRun(db, runId, result);
@@ -498,7 +526,7 @@ export async function runJuryRecord(
       if (!allow()) return;
       const recs = await judgePair(deps, opts.members, pair);
       entries[pairHash(pair)] = {
-        votes: Object.fromEntries(recs.map((r) => [r.member.id, { vote: r.vote, error: r.error ?? null, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms }])),
+        votes: Object.fromEntries(recs.map((r) => [r.member.model, { vote: r.vote, error: r.error ?? null, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms }])),
       };
     },
     { concurrency: 3, delayMs: 0, shouldStop: () => !allow() },

@@ -261,6 +261,8 @@ export const PRICES_PER_MILLION: Record<string, { in: number; out: number }> = {
   "claude-haiku-5-5": { in: 0.1, out: 0.5 },
   "gpt-5.4-nano": { in: 0.2, out: 1.25 },
   "gpt-5.4-mini": { in: 0.75, out: 4.5 },
+  "claude-sonnet-5-5": { in: 2, out: 10 },
+  "gemini-3.8-flash": { in: 0.75, out: 3.75 },
   "gemini-3.5-flash-lite": { in: 0.3, out: 2.5 },
 };
 
