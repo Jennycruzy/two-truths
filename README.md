@@ -112,9 +112,9 @@ A pair is red only when all of this holds:
 How false alarms are kept out:
 
 - **Verbatim check.** A fact whose quote is not on the page, or whose value is not in its quote, is dropped before pairing.
-- **Range and option rule (`src/core/within.ts`).** A value inside a stated range, or inside a ceiling on a list of options, is grey with no model asked. It applies only when the value is inside the stated span. It does not read dates such as `2024-06` as ranges, and "up to 100" against "50" on one plan goes to the jury.
+- **Range and option rule (`src/core/within.ts`).** A value inside a stated range, or inside a ceiling on a list of options, is grey with no model asked. It reads only the fact's own value: a range elsewhere in the same quote ("hours 9-17", "retries 1 to 200") never clears a pair. It applies only when the other value is inside that span, it does not read dates such as `2024-06` as ranges, and "up to 100" against "50" on one plan goes to the jury unless the quote lists options ("options", "choose", "select") and the value is inside the ceiling.
 - **Two of three.** One model alone cannot make a red card.
-- **Hand check.** On a saved edition a red card reads "awaiting hand check" until a person confirms it through a token-guarded route. A person can also rule a pair out; it then shows as grey with their note. These checks are kept by site and both quotes, so re-reading the pages puts them back.
+- **Hand check.** On a saved edition a red card reads "awaiting hand check" until a person confirms it through a token-guarded route. A person can also rule a pair out; it then shows as grey with their note. A check is kept by site and, for each side, the page, quote, attribute, scope and value, so two facts that share one table-row quote (a Free and a Pro cell) are checked separately, and re-reading the pages puts each check back.
 
 ## Answer key and jury choice
 
@@ -137,7 +137,7 @@ Jury choice, measured on the recorded key (red recall out of 14, false-alarm red
 | Gemini 3.8 Flash alone | 13 of 14 | 0 of 10, but 4 reds the key does not name, 2 of them look false | about $0.0005 |
 | **Claude Haiku 5.5 + GPT-5.4 nano + Gemini 3.8 Flash (used)** | **11 of 14** | **0 of 10** | **about $0.0010** |
 
-The stronger trio did not beat the chosen mix, so the engine runs the cheap one. The escalation code is in `src/core/jury.ts` and is tested, but it is off.
+The stronger trio did not beat the chosen mix, so the engine runs the cheap one. The stronger jury (`STRONG_MEMBERS`, in `src/core/jury.ts`) is off by default and on per run: a run started with `strong: true` asks it about pairs the cheap jury split on, and a later run without it removes those escalation votes from the pair.
 
 ## How it uses Netlify AI Gateway and Netlify Database
 
@@ -158,11 +158,13 @@ Netlify Database holds everything the pages show:
 | `sites`, `pages`, `snippets` | The site, each page with its hash and read status, and the filtered snippets |
 | `facts` | Each verified fact with its quote, offset and normalised value |
 | `pairs`, `votes`, `clashes` | Pairs of facts, each model's vote with its tokens, and the red or grey verdict with fix wording |
-| `hand_checks` | A person's check of a pair, keyed by site and both quotes |
+| `hand_checks` | A person's check of a pair, keyed by site and, for each side, page, quote, attribute, scope and value |
 | `scans`, `runs`, `model_calls` | Scan totals, one row per stage run, and the token cost log |
 | `model_cache` | Cached model answers |
 | `featured` | The three quotes on the landing page |
-| `rate_limits` | Request counts per caller, as a daily-salted hash, kept about an hour |
+| `rate_limits` | Request counts per caller: a one-way hash salted with `RATE_SALT` and the date, deleted within two hours (with no salt set, one shared count and no hash) |
+| `status_cache` | The public status, worked out at most once a minute |
+| `import_map` | Which row here stands for which row in the database an edition was copied from |
 
 Migrations are in `netlify/database/migrations`. In our own testing, each pull request ran against its own Netlify Database branch, so changes to the schema and the data were tried before reaching production.
 
@@ -173,18 +175,20 @@ Migrations are in `netlify/database/migrations`. In our own testing, each pull r
 | A fact is kept only if its quote is on the page word for word | `src/core/facts.ts` (`verifyFact`), `src/core/text.ts` (`findQuote`) | `tests/facts.test.ts`, `tests/text.test.ts` |
 | No number on the landing card is typed by hand: it is read from the live page and stored | `src/lib/landing.ts` | `tests/landing.test.ts` |
 | A red card needs two of three models, and a single model cannot make one | `src/core/jury.ts` (`decide`) | `tests/jury.test.ts`, `tests/answer-key.test.ts` |
-| A range or option list is never turned into a clash by code | `src/core/within.ts` | `tests/within.test.ts` |
-| Only a person sets "checked by hand", and it survives re-reading pages | `src/pages/api/engine/hand-check.ts`, `src/lib/store.ts` | `tests/engine.test.ts`, `tests/routes.test.ts`, `tests/clash-view.test.ts` |
+| A range or option list is never turned into a clash by code, and only the fact's own value counts as the range | `src/core/within.ts` | `tests/within.test.ts` (including the 400-quote random test) |
+| Only a person sets "checked by hand", it survives re-reading pages, and one table-row quote holding several facts keeps one check per fact | `src/pages/api/engine/hand-check.ts`, `src/lib/store.ts`, migration `0013` | `tests/handcheck-keys.test.ts`, `tests/engine.test.ts`, `tests/routes.test.ts`, `tests/clash-view.test.ts` |
 | Admin routes answer only the engine token, checked in constant time | `src/lib/token.ts` and the routes under `src/pages/api/engine` and `netlify/functions` | `tests/token.test.ts`, `tests/routes.test.ts` |
-| The public status route is paged to 100 and limited per caller | `src/pages/api/engine/status.ts`, `src/lib/ratelimit.ts` | `tests/routes.test.ts` |
-| The fetcher reads public addresses on the same site only, and follows redirects by hand | `src/lib/fetcher.ts` | `tests/fetcher.test.ts` |
-| Page views read the database only; the card is refreshed once a day with back-off | `src/lib/landing.ts`, `netlify/functions/landing-refresh.mts` | `tests/landing.test.ts` |
-| Copying an edition checks every table's ids, can resume, and changes nothing the second time | `src/lib/transfer.ts`, `scripts/copy-edition.ts` | `tests/engine.test.ts`, `tests/copy-edition.test.ts` |
-| A model with no price is refused, so cost can never read as zero | `src/lib/extract.ts` | `tests/extract.test.ts`, `tests/hardening.test.ts` |
+| The public status route is paged to 100, limited per caller, and its counting queries run at most once a minute | `src/pages/api/engine/status.ts`, `src/lib/ratelimit.ts`, `src/lib/status.ts` | `tests/routes.test.ts`, `tests/status.test.ts` |
+| The fetcher reads public addresses on the same site only (a.netlify.app and evil.netlify.app are two sites; IPv6 forms of private IPv4 are refused), and follows redirects by hand | `src/lib/fetcher.ts` | `tests/fetcher.test.ts` |
+| Page views read the database only; the refresh runs every hour, renews a good read after 20 hours, and waits 1, 2, 4, 8 then 12 hours after failed reads | `src/lib/landing.ts`, `netlify/functions/landing-refresh.mts` | `tests/landing.test.ts` |
+| Copying an edition matches rows by what they are, not by id, so a target with its own rows takes it, keeps its own hand checks, can resume, and the same copy changes nothing the second time | `src/lib/transfer.ts`, `scripts/copy-edition.ts`, migration `0014` | `tests/copy-edition.test.ts`, `tests/engine.test.ts` |
+| A model with no price is refused before any call is paid for, so cost can never read as zero; an old call with no price shows as unpriced | `src/lib/extract.ts`, `src/lib/engine.ts`, `src/lib/status.ts` | `tests/extract.test.ts`, `tests/hardening.test.ts`, `tests/status.test.ts` |
+| Pairing, recording and the jury stop at the run's deadline, and pairing a 20,000-fact site takes seconds | `src/core/pair.ts`, `src/lib/engine.ts`, `netlify/functions/engine-run-background.mts` | `tests/pair.test.ts`, `tests/hardening.test.ts` |
+| The votes on file for a pair are exactly the votes behind its verdict | `src/lib/store.ts` (`saveVotes`) | `tests/store.test.ts`, `tests/engine.test.ts` |
 
 ## Privacy
 
-No account and no personal data. The app stores the docs pages it reads and the facts pulled from them. To limit requests to the data routes, a hash of the caller's address, changed daily, is kept for about an hour. Company names appear as text only; quotes are short, word for word, and link to the live page.
+No account and no personal data. The app stores the docs pages it reads and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret and different each day) and the number of requests in the current minute. These counts are deleted within two hours; the address itself is never stored. Company names appear as text only; quotes are short, word for word, and link to the live page.
 
 ## Run it locally
 

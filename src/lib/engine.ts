@@ -413,6 +413,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
   try {
   requirePrices([...opts.members, ...(opts.strong ?? [])].map((m) => m.model));
   const all = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
+  const factById = new Map(all.map((f) => [f.id, f] as const));
   const queue = juryOrder((await store.loadJuryQueue(db, siteId)).filter((p) => !p.handChecked && (opts.rejudge || !p.judged)));
   const slice = opts.limit ? queue.slice(0, opts.limit) : queue;
   const usage = new Map<string, { calls: number; tokensIn: number; tokensOut: number }>();
@@ -462,8 +463,8 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
     slice,
     async (item) => {
       if (!allow()) return;
-      const fa = all.find((f) => f.id === item.factA);
-      const fb = all.find((f) => f.id === item.factB);
+      const fa = factById.get(item.factA);
+      const fb = factById.get(item.factB);
       // Code first: a value inside a stated range or list of options is not a contradiction of it.
       const within = fa && fb ? withinStatedRange(fa, fb) : null;
       if (within) {
