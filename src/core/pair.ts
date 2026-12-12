@@ -135,16 +135,32 @@ export function scopeRange(scope: string): [number, number] | null {
 
 const EXCEPTION = /\b(?:except(?:\s+for)?|other than|excluding|apart from|besides)\b/i;
 
+/** The first three letters of each word of a unit, leaving out joining words: "requests per minute" gives req, min; "/min" gives min. */
+function unitStems(text: string): Set<string> {
+  const skip = new Set(["per", "a", "an", "each", "the", "of"]);
+  return new Set([...text.toLowerCase().matchAll(/[a-z]+/g)].map((m) => m[0]).filter((w) => !skip.has(w)).map((w) => w.slice(0, 3)));
+}
+
 /**
  * True when the fact's own value is stated with an exception ("30 per minute for all endpoints except search"). Only the
- * sentence or table cell that holds the value counts: an "except" elsewhere in the quote says nothing about this value.
+ * sentence or table cell that holds the value counts, and the value is found as a whole number (not a digit inside another
+ * number) that is followed by the fact's unit when it has one: "30/min" is "30 per minute", "130" is not 30.
  */
-export function exceptionOnValue(f: { quote: string; valueText: string }): boolean {
-  const value = f.valueText.trim();
-  if (!value) return false;
+export function exceptionOnValue(f: { quote: string; valueText: string; unit?: string }): boolean {
+  const token = f.valueText.match(/\d+(?:,\d{3})*(?:\.\d+)?/)?.[0];
+  if (!token) return false;
+  const n = Number(token.replace(/,/g, ""));
+  const wanted = unitStems(`${f.unit ?? ""} ${f.valueText.replace(/[\d.,\s]+/, " ")}`);
   const clauses = f.quote.split(/(?<=[.;!?])\s+|\s*\|\s*|\n+/);
-  const mine = clauses.filter((c) => c.toLowerCase().includes(value.toLowerCase()));
-  return mine.some((c) => EXCEPTION.test(c));
+  return clauses.some((clause) => {
+    if (!EXCEPTION.test(clause)) return false;
+    return [...clause.matchAll(/(?<![\d.,])\d+(?:,\d{3})*(?:\.\d+)?(?![\d])/g)].some((m) => {
+      if (Number(m[0].replace(/,/g, "")) !== n) return false;
+      if (wanted.size === 0) return true;
+      const after = unitStems(clause.slice(m.index! + m[0].length).split(/\s+/).slice(0, 4).join(" "));
+      return [...wanted].some((w) => after.has(w));
+    });
+  });
 }
 
 function prepare(f: PairFact): Prepared {

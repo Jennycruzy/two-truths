@@ -437,3 +437,22 @@ describe("rule: an exception only counts when it is stated on the fact's own val
     expect(exceptionOnValue({ quote: "except search", valueText: "99" })).toBe(false);
   });
 });
+
+describe("rule: an exception counts only for the whole number, in its unit, in its own sentence", () => {
+  it("reads 30/min and 30 per minute as the same value", () => {
+    expect(exceptionOnValue({ quote: "30/min for all endpoints except search", valueText: "30 per minute", unit: "per minute" })).toBe(true);
+    expect(exceptionOnValue({ quote: "30 requests per minute, other than search", valueText: "30", unit: "requests/min" })).toBe(true);
+  });
+  it("does not find 30 inside 130, 300, 30.5 or 1,300", () => {
+    for (const quote of ["130 per minute except search", "300 per minute except search", "30.5 per minute except search", "1,300 per minute except search"]) {
+      expect(exceptionOnValue({ quote, valueText: "30", unit: "per minute" }), quote).toBe(false);
+    }
+  });
+  it("does not count the number when the unit that follows it is another one", () => {
+    expect(exceptionOnValue({ quote: "30 days of history, except search", valueText: "30", unit: "per minute" })).toBe(false);
+    expect(exceptionOnValue({ quote: "Limit is 30 per minute. 30 seats, except trials", valueText: "30", unit: "per minute" })).toBe(false);
+  });
+  it("finds the value in the clause that has the exception even when another clause repeats the number", () => {
+    expect(exceptionOnValue({ quote: "Free: 30 per minute. Pro: 30/min except search", valueText: "30 per minute", unit: "per minute" })).toBe(true);
+  });
+});
