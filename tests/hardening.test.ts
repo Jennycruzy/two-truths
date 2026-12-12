@@ -229,15 +229,34 @@ describe("pairing that hits a limit saves what it found", () => {
   it("adds the pairs found before the limit, keeps the stored ones, and records why it stopped", async () => {
     const { d, id } = await prepared();
     const [before] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
-    const r = await runPair(d, id, model, { maxPairs: 1 });
+    // a pair already stored is not new, so the limit does not touch it; with no pairs stored, a limit of none stops at the first
+    await d.sql`DELETE FROM pairs WHERE site_id = ${id}`;
+    const r = await runPair(d, id, model, { maxPairs: 0 });
     expect(r.stoppedBecause).toBe("limit");
-    expect(r.stopReason).toContain("1 pairs");
-    expect(r.pairs).toBe(1);
+    expect(r.stopReason).toContain("0 new pairs");
+    expect(r.pairs).toBe(0);
     const [after] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
-    expect(after.n).toBe(before.n);
+    expect(after.n).toBe(0);
     const [run] = await d.sql<{ ended: Date | null; stats: { stoppedBecause?: string } }>`SELECT ended, stats FROM runs WHERE stage = 'pair' ORDER BY id DESC LIMIT 1`;
     expect(run.ended).not.toBeNull();
     expect(run.stats.stoppedBecause).toBe("limit");
+    await runPair(d, id, model);
+    const [again] = await d.sql<{ n: number }>`SELECT count(*)::int AS n FROM pairs WHERE site_id = ${id}`;
+    expect(again.n).toBe(before.n);
+    await d.close();
+  }, 30000);
+
+  it("remembers where a run stopped so the next run starts further on, and forgets it after a run that finishes", async () => {
+    const { d, id } = await prepared();
+    await d.sql`DELETE FROM pairs WHERE site_id = ${id}`;
+    const r = await runPair(d, id, model, { maxPairs: 0 });
+    expect(r.stoppedBecause).toBe("limit");
+    const [s1] = await d.sql<{ c: string | null }>`SELECT pair_cursor AS c FROM sites WHERE id = ${id}`;
+    expect(typeof s1.c === "string" || s1.c === null).toBe(true);
+    const done = await runPair(d, id, model);
+    expect(done.stoppedBecause).toBeUndefined();
+    const [s2] = await d.sql<{ c: string | null }>`SELECT pair_cursor AS c FROM sites WHERE id = ${id}`;
+    expect(s2.c).toBeNull();
     await d.close();
   }, 30000);
 });

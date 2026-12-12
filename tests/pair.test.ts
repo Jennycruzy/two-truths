@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exceptionOnValue, findPairs, minoritySide, PairingStopped, tokens, type PairFact } from "../src/core/pair.ts";
+import { exceptionOnValue, findPairs, pairIdentity, minoritySide, PairingStopped, tokens, type PairFact } from "../src/core/pair.ts";
 import { normaliseFactValue } from "../src/core/units.ts";
 
 let n = 0;
@@ -516,7 +516,7 @@ describe("attack: pairing on realistic docs facts", () => {
         stopped = e;
       }
       expect(stopped, "dense realistic data ends at the pair limit").not.toBeNull();
-      expect(stopped!.message).toContain("50000 pairs");
+      expect(stopped!.message).toContain("50000 new pairs");
       expect(stopped!.partial.length).toBe(50_000);
       expect(Date.now() - t0).toBeLessThan(90_000);
     }
@@ -547,5 +547,66 @@ describe("attack: pairing on realistic docs facts", () => {
     const reversed = ids(findPairs([...facts].reverse(), allLevels));
     expect(reversed).toEqual(forward);
     expect(new Set(forward).size).toBe(forward.length);
+  });
+});
+
+describe("limits: exact fit, work counted every candidate, and runs that rotate", () => {
+  const stopOf = (f: () => unknown): PairingStopped => {
+    try {
+      f();
+    } catch (e) {
+      if (e instanceof PairingStopped) return e;
+      throw e;
+    }
+    throw new Error("did not stop");
+  };
+
+  it("a site with exactly the limit finishes as a normal run, and one more pair stops it", () => {
+    const facts = docsSite(300, 0, 4);
+    const all = findPairs(facts, allLevels);
+    expect(all.length).toBeGreaterThan(20);
+    expect(findPairs(facts, { ...allLevels, maxPairs: all.length })).toHaveLength(all.length);
+    const e = stopOf(() => findPairs(facts, { ...allLevels, maxPairs: all.length - 1 }));
+    expect(e.partial).toHaveLength(all.length - 1);
+  });
+
+  it("looks at no more candidates than the work limit, however small it is", () => {
+    const facts = docsSite(0, 400);
+    for (const maxWork of [1, 10, 11, 1000]) {
+      const e = stopOf(() => findPairs(facts, { ...allLevels, maxWork, maxPairs: 1e9 }));
+      expect(e.work, `maxWork ${maxWork}`).toBeLessThanOrEqual(maxWork);
+    }
+  });
+
+  it("runs that keep hitting the limit start further on each time and add only new pairs, so together they find every pair", () => {
+    const facts = docsSite(400, 0, 6);
+    const everything = findPairs(facts, allLevels);
+    const all = ids(everything);
+    const known = new Set<string>();
+    const limit = Math.ceil(all.length / 5);
+    let from: string | null = null;
+    let runs = 0;
+    let last: string[] = [];
+    for (; runs < 40; runs++) {
+      try {
+        last = ids(findPairs(facts, { ...allLevels, maxPairs: limit, from, known }));
+        break;
+      } catch (e) {
+        if (!(e instanceof PairingStopped)) throw e;
+        const before = known.size;
+        for (const p of e.partial) known.add(pairIdentity(p.a, p.b));
+        expect(known.size, "a run that stops adds something").toBeGreaterThan(before);
+        from = e.resumeAt;
+      }
+    }
+    expect(runs).toBeGreaterThan(1);
+    expect(runs).toBeLessThan(40);
+    expect(last).toEqual(all);
+  }, 60000);
+
+  it("starting at a later bucket finds the same pairs as starting at the first", () => {
+    const facts = docsSite(300, 0, 8);
+    const all = ids(findPairs(facts, allLevels));
+    for (const from of ["p:size", "t:memory", "t:zzz"]) expect(ids(findPairs(facts, { ...allLevels, from }))).toEqual(all);
   });
 });

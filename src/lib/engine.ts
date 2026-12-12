@@ -234,14 +234,17 @@ export interface PairResult {
 export async function runPair(db: Db, siteId: number, model: string, opts: { deadline?: number; maxPairs?: number; maxWork?: number } = {}): Promise<PairResult> {
   const runId = await store.startRun(db, siteId, "pair", false);
   try {
+  await store.backfillValuePositions(db);
+  await store.rekeyHandChecks(db);
   const facts = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
   let pairs: ReturnType<typeof findPairs>;
   try {
-    pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"], maxPairs: opts.maxPairs, maxWork: opts.maxWork, shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined });
+    pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"], maxPairs: opts.maxPairs, maxWork: opts.maxWork, from: await store.getPairCursor(db, siteId), known: await store.storedPairIdentities(db, siteId), shouldStop: opts.deadline ? () => Date.now() > opts.deadline! : undefined });
   } catch (e) {
     // Out of time or over the work limit: the pairs found so far are added, and the pairs stored before stay as they were.
     if (!(e instanceof PairingStopped)) throw e;
     await store.replacePairs(db, siteId, e.partial, { keepOthers: true });
+    await store.setPairCursor(db, siteId, e.resumeAt);
     const stopped: PairResult = {
       runId, facts: facts.length, pairs: e.partial.length, strict: e.partial.filter((p) => p.level === "strict").length, loose: e.partial.filter((p) => p.level === "loose").length,
       candidate: e.partial.filter((p) => p.level === "candidate").length, unitWording: e.partial.filter((p) => p.kind === "unit_wording").length,
@@ -251,6 +254,7 @@ export async function runPair(db: Db, siteId: number, model: string, opts: { dea
     return stopped;
   }
   await store.replacePairs(db, siteId, pairs);
+  await store.setPairCursor(db, siteId, null);
   const result: PairResult = {
     runId, facts: facts.length, pairs: pairs.length,
     strict: pairs.filter((p) => p.level === "strict").length,

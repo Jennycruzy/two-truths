@@ -247,7 +247,14 @@ export interface FindPairsOptions {
   maxWork?: number;
   /** The most pairs kept before pairing stops with what it has (default 50,000): one write holds them all. */
   maxPairs?: number;
+  /** Start at this bucket key and wrap round to the start, so runs that stop early do not all stop at the same place. */
+  from?: string | null;
+  /** Pairs already stored (by `pairIdentity`). They are returned like any other but do not count towards maxPairs, so every run that stops adds new pairs. */
+  known?: Set<string>;
 }
+
+/** The identity of a pair of facts, whichever side is first. */
+export const pairIdentity = (a: { id: number | string }, b: { id: number | string }): string => (Number(a.id) < Number(b.id) ? `${a.id}-${b.id}` : `${b.id}-${a.id}`);
 
 /** Words that name the same property in docs: how long data is kept, and what the data is. */
 const SAME_PROPERTY: Record<string, string> = {
@@ -327,7 +334,7 @@ const dimensionOf = (P: Prepared) => P.fact.norm!.dimension;
  * list of visited pairs is needed. Inside a key, facts are split by dimension (a duration is never compared with a size), and
  * `tick` is called for every candidate so the deadline and the work limit are checked inside the biggest bucket too.
  */
-function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (i: number, j: number) => void, tick: (now?: boolean) => void): void {
+function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (i: number, j: number) => void, tick: (now?: boolean) => void, onBucket: (key: string, next: string | null) => void): void {
   const n = prepared.length;
   if (opts.compareAll) {
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { tick(); visit(i, j); }
@@ -376,7 +383,11 @@ function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (
     }
     return false;
   };
-  for (const key of [...filed.keys()].sort()) {
+  const sorted = [...filed.keys()].sort();
+  const start = opts.from ? Math.max(0, sorted.findIndex((k) => k >= opts.from!)) : 0;
+  const order = [...sorted.slice(start), ...sorted.slice(0, start)];
+  for (const [at, key] of order.entries()) {
+    onBucket(key, order[at + 1] ?? null);
     tick(true);
     const F = filed.get(key)!;
     const Q = queried.get(key) ?? [];
@@ -423,9 +434,15 @@ function forEachCandidate(prepared: Prepared[], opts: FindPairsOptions, visit: (
 /** Thrown by findPairs when time or work runs out. `partial` holds the pairs found until then. */
 export class PairingStopped extends Error {
   partial: PairCandidate[];
-  constructor(message: string, partial: PairCandidate[] = []) {
+  /** The bucket the next run should start at (the one that was running when time ran out, or the one after it when the pair limit was hit); null to start over. */
+  resumeAt: string | null;
+  /** How many candidate pairs were looked at. */
+  work: number;
+  constructor(message: string, partial: PairCandidate[] = [], resumeAt: string | null = null, work = 0) {
     super(message);
     this.partial = partial;
+    this.resumeAt = resumeAt;
+    this.work = work;
   }
 }
 
@@ -440,10 +457,20 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
   const maxWork = opts.maxWork ?? 400_000_000;
   const maxPairs = opts.maxPairs ?? 50_000;
   let work = 0;
+  let fresh = 0;
+  let here: string | null = null;
+  let after: string | null = null;
+  const onBucket = (key: string, next: string | null) => {
+    here = key;
+    after = next;
+  };
+  // The work limit is checked at every candidate; the clock only now and then, since reading it costs more than a comparison.
   const tick = (now = false) => {
-    if (!now && (++work & 1023) !== 0) return;
-    if (opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline", sortPairs(out));
-    if (work > maxWork) throw new PairingStopped(`pairing stopped after ${maxWork} candidate pairs; the pairs found so far are kept`, sortPairs(out));
+    if (!now) {
+      if (work >= maxWork) throw new PairingStopped(`pairing stopped after ${maxWork} candidate pairs; the pairs found so far are kept`, sortPairs(out), here, work);
+      work++;
+    }
+    if ((now || (work & 1023) === 0) && opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline", sortPairs(out), here, work);
   };
   const visit = (i: number, j: number) => {
     const A = prepared[i];
@@ -465,10 +492,13 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
     if (cmp === "same" || cmp === "incomparable") return;
     const wording = isUnitWordingPair({ valueText: fa.valueText, unit: fa.unit }, { valueText: fb.valueText, unit: fb.unit });
     const [a, b] = fa.pageKey <= fb.pageKey ? [fa, fb] : [fb, fa];
+    // The limit is hit only by a pair that does not fit: a site with exactly the limit finishes as a normal run.
+    const isNew = !opts.known?.has(pairIdentity(fa, fb));
+    if (isNew && fresh >= maxPairs) throw new PairingStopped(`pairing stopped after ${maxPairs} new pairs; the pairs found so far are kept`, sortPairs(out), after, work);
+    if (isNew) fresh++;
     out.push({ a, b, kind: wording ? "unit_wording" : "differs", level: rel.level, note: rel.why });
-    if (out.length >= maxPairs) throw new PairingStopped(`pairing stopped after ${maxPairs} pairs; the pairs found so far are kept`, sortPairs(out));
   };
-  forEachCandidate(prepared, opts, visit, tick);
+  forEachCandidate(prepared, opts, visit, tick, onBucket);
   return sortPairs(out);
 }
 
