@@ -158,6 +158,14 @@ describe("cache, facts and pairs", () => {
     expect(facts).toHaveLength(1);
   });
 
+  it("picks up a page finished before the completeness pass, and leaves it alone afterwards", async () => {
+    const b = pageIds["https://y.test/plans"];
+    await db.sql`UPDATE pages SET extracted_model = ${model} WHERE id = ${b.id}`;
+    expect((await store.pendingPages(db, siteId, model)).map((p) => p.url)).toEqual(["https://y.test/plans"]);
+    await store.saveFacts(db, b, model, [], true);
+    expect((await store.pendingPages(db, siteId, model)).map((p) => p.url)).toEqual([]);
+  });
+
   it("makes a page pending again when its text changes", async () => {
     const changed = okPage("https://y.test/backup", MD_A.replace("3 days", "4 days"));
     await store.savePage(db, siteId, changed, "llms");

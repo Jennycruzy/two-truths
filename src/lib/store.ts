@@ -132,11 +132,17 @@ export interface PagePending {
   sha: string;
 }
 
+/**
+ * What a page records once extraction is complete. The suffix names the completeness pass, so pages
+ * finished before that pass existed are picked up again and only their gaps are asked about.
+ */
+export const extractedMark = (modelKey: string): string => `${modelKey}+figures`;
+
 export async function pendingPages(db: Db, siteId: number, modelKey: string): Promise<PagePending[]> {
   return db.sql<PagePending>`
     SELECT id, url, title, sha256 AS sha FROM pages
     WHERE site_id = ${siteId} AND status = 'read' AND coalesce(snippet_count, 0) > 0
-      AND (extracted_sha IS DISTINCT FROM sha256 OR extracted_model IS DISTINCT FROM ${modelKey})
+      AND (extracted_sha IS DISTINCT FROM sha256 OR extracted_model IS DISTINCT FROM ${extractedMark(modelKey)})
     ORDER BY id`;
 }
 
@@ -204,7 +210,7 @@ export async function saveFacts(
       ON CONFLICT DO NOTHING`;
   }
   if (complete) {
-    await db.sql`UPDATE pages SET extracted_sha = ${page.sha}, extracted_model = ${modelKey} WHERE id = ${page.id}`;
+    await db.sql`UPDATE pages SET extracted_sha = ${page.sha}, extracted_model = ${extractedMark(modelKey)} WHERE id = ${page.id}`;
   }
 }
 
