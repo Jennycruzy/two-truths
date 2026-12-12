@@ -344,7 +344,7 @@ export async function listPairs(db: Db, siteId: number, page: { offset: number; 
     FROM pairs pr
     JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
-    WHERE pr.site_id = ${siteId}
+    WHERE pr.site_id = ${siteId} AND pr.import_batch IS NULL AND fa.import_batch IS NULL AND fb.import_batch IS NULL AND pa.import_batch IS NULL AND pb.import_batch IS NULL
     ORDER BY pr.id OFFSET ${page.offset} LIMIT ${page.limit}`;
 }
 
@@ -671,7 +671,7 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
     LEFT JOIN snippets sa ON sa.page_id = fa.page_id AND sa.hash = fa.snippet_hash AND sa.page_sha = fa.page_sha
     LEFT JOIN snippets sb ON sb.page_id = fb.page_id AND sb.hash = fb.snippet_hash AND sb.page_sha = fb.page_sha
-    WHERE pr.site_id = ${siteId} AND c.import_batch IS NULL AND pr.import_batch IS NULL AND fa.import_batch IS NULL AND fb.import_batch IS NULL
+    WHERE pr.site_id = ${siteId} AND c.import_batch IS NULL AND pr.import_batch IS NULL AND fa.import_batch IS NULL AND fb.import_batch IS NULL AND pa.import_batch IS NULL AND pb.import_batch IS NULL
     ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id OFFSET ${page.offset} LIMIT ${page.limit}`;
   const pairIds = JSON.stringify(rows.map((r) => r.pair_id));
   const votes = await db.sql<{ pair_id: number; model: string; same_fact: boolean; same_scope: boolean; conflict: boolean; reason: string | null }>`
@@ -698,10 +698,10 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
 export async function juryUsage(db: Db, siteId: number): Promise<{ model: string; tokensIn: number; tokensOut: number }[]> {
   const v = await db.sql<{ model: string; tin: number; tout: number }>`
     SELECT v.model, coalesce(sum(v.tokens_in), 0)::int AS tin, coalesce(sum(v.tokens_out), 0)::int AS tout
-    FROM votes v JOIN pairs pr ON pr.id = v.pair_id WHERE pr.site_id = ${siteId} GROUP BY v.model`;
+    FROM votes v JOIN pairs pr ON pr.id = v.pair_id WHERE pr.site_id = ${siteId} AND pr.import_batch IS NULL GROUP BY v.model`;
   const [f] = await db.sql<{ tin: number; tout: number }>`
     SELECT coalesce(sum(c.fix_tokens_in), 0)::int AS tin, coalesce(sum(c.fix_tokens_out), 0)::int AS tout
-    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${siteId}`;
+    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${siteId} AND c.import_batch IS NULL AND pr.import_batch IS NULL`;
   const out = v.map((r) => ({ model: r.model, tokensIn: r.tin, tokensOut: r.tout }));
   if (f && (f.tin > 0 || f.tout > 0)) out.push({ model: "claude-haiku-5-5", tokensIn: f.tin, tokensOut: f.tout });
   return out;

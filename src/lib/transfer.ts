@@ -29,7 +29,7 @@ export const TABLES: TableSpec[] = [
   { name: "hand_checks", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.pair_key"] },
   { name: "hand_check_conflicts", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.pair_key", "{x}.kind", "{x}.old_key"] },
   { name: "pages", key: ["id"], batch: true, fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.url"] },
-  { name: "snippets", key: ["id"], fks: { page_id: "pages" }, match: ["{x}.page_id", "{x}.idx"] },
+  { name: "snippets", key: ["id"], fks: { page_id: "pages" }, match: ["{x}.page_id", "{x}.page_sha", "{x}.idx"] },
   {
     name: "facts", key: ["id"], batch: true, fks: { page_id: "pages" },
     match: ["{x}.page_sha", "{x}.model", "{x}.quote", "{x}.attribute", "COALESCE({x}.scope, '')", "COALESCE({x}.value_text, '')"],
@@ -115,6 +115,8 @@ export interface ImportRequest {
   fresh?: boolean;
   /** True on the last request of a copy: the sites it brought in are published, in one statement. */
   publish?: boolean;
+  /** Where the copy has got to (table and row to send next); kept on the batch so a copy can be resumed from any machine. */
+  progress?: Record<string, unknown>;
   tables: Record<string, Record<string, unknown>[]>;
 }
 
@@ -122,6 +124,8 @@ export interface ImportResult {
   inserted: Record<string, number>;
   /** Rows the target already had (by what they are) and were left as they are. */
   existing: Record<string, number>;
+  /** Rows left out because the target has a newer version of their page. */
+  skipped: Record<string, number>;
 }
 
 /** The part of a statement that reads the request's rows and swaps every source id for this database's id. $1 is the source name, $2 the rows. */
@@ -137,11 +141,16 @@ function mappedRows(t: TableSpec, cols: string[], batchId: number | null): { cte
     return t.fks?.[c] ? `j_${c}.target_id AS "${c}"` : `raw."${c}"`;
   }).join(", ");
   const hasId = cols.includes("id");
+  // A page the target already has, with another hash: the target's version is kept when it is at least as new, so the copy's
+  // facts and snippets for it are left out; a newer copy is staged and replaces the page's row when the batch is published.
+  const pageClash = (cmp: string) => `EXISTS (SELECT 1 FROM pages tp WHERE tp.site_id = j_site_id.target_id AND tp.url = raw.url AND tp.sha256 IS DISTINCT FROM raw.sha256 AND COALESCE(tp.fetched_at, '-infinity'::timestamptz) ${cmp} COALESCE(raw.fetched_at, '-infinity'::timestamptz))`;
+  const skipped = t.name === "pages" ? pageClash(">=") : fks.length ? fks.map(([c]) => `COALESCE(j_${c}.skipped, FALSE)`).join(" OR ") : "FALSE";
+  const swap = t.name === "pages" ? pageClash("<") : "FALSE";
   const flipped = t.ordered ? `(j_${lo}.target_id > j_${hi}.target_id)` : t.flipsWith ? `COALESCE(j_${t.flipsWith}.flipped, FALSE)` : "FALSE";
   return {
     joins,
     select,
-    cte: `cfg AS (SELECT $1::text AS source), mapped AS (SELECT ${hasId ? "raw.id" : "NULL::int"} AS src_id, ${flipped} AS src_flipped, ${select} FROM jsonb_populate_recordset(NULL::${t.name}, $2::jsonb) raw CROSS JOIN cfg ${joins})`,
+    cte: `cfg AS (SELECT $1::text AS source), mapped AS (SELECT ${hasId ? "raw.id" : "NULL::int"} AS src_id, ${flipped} AS src_flipped, (${skipped}) AS src_skipped, (${swap}) AS src_swap, ${select} FROM jsonb_populate_recordset(NULL::${t.name}, $2::jsonb) raw CROSS JOIN cfg ${joins})`,
   };
 }
 
@@ -157,12 +166,14 @@ export interface BatchRow {
   last_seen: string;
   state: "open" | "stale" | "published" | "abandoned";
   rows: number;
+  /** Where the copy has got to, as the script sent it. */
+  progress: Record<string, unknown> | null;
 }
 
 /** Every batch, newest first, with the state it is in and how many rows it still holds back. */
 export async function listBatches(db: Db): Promise<BatchRow[]> {
   return query<BatchRow>(db, `
-    SELECT b.id, b.source, b.created_at::text, b.last_seen::text,
+    SELECT b.id, b.source, b.created_at::text, b.last_seen::text, b.progress,
            CASE WHEN b.published_at IS NOT NULL THEN 'published' WHEN b.abandoned_at IS NOT NULL THEN 'abandoned'
                 WHEN b.last_seen < NOW() - INTERVAL '${STALE_MINUTES} minutes' THEN 'stale' ELSE 'open' END AS state,
            ((SELECT count(*) FROM pages WHERE import_batch = b.id) + (SELECT count(*) FROM facts WHERE import_batch = b.id)
@@ -190,13 +201,26 @@ export async function abandonBatch(db: Db, id: number): Promise<boolean> {
 /** Shows everything a batch brought in, at once: one statement, so the pages see all of it or none of it. */
 async function publishBatch(db: Db, id: number): Promise<void> {
   const n = Math.trunc(id);
+  const pageCols = (await columnsOf(db, "pages")).filter((c) => !["id", "site_id", "url", "import_batch"].includes(c));
+  const swapCols = pageCols.map((c) => `"${c}" = (sw.r)."${c}"`).join(", ");
   const clear = BATCH_TABLES.filter((t) => t !== "sites").map((t, i) => `u${i} AS (UPDATE ${t} SET import_batch = NULL WHERE import_batch = ${n} AND EXISTS (SELECT 1 FROM b))`).join(", ");
   await query(db, `
     WITH b AS (UPDATE import_batches SET published_at = NOW(), last_seen = NOW() WHERE id = ${n} AND published_at IS NULL AND abandoned_at IS NULL RETURNING id),
     s AS (UPDATE sites SET published_at = COALESCE(published_at, NOW()), import_batch = NULL WHERE import_batch = ${n} AND EXISTS (SELECT 1 FROM b)),
+    sw AS (SELECT page_id, jsonb_populate_record(NULL::pages, row) AS r FROM import_page_swaps WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b)),
+    swp AS (UPDATE pages p SET ${swapCols} FROM sw WHERE p.id = sw.page_id),
+    swf AS (DELETE FROM facts f USING sw WHERE f.page_id = sw.page_id AND f.page_sha IS DISTINCT FROM (sw.r).sha256),
+    sws AS (DELETE FROM snippets x USING sw WHERE x.page_id = sw.page_id AND x.page_sha IS DISTINCT FROM (sw.r).sha256),
     ${clear},
     l AS (DELETE FROM import_locks WHERE batch_id = ${n} AND EXISTS (SELECT 1 FROM b))
     SELECT count(*)::int AS n FROM b`);
+}
+
+/** True when a batch has brought in no row at all. */
+async function batchIsEmpty(db: Db, id: number): Promise<boolean> {
+  const n = Math.trunc(id);
+  const [r] = await query<{ n: number }>(db, `SELECT (${["sites", "pages", "facts", "pairs", "clashes", "scans", "runs"].map((t) => `(SELECT count(*) FROM ${t} WHERE import_batch = ${n})`).join(" + ")} + (SELECT count(*) FROM import_page_swaps WHERE batch_id = ${n}))::int AS n`);
+  return r.n === 0;
 }
 
 /** The open batch of a source, or a new one. A fresh copy takes over only from a batch that has gone quiet. */
@@ -206,7 +230,8 @@ async function batchFor(db: Db, source: string, fresh: boolean): Promise<{ id: n
     await query(db, "UPDATE import_batches SET last_seen = NOW() WHERE id = $1", [open.id]);
     return { id: open.id, created: false };
   }
-  if (open && open.active) throw new TransferError(409, `a copy from ${source} is already running (batch ${open.id}); send its next request without "fresh", or abandon it`);
+  // A batch that holds nothing has nothing to lose, so a new copy takes it over at once.
+  if (open && open.active && !(await batchIsEmpty(db, open.id))) throw new TransferError(409, `a copy from ${source} is already running (batch ${open.id}); send its next request without "fresh", or abandon it`);
   if (open) await abandonBatch(db, open.id);
   const [b] = await query<{ id: number }>(db, "INSERT INTO import_batches (source) VALUES ($1) RETURNING id", [source]);
   return { id: b.id, created: true };
@@ -249,7 +274,7 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
   for (const n of Object.keys(req.tables)) spec(n);
   const total = names.reduce((n, t) => n + req.tables[t].length, 0);
   if (total > MAX_ROWS_PER_REQUEST) throw new TransferError(413, `${total} rows in one request; the most is ${MAX_ROWS_PER_REQUEST}`);
-  const result: ImportResult = { inserted: {}, existing: {} };
+  const result: ImportResult = { inserted: {}, existing: {}, skipped: {} };
   let batch: number | null = null;
   let created = false;
   try {
@@ -263,6 +288,7 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
       batch = open?.id ?? null;
       if (batch !== null) await query(db, "UPDATE import_batches SET last_seen = NOW() WHERE id = $1", [batch]);
     }
+    if (batch !== null) await query(db, "UPDATE import_locks SET since = NOW() WHERE batch_id = $1", [batch]);
     if (req.fresh) await query(db, "DELETE FROM import_map WHERE source = $1", [source]);
     for (const name of names) {
       const t = spec(name);
@@ -279,30 +305,54 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
         if (bad.n > 0) throw new TransferError(422, `${bad.n} rows in ${name} point at a row that was not copied before them; nothing in ${name} was copied`);
       }
       const list = cols.filter((c) => c !== "id").map((c) => `"${c}"`).join(", ");
-      const fresh = t.match ? `WHERE NOT EXISTS (SELECT 1 FROM ${name} t WHERE ${sameRow(t, "t", "mapped")})` : "";
+      const fresh = `WHERE NOT mapped.src_skipped${t.match ? ` AND NOT EXISTS (SELECT 1 FROM ${name} t WHERE ${sameRow(t, "t", "mapped")})` : ""}`;
       const conflict = t.key.join() === "id" ? "ON CONFLICT DO NOTHING" : `ON CONFLICT (${t.key.join(", ")}) DO NOTHING`;
       const [ins] = await query<{ n: number }>(
         db,
         `WITH ${m.cte}, ins AS (INSERT INTO ${name} (${list}) SELECT ${cols.filter((c) => c !== "id").map((c) => `mapped."${c}"`).join(", ")} FROM mapped ${fresh} ORDER BY mapped.src_id ${conflict} RETURNING 1) SELECT count(*)::int AS n FROM ins`,
         [source, json],
       );
+      const [sk] = await query<{ n: number }>(db, `WITH ${m.cte} SELECT count(*)::int AS n FROM mapped WHERE src_skipped`, [source, json]);
       result.inserted[name] = ins.n;
-      result.existing[name] = rows.length - ins.n;
+      result.skipped[name] = sk.n;
+      result.existing[name] = rows.length - ins.n - sk.n;
       if (cols.includes("id") && t.match) {
         await query(
           db,
-          `WITH ${m.cte} INSERT INTO import_map (source, tbl, source_id, target_id, flipped)
-           SELECT DISTINCT ON (mapped.src_id) cfg.source, '${name}', mapped.src_id, t.id, mapped.src_flipped FROM mapped CROSS JOIN cfg JOIN ${name} t ON ${sameRow(t, "t", "mapped")}
-           ORDER BY mapped.src_id, t.id ON CONFLICT (source, tbl, source_id) DO UPDATE SET target_id = EXCLUDED.target_id, flipped = EXCLUDED.flipped`,
+          `WITH ${m.cte} INSERT INTO import_map (source, tbl, source_id, target_id, flipped, skipped)
+           SELECT DISTINCT ON (mapped.src_id) cfg.source, '${name}', mapped.src_id, t.id, mapped.src_flipped, mapped.src_skipped FROM mapped CROSS JOIN cfg JOIN ${name} t ON ${sameRow(t, "t", "mapped")}
+           ORDER BY mapped.src_id, t.id ON CONFLICT (source, tbl, source_id) DO UPDATE SET target_id = EXCLUDED.target_id, flipped = EXCLUDED.flipped, skipped = EXCLUDED.skipped`,
+          [source, json],
+        );
+        // Rows left out (their page is newer in the target) are remembered, so the rows that point at them are left out too.
+        if (name !== "pages") {
+          await query(
+            db,
+            `WITH ${m.cte} INSERT INTO import_map (source, tbl, source_id, target_id, flipped, skipped)
+             SELECT cfg.source, '${name}', mapped.src_id, 0, FALSE, TRUE FROM mapped CROSS JOIN cfg WHERE mapped.src_skipped
+             ON CONFLICT (source, tbl, source_id) DO UPDATE SET target_id = 0, skipped = TRUE`,
+            [source, json],
+          );
+        }
+      }
+      if (name === "pages" && batch !== null) {
+        await query(
+          db,
+          `WITH ${m.cte} INSERT INTO import_page_swaps (batch_id, page_id, row)
+           SELECT ${Math.trunc(batch)}, tp.id, to_jsonb(mapped) - 'src_id' - 'src_flipped' - 'src_skipped' - 'src_swap'
+           FROM mapped JOIN pages tp ON tp.site_id = mapped.site_id AND tp.url = mapped.url WHERE mapped.src_swap
+           ON CONFLICT (batch_id, page_id) DO UPDATE SET row = EXCLUDED.row`,
           [source, json],
         );
       }
       if (name === "sites" && batch !== null) await lockSites(db, batch, source);
     }
     if (req.publish && batch !== null) await publishBatch(db, batch);
+    else if (req.progress && batch !== null) await query(db, "UPDATE import_batches SET progress = $1::jsonb WHERE id = $2", [JSON.stringify(req.progress), batch]);
   } catch (e) {
     // A copy that was refused before it held anything leaves nothing behind.
-    if (e instanceof TransferError && e.status === 409 && created && batch !== null) await abandonBatch(db, batch);
+    // A request that fails while its batch holds nothing leaves no batch and no lock behind, so a clean rerun is never blocked.
+    if (batch !== null && created && (await batchIsEmpty(db, batch))) await abandonBatch(db, batch).catch(() => undefined);
     if (e instanceof TransferError) throw e;
     throw new TransferError(422, `the import was refused by the database: ${e instanceof Error ? e.message : String(e)}`);
   }

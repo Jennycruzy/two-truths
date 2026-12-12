@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testDb } from "./helpers/db.ts";
 import { abandonBatch, exportRows, importRows, listBatches, manifest, TABLES, TransferError } from "../src/lib/transfer.ts";
 import { runCrawl, runExtract, runPair, runJury } from "../src/lib/engine.ts";
+import { MODEL_KEY } from "../src/lib/extract.ts";
 import { JURY_MEMBERS } from "../src/core/jury.ts";
 import * as store from "../src/lib/store.ts";
 import { fakeFetch, fakeModel } from "./helpers/fakes.ts";
@@ -30,6 +31,7 @@ function serve(db: Db, opts: { failImportAt?: number } = {}): Promise<{ server: 
         if (!table) return send(200, { ok: true, order: TABLES.map((t) => t.name), ...(await manifest(db)) });
         return send(200, { ok: true, rows: await exportRows(db, table, Number(url.searchParams.get("offset")), Number(url.searchParams.get("limit"))) });
       }
+      if (req.method === "GET" && url.pathname === "/api/engine/import-batches") return send(200, { ok: true, batches: await listBatches(db) });
       if (req.method === "POST" && url.pathname === "/api/engine/import") {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
@@ -457,6 +459,126 @@ describe("a pair that swaps its facts in a copy swaps the side its fix rewords",
     // pairs that arrived turned round are the point of this test
     expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM import_map WHERE tbl = 'pairs' AND flipped`)[0].n).toBeGreaterThan(0);
     expect(fromDst).toEqual(fromSrc);
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+describe("a page the target already has, read as another version in the copy", () => {
+  /** A target with the same edition, except that one page was read as another version, at the given time. */
+  async function otherVersion(when: "older" | "newer") {
+    const src = await filled();
+    const dst = await filled();
+    const [pg] = await src.sql<{ url: string; sha256: string }>`SELECT p.url, p.sha256 FROM pages p WHERE EXISTS (SELECT 1 FROM facts f WHERE f.page_id = p.id AND f.page_sha = p.sha256) AND EXISTS (SELECT 1 FROM snippets s WHERE s.page_id = p.id) ORDER BY p.id LIMIT 1`;
+    const [t] = await dst.sql<{ id: number }>`SELECT id FROM pages WHERE url = ${pg.url}`;
+    await dst.sql`UPDATE facts SET page_sha = 'other-version' WHERE page_id = ${t.id}`;
+    await dst.sql`UPDATE snippets SET page_sha = 'other-version' WHERE page_id = ${t.id}`;
+    await dst.sql`UPDATE pages SET sha256 = 'other-version', fetched_at = ${when === "older" ? "2020-01-01T00:00:00Z" : "2099-01-01T00:00:00Z"}::timestamptz WHERE id = ${t.id}`;
+    return { src, dst, url: pg.url, sha: pg.sha256, pageId: t.id };
+  }
+
+  it("when the copy is newer, facts, snippets and page agree after publish, and nothing changes before it", async () => {
+    const { src, dst, url, sha, pageId } = await otherVersion("older");
+    const siteId = (await dst.sql<{ id: number }>`SELECT id FROM sites`)[0].id;
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: p.tables });
+    const [mid] = await dst.sql<{ sha256: string }>`SELECT sha256 FROM pages WHERE id = ${pageId}`;
+    expect(mid.sha256, "the page row keeps the target's version until publish").toBe("other-version");
+    await importRows(dst, { source: "src", publish: true, tables: {} });
+    const [after] = await dst.sql<{ sha256: string; n: number; s: number; old: number }>`
+      SELECT p.sha256, (SELECT count(*)::int FROM facts f WHERE f.page_id = p.id AND f.page_sha = p.sha256) AS n,
+             (SELECT count(*)::int FROM snippets s WHERE s.page_id = p.id AND s.page_sha = p.sha256) AS s,
+             (SELECT count(*)::int FROM facts f WHERE f.page_id = p.id AND f.page_sha <> p.sha256) AS old
+      FROM pages p WHERE p.id = ${pageId}`;
+    expect(after.sha256).toBe(sha);
+    expect(after.n).toBeGreaterThan(0);
+    expect(after.s).toBeGreaterThan(0);
+    expect(after.old).toBe(0);
+    // the headline card still has its table header, and later pairing sees the page's facts
+    const clashes = await listClashes(dst, siteId);
+    expect(clashes.length).toBeGreaterThan(0);
+    const srcSite = (await src.sql<{ id: number }>`SELECT id FROM sites`)[0].id;
+    const headers = (l: typeof clashes) => JSON.stringify(l.map((c) => [`${c.a.quote}|${c.a.tableHeader}`, `${c.b.quote}|${c.b.tableHeader}`].sort()).sort());
+    expect(headers(clashes)).toBe(headers(await listClashes(src, srcSite)));
+    expect((await store.loadPairFacts(dst, siteId, MODEL_KEY("claude-haiku-5-5"))).some((f) => f.pageKey === url)).toBe(true);
+    await src.close();
+    await dst.close();
+  }, 120000);
+
+  it("when the target is newer, it keeps its version and the copy's facts for that page are reported as skipped", async () => {
+    const { src, dst, sha, pageId } = await otherVersion("newer");
+    const p = await payload(src);
+    const r = await importRows(dst, { source: "src", fresh: true, publish: true, tables: p.tables });
+    expect(r.skipped.facts).toBeGreaterThan(0);
+    const [pg] = await dst.sql<{ sha256: string; n: number }>`SELECT sha256, (SELECT count(*)::int FROM facts f WHERE f.page_id = pages.id AND f.page_sha = ${sha}) AS n FROM pages WHERE id = ${pageId}`;
+    expect(pg.sha256).toBe("other-version");
+    expect(pg.n).toBe(0);
+    await src.close();
+    await dst.close();
+  }, 120000);
+});
+
+
+describe("a copy that fails does not block a clean rerun, and a long copy keeps its lock", () => {
+  it("a first request refused by the target leaves no batch and no lock, so the same copy can start again at once", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const p = await payload(src);
+    // pages with no site before them: refused with 422 after the batch was opened
+    await expect(importRows(dst, { source: "src", fresh: true, tables: { pages: p.tables.pages } })).rejects.toMatchObject({ status: 422 });
+    expect(await listBatches(dst)).toMatchObject([{ state: "abandoned", rows: 0 }]);
+    expect((await dst.sql<{ n: number }>`SELECT count(*)::int AS n FROM import_locks`)[0].n).toBe(0);
+    await importRows(dst, { ...p, source: "src", fresh: true, publish: true });
+    expect((await engineStatus(dst)).sites.map((s) => s.domain)).toEqual(["x.test"]);
+    await src.close();
+    await dst.close();
+  }, 90000);
+
+  it("a fresh copy takes over an open batch that holds nothing, but not one that holds rows", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: {} });
+    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites } });
+    await expect(importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites } })).rejects.toMatchObject({ status: 409 });
+    await src.close();
+    await dst.close();
+  }, 90000);
+
+  it("every request of a batch renews its lock, so a copy that takes hours keeps its sites", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites, pages: p.tables.pages } });
+    await dst.sql`UPDATE import_locks SET since = NOW() - INTERVAL '29 minutes'`;
+    await dst.sql`UPDATE import_batches SET last_seen = NOW() - INTERVAL '29 minutes'`;
+    await importRows(dst, { source: "src", tables: { facts: p.tables.facts } });
+    const [l] = await dst.sql<{ age: number }>`SELECT extract(epoch from NOW() - since)::int AS age FROM import_locks`;
+    expect(l.age).toBeLessThan(60);
+    await expect(importRows(dst, { source: "two", fresh: true, tables: { sites: p.tables.sites } })).rejects.toMatchObject({ status: 409 });
+    await src.close();
+    await dst.close();
+  }, 90000);
+
+  it("the script remembers where it got to on the target, so --resume needs no file from the machine that started it", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const a = await serve(src);
+    const b = await serve(dst, { failImportAt: 2 });
+    const first = await script(a.url, b.url, []);
+    expect(first.code).toBe(3);
+    expect(first.out).toContain("--resume");
+    const [batch] = await listBatches(dst);
+    expect(batch).toMatchObject({ source: a.url, state: "open" });
+    expect(batch.progress).toMatchObject({ table: expect.any(String) });
+    // a second run without --resume is told exactly what to do, once, and exits
+    const again = await script(a.url, b.url, []);
+    expect(again.code).toBe(3);
+    expect(again.out).toContain("--resume");
+    const second = await script(a.url, b.url, ["--resume"]);
+    expect(second.code).toBe(0);
+    expect((await engineStatus(dst)).sites.map((s) => s.domain)).toEqual(["x.test"]);
+    for (const s of [a.server, b.server]) s.close();
     await src.close();
     await dst.close();
   }, 120000);
