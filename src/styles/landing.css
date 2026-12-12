@@ -42,10 +42,10 @@
 
 .hero h1 .num {
   font-weight: inherit;
-  padding: 0 0.06em;
-  margin: 0 -0.06em;
-  border-radius: 0.1em;
-  background: linear-gradient(var(--hl), var(--hl)) no-repeat 0 86% / 100% 0.3em;
+  padding: 0;
+  border-radius: 0.04em;
+  /* The bar sits on the baseline, behind the lower half of the figures. */
+  background: linear-gradient(var(--hl), var(--hl)) no-repeat 0 calc(100% - 0.19em) / 100% 0.4em;
   white-space: nowrap;
 }
 
@@ -112,6 +112,7 @@
   font-weight: 500;
   font-size: clamp(2rem, 3.6vw, 2.9rem);
   letter-spacing: -0.05em;
+  word-spacing: -0.3em;
   line-height: 1;
   width: fit-content;
   padding: 2px 4px 2px 0;
@@ -592,4 +593,69 @@ table.plain th.num {
 .status-list .label {
   color: var(--muted);
   min-width: 11ch;
+}
+
+.quote .exact {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.quote .exact summary {
+  cursor: pointer;
+  width: fit-content;
+  color: var(--muted);
+}
+
+.quote .exact q {
+  display: block;
+  quotes: none;
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+/* On phones a table with many columns becomes one block per row, each value under its own label. */
+@media (max-width: 640px) {
+  table.stackable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  table.stackable,
+  table.stackable tbody,
+  table.stackable tr,
+  table.stackable td {
+    display: block;
+    width: 100%;
+  }
+  table.stackable tr {
+    padding: 10px 0 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  table.stackable td {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    border: 0;
+    padding: 5px 0;
+  }
+  table.stackable td.num {
+    padding-right: 0;
+  }
+  table.stackable td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-family: var(--font-sans);
+    font-size: 0.82rem;
+    text-align: left;
+  }
+  table.stackable td:first-child {
+    font-size: 1.05rem;
+  }
+  table.stackable td:first-child::before {
+    content: none;
+  }
 }
