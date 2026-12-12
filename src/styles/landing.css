@@ -659,3 +659,222 @@ table.plain th.num {
     content: none;
   }
 }
+
+/* Clash cards on the check page. Red appears only on a red card; the three models keep their own colours. */
+:root {
+  --claude: #ffb224;
+  --gpt: #3ddc97;
+  --gemini: #5aa9ff;
+}
+
+:root[data-theme="paper"] {
+  --claude: #b36b00;
+  --gpt: #0b7a4b;
+  --gemini: #1f5fbf;
+}
+
+.cards-title {
+  font-size: 1.3rem;
+  letter-spacing: -0.02em;
+  margin-top: 8px;
+}
+
+.count {
+  color: var(--muted);
+  font-size: 0.85em;
+  margin-left: 6px;
+}
+
+.red-n {
+  color: var(--red);
+}
+
+.clash {
+  padding: clamp(18px, 2.4vw, 26px);
+  display: grid;
+  gap: 16px;
+}
+
+.clash.red-card {
+  border-left: 3px solid var(--red);
+}
+
+.clash header h3 {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+  margin-top: 4px;
+}
+
+.clash .vs {
+  margin-top: 6px;
+  font-size: 1.05rem;
+}
+
+.clash .vs span {
+  color: var(--red);
+  padding: 0 6px;
+}
+
+.clash .sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.clash .side {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.clash .side blockquote {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 1.12rem;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+
+.clash .side figcaption {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.clash .side figcaption .title {
+  color: var(--text);
+  font-weight: 550;
+  font-size: 0.9rem;
+}
+
+.clash .side figcaption a {
+  overflow-wrap: anywhere;
+}
+
+.votes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.vote {
+  display: grid;
+  grid-template-columns: 74px 1fr;
+  gap: 2px 12px;
+  padding-left: 12px;
+  border-left: 3px solid var(--vote);
+  font-size: 0.9rem;
+}
+
+.vote-claude { --vote: var(--claude); }
+.vote-gpt { --vote: var(--gpt); }
+.vote-gemini { --vote: var(--gemini); }
+
+.vote .who {
+  grid-row: span 2;
+  font-weight: 600;
+  color: var(--vote);
+}
+
+.vote .said {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.vote .why {
+  color: var(--text);
+}
+
+.decided {
+  margin: 0;
+  padding: 0 0 0 1.2em;
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.decided b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.clash .fix {
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+}
+
+.clash .fix .mono {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.clash .fix-text {
+  font-size: 1rem;
+}
+
+.greys summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+
+.grey-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.grey-list li {
+  display: grid;
+  gap: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.g-title {
+  font-weight: 550;
+}
+
+.g-title .mono {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.85em;
+  margin-left: 6px;
+}
+
+.g-links {
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.g-why {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+@media (max-width: 700px) {
+  .clash .sides {
+    grid-template-columns: 1fr;
+  }
+  .vote {
+    grid-template-columns: 1fr;
+  }
+  .vote .who {
+    grid-row: auto;
+  }
+}

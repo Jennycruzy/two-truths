@@ -45,3 +45,42 @@ export function shortUrl(url: string): string {
   const u = new URL(url);
   return `${u.host}${u.pathname.replace(/\/$/, "")}`;
 }
+
+export interface ValueSplit {
+  before: string;
+  hit: string;
+  after: string;
+}
+
+/** Cuts a quote around the first place the stated value appears, so the value can be marked. */
+export function splitAtValue(quote: string, value: string | null): ValueSplit {
+  const v = (value ?? "").trim();
+  if (v) {
+    const at = quote.toLowerCase().indexOf(v.toLowerCase());
+    if (at >= 0) return { before: quote.slice(0, at), hit: quote.slice(at, at + v.length), after: quote.slice(at + v.length) };
+  }
+  return { before: quote, hit: "", after: "" };
+}
+
+export type JuryId = "claude" | "gpt" | "gemini";
+
+/** Which seat of the jury a stored model name sits in. */
+export function juryId(model: string): JuryId {
+  if (model.startsWith("claude")) return "claude";
+  if (model.startsWith("gpt")) return "gpt";
+  return "gemini";
+}
+
+export const JURY_LABEL: Record<JuryId, string> = { claude: "Claude", gpt: "GPT", gemini: "Gemini" };
+
+/** "3 of 3" for a strong red card, "2 of 3" otherwise. */
+export function agreeLabel(agreeing: number, voted: number): string {
+  return `${agreeing} of ${Math.max(voted, 3)}`;
+}
+
+/** A credit figure for the check page: two decimals under 10, whole numbers above. */
+export function creditsLabel(credits: number): string {
+  if (credits <= 0) return "0 credits";
+  const n = credits < 10 ? credits.toFixed(2) : String(Math.round(credits));
+  return `${n} credits`;
+}
