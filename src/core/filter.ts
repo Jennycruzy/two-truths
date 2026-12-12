@@ -30,7 +30,7 @@ const NUMBER_THEN_UNIT = new RegExp(String.raw`(?<![\w.])${NUM}\s*[-–]?\s*${UN
 // Compact forms like 30s, 5m, 2h, 100ms, 10k.
 const COMPACT = /(?<![\w.])\d+(?:ms|s|m|h|d)(?![a-z\d])/;
 // A number with a rate period: "10 per second", "100 requests/min", "5 a minute".
-const RATE = new RegExp(String.raw`(?<![\w.])${NUM}\s*(?:[a-z-]+\s+){0,2}(?:per|/|a|each|every)\s*${PERIOD}\b`, "i");
+const RATE = new RegExp(String.raw`(?<![\w.])${NUM}\s*(?:[a-z-]+\s+){0,2}(?:per\s*|/\s*|(?:a|each|every)\s+)${PERIOD}\b`, "i");
 const SLASH_RATE = new RegExp(String.raw`(?<![\w.])${NUM}\s*[a-z]*\s*/\s*${PERIOD}\b`, "i");
 const MONEY = /[$€£]\s?\d|(?<![\w.])\d[\d,]*(?:\.\d+)?\s?(?:usd|eur|gbp|cents?|dollars?|euros?)\b/i;
 const PERCENT = /\d\s?%/;
@@ -70,3 +70,40 @@ function hasPlainNumber(text: string): boolean {
 export function isFactSnippet(text: string): boolean {
   return judgeSnippet(text).keep;
 }
+
+export interface Figure {
+  /** The figure as written, for example "7-day" or "$19". */
+  text: string;
+  /** The numbers inside it, with thousands separators removed. */
+  numbers: string[];
+}
+
+const FIGURE_PATTERNS: RegExp[] = [
+  new RegExp(String.raw`(?<![\w.])${NUM}\s*[-–]?\s*${UNIT_AFTER}(?![a-z])`, "gi"),
+  /(?<![\w.])\d+(?:ms|s|m|h|d)(?![a-z\d])/g,
+  new RegExp(String.raw`(?<![\w.])${NUM}\s*(?:[a-z-]+\s+){0,2}(?:per\s*|/\s*|(?:a|each|every)\s+)${PERIOD}\b`, "gi"),
+  /[$€£]\s?\d[\d,]*(?:\.\d+)?/g,
+  /(?<![\w.])\d[\d,]*(?:\.\d+)?\s?(?:usd|eur|gbp|cents?|dollars?|euros?)\b/gi,
+  /\d[\d,]*(?:\.\d+)?\s?%/g,
+];
+
+/** Every figure in a snippet that looks like a hard value: a number beside a unit, a price, a rate or a percentage. */
+export function findFigures(text: string): Figure[] {
+  const out: Figure[] = [];
+  const seen = new Set<string>();
+  for (const re of FIGURE_PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      const raw = m[0].trim();
+      const numbers = (raw.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? []).map((d) => String(Number(d)));
+      if (numbers.length === 0) continue;
+      const start = (m.index ?? 0) + Math.max(0, m[0].search(/\d/));
+      const key = `${start}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ text: raw, numbers });
+    }
+  }
+  return out;
+}
+
+export const hasUnlimitedWord = (text: string): boolean => UNLIMITED.test(text);

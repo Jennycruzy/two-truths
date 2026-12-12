@@ -57,3 +57,13 @@ describe("judgeSnippet reports the rule that matched", () => {
   it("a limit word with only a version is not enough", () => expect(judgeSnippet("The default since v1.4.2 differs.").keep).toBe(false));
   it("a number inside a word is not a unit", () => expect(judgeSnippet("Use the h2 heading and v3 API.").keep).toBe(false));
 });
+
+describe("rate wording", () => {
+  it("does not read the word after a year as a rate period", () => {
+    expect(judgeSnippet("It shipped in 2024 as a preview").keep).toBe(false);
+  });
+  it("still reads a spoken rate", () => {
+    expect(judgeSnippet("You can send 5 a minute").keep).toBe(true);
+    expect(judgeSnippet("You can send 5 each hour").keep).toBe(true);
+  });
+});
