@@ -22,7 +22,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (!body || typeof body.tables !== "object" || body.tables === null) return refuse(400, "tables needed");
   try {
     const db = openDb();
-    const result = await importRows(db, { source: typeof body.source === "string" ? body.source : undefined, fresh: body.fresh === true, tables: body.tables });
+    const result = await importRows(db, { source: typeof body.source === "string" ? body.source : undefined, fresh: body.fresh === true, publish: body.publish === true, tables: body.tables });
     return new Response(JSON.stringify({ ok: true, ...result, now: (await manifest(db)).tables }), { headers });
   } catch (e) {
     if (e instanceof TransferError) return refuse(e.status, e.message);

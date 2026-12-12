@@ -226,7 +226,8 @@ interface FeaturedRow {
 export async function getLandingCard(db: Db): Promise<LandingCard | null> {
   const rows = await db.sql<FeaturedRow>`
     SELECT ft.slot, p.url, p.title, f.quote, ft.shown, f.value_num, f.attribute, p.fetched_at
-    FROM featured ft JOIN facts f ON f.id = ft.fact_id JOIN pages p ON p.id = f.page_id`;
+    FROM featured ft JOIN facts f ON f.id = ft.fact_id JOIN pages p ON p.id = f.page_id
+    JOIN sites s ON s.id = p.site_id AND s.published_at IS NOT NULL AND s.copying_since IS NULL`;
   const by = new Map(rows.map((r) => [r.slot, r]));
   const a = by.get("landing-a");
   const b = by.get("landing-b");
@@ -257,10 +258,10 @@ export interface CensusNumbers {
 export async function getCensusNumbers(db: Db): Promise<CensusNumbers> {
   const [r] = await db.sql<{ sites: number; pages: number; facts: number; pairs: number }>`
     SELECT
-      (SELECT count(DISTINCT site_id) FROM pages WHERE status = 'read' AND snippet_count IS NOT NULL)::int AS sites,
-      (SELECT count(*) FROM pages WHERE status = 'read')::int AS pages,
-      (SELECT count(*) FROM facts WHERE model <> 'code')::int AS facts,
-      (SELECT count(*) FROM pairs WHERE kind = 'differs')::int AS pairs`;
+      (SELECT count(DISTINCT p.site_id) FROM pages p JOIN sites s ON s.id = p.site_id WHERE p.status = 'read' AND p.snippet_count IS NOT NULL AND s.published_at IS NOT NULL AND s.copying_since IS NULL)::int AS sites,
+      (SELECT count(*) FROM pages p JOIN sites s ON s.id = p.site_id WHERE p.status = 'read' AND s.published_at IS NOT NULL AND s.copying_since IS NULL)::int AS pages,
+      (SELECT count(*) FROM facts f JOIN pages p ON p.id = f.page_id JOIN sites s ON s.id = p.site_id WHERE f.model <> 'code' AND s.published_at IS NOT NULL AND s.copying_since IS NULL)::int AS facts,
+      (SELECT count(*) FROM pairs q JOIN sites s ON s.id = q.site_id WHERE q.kind = 'differs' AND s.published_at IS NOT NULL AND s.copying_since IS NULL)::int AS pairs`;
   return { sites: r.sites, pagesRead: r.pages, facts: r.facts, pairs: r.pairs };
 }
 

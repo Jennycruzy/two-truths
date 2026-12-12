@@ -91,9 +91,9 @@ let endsAt: Progress | null = null;
 const sent: Record<string, { inserted: number; existing: number }> = {};
 let firstRequest = !args.includes("--resume") || readProgress() === null;
 
-async function flush() {
-  if (rowsInBatch === 0) return;
-  const r = (await call(`${to}/api/engine/import`, toToken, { method: "POST", body: JSON.stringify({ source: from, fresh: firstRequest, tables: batch }) })) as unknown as {
+async function flush(last = false) {
+  if (rowsInBatch === 0 && !last) return;
+  const r = (await call(`${to}/api/engine/import`, toToken, { method: "POST", body: JSON.stringify({ source: from, fresh: firstRequest, publish: last, tables: batch }) })) as unknown as {
     inserted: Record<string, number>;
     existing: Record<string, number>;
   };
@@ -124,7 +124,8 @@ async function copy() {
       endsAt = { ...next, newestScan: sourceBefore.newestScan };
     }
   }
-  await flush();
+  // The last request also publishes the sites the copy brought in; until it succeeds the public pages show none of them.
+  await flush(true);
 }
 
 try {

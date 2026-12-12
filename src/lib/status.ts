@@ -37,7 +37,7 @@ export interface EngineStatus {
 }
 
 export async function engineStatus(db: Db): Promise<EngineStatus> {
-  const sites = await db.sql<{ id: number; domain: string; source: string }>`SELECT id, domain, source FROM sites ORDER BY id`;
+  const sites = await db.sql<{ id: number; domain: string; source: string }>`SELECT id, domain, source FROM sites WHERE published_at IS NOT NULL AND copying_since IS NULL ORDER BY id`;
   const out: SiteStatus[] = [];
   for (const s of sites) {
     const summary = await store.crawlSummary(db, s.id);

@@ -11,6 +11,8 @@ export interface TableSpec {
   fks?: Record<string, string>;
   /** Pointers that are not enforced by the database: a missing parent leaves them empty instead of refusing the row. */
   soft?: string[];
+  /** Columns the import sets itself instead of taking the source value (a SQL expression). */
+  override?: Record<string, string>;
   /** Two columns that hold a pair of ids in a fixed order: the import writes the lower mapped id first. */
   ordered?: [string, string];
   /** What the row is, apart from its id. A row with the same answer already in the target is the same row and is left alone. {x} stands for the table alias. */
@@ -19,7 +21,7 @@ export interface TableSpec {
 
 /** Parents before children, so every row points at a row that is already there. */
 export const TABLES: TableSpec[] = [
-  { name: "sites", key: ["id"], match: ["{x}.domain"] },
+  { name: "sites", key: ["id"], override: { published_at: "NULL::timestamptz", copying_since: "NULL::timestamptz" }, match: ["{x}.domain"] },
   { name: "hand_checks", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.pair_key"] },
   { name: "hand_check_conflicts", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.pair_key", "{x}.kind", "{x}.old_key"] },
   { name: "pages", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.url"] },
@@ -101,6 +103,8 @@ export interface ImportRequest {
   source?: string;
   /** True on the first request of a copy: forgets what an earlier copy from this source mapped. */
   fresh?: boolean;
+  /** True on the last request of a copy: the sites it brought in are published, in one statement. */
+  publish?: boolean;
   tables: Record<string, Record<string, unknown>[]>;
 }
 
@@ -118,6 +122,7 @@ function mappedRows(t: TableSpec, cols: string[]): { cte: string; joins: string;
   const select = cols.filter((c) => c !== "id").map((c) => {
     if (c === lo) return `LEAST(j_${lo}.target_id, j_${hi}.target_id) AS "${c}"`;
     if (c === hi) return `GREATEST(j_${lo}.target_id, j_${hi}.target_id) AS "${c}"`;
+    if (t.override?.[c]) return `${t.override[c]} AS "${c}"`;
     return t.fks?.[c] ? `j_${c}.target_id AS "${c}"` : `raw."${c}"`;
   }).join(", ");
   const hasId = cols.includes("id");
@@ -149,7 +154,9 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
   try {
     for (const name of names) {
       const t = spec(name);
-      const rows = req.tables[name];
+      // A landing read belongs to the deployment that made it; the target does its own.
+      const rows = name === "runs" ? req.tables[name].filter((r) => r.stage !== "landing") : req.tables[name];
+      if (rows.length === 0) continue;
       const cols = await columnsOf(db, name);
       const m = mappedRows(t, cols);
       const json = JSON.stringify(rows);
@@ -178,6 +185,13 @@ export async function importRows(db: Db, req: ImportRequest): Promise<ImportResu
           [source, json],
         );
       }
+    }
+    // A site that was already showing is hidden while rows are added to it, so a half-finished copy shows nothing new.
+    if (names.includes("sites")) {
+      await query(db, `UPDATE sites SET copying_since = NOW() WHERE copying_since IS NULL AND published_at IS NOT NULL AND id IN (SELECT target_id FROM import_map WHERE source = $1 AND tbl = 'sites')`, [source]);
+    }
+    if (req.publish) {
+      await query(db, `UPDATE sites SET published_at = COALESCE(published_at, NOW()), copying_since = NULL WHERE id IN (SELECT target_id FROM import_map WHERE source = $1 AND tbl = 'sites')`, [source]);
     }
   } catch (e) {
     if (e instanceof TransferError) throw e;

@@ -26,7 +26,7 @@ export const GET: APIRoute = async ({ url, request, clientAddress }) => {
     const limit = Math.min(PAGE_MAX, Math.max(1, Number(url.searchParams.get("limit") ?? PAGE_MAX) || PAGE_MAX));
     const listing = domain ? (url.searchParams.get("pairs") ? "pairs" : url.searchParams.get("clashes") ? "clashes" : null) : null;
     if (domain && listing) {
-      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
+      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain} AND published_at IS NOT NULL AND copying_since IS NULL`;
       // One more than asked for tells whether there is a next page.
       const rows = site ? await (listing === "pairs" ? listPairs : listClashes)(db, site.id, { offset, limit: limit + 1 }) : [];
       const more = rows.length > limit;

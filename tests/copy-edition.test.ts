@@ -8,6 +8,8 @@ import { runCrawl, runExtract, runPair, runJury } from "../src/lib/engine.ts";
 import { JURY_MEMBERS } from "../src/core/jury.ts";
 import * as store from "../src/lib/store.ts";
 import { fakeFetch, fakeModel } from "./helpers/fakes.ts";
+import { engineStatus } from "../src/lib/status.ts";
+import { getCensusNumbers, getLandingCard, landingDue } from "../src/lib/landing.ts";
 
 const run = promisify(execFile);
 type Db = Awaited<ReturnType<typeof testDb>>;
@@ -284,4 +286,66 @@ describe("hand check conflicts travel with an edition", () => {
     await src.close();
     await dst.close();
   }, 60000);
+});
+
+describe("a half-finished copy shows nothing new", () => {
+  const visible = async (d: Db) => (await engineStatus(d)).sites.map((s) => s.domain);
+  it("keeps a new edition off the public numbers until the last request publishes it", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const p = await payload(src);
+    // first request: every table except the last one
+    await importRows(dst, { source: "src", fresh: true, tables: { ...p.tables, scans: [], runs: [], model_calls: [], model_cache: [], featured: [] } });
+    expect(await visible(dst)).toEqual([]);
+    expect(await getCensusNumbers(dst)).toEqual({ sites: 0, pagesRead: 0, facts: 0, pairs: 0 });
+    expect(await getLandingCard(dst)).toBeNull();
+    const [row] = await dst.sql<{ domain: string; published_at: string | null }>`SELECT domain, published_at FROM sites`;
+    expect(row.published_at).toBeNull();
+    await importRows(dst, { source: "src", publish: true, tables: {} });
+    expect(await visible(dst)).toEqual(["x.test"]);
+    expect((await getCensusNumbers(dst)).facts).toBeGreaterThan(0);
+    await src.close();
+    await dst.close();
+  }, 60000);
+
+  it("hides a site the target already showed while rows are added to it, and shows it again when published", async () => {
+    const src = await filled();
+    const dst = await filled();
+    expect(await visible(dst)).toEqual(["x.test"]);
+    const p = await payload(src);
+    await importRows(dst, { source: "src", fresh: true, tables: { sites: p.tables.sites, pages: p.tables.pages } });
+    expect(await visible(dst)).toEqual([]);
+    await importRows(dst, { source: "src", publish: true, tables: {} });
+    expect(await visible(dst)).toEqual(["x.test"]);
+    await src.close();
+    await dst.close();
+  }, 60000);
+
+  it("does not bring the source's landing reads, so the target's refresh schedule reads only its own runs", async () => {
+    const src = await filled();
+    await src.sql`INSERT INTO runs (stage, census, started, ended, stats) VALUES ('landing', FALSE, NOW(), NOW(), '{"found":true}'::jsonb)`;
+    const dst = await testDb();
+    expect(await landingDue(dst)).toBe(true);
+    await importRows(dst, { ...(await payload(src)), fresh: true, publish: true });
+    expect(await count(dst, "SELECT count(*)::int AS n FROM runs WHERE stage = 'landing'")).toBe(0);
+    expect(await landingDue(dst)).toBe(true);
+    await src.close();
+    await dst.close();
+  }, 60000);
+
+  it("the script publishes only in its last request: a copy that stops part way leaves nothing visible, and --resume publishes", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const a = await serve(src);
+    const b = await serve(dst, { failImportAt: 3 });
+    const first = await script(a.url, b.url, []);
+    expect(first.code).toBe(3);
+    expect(await visible(dst)).toEqual([]);
+    const second = await script(a.url, b.url, ["--resume"]);
+    expect(second.code).toBe(0);
+    expect(await visible(dst)).toEqual(["x.test"]);
+    for (const s of [a.server, b.server]) s.close();
+    await src.close();
+    await dst.close();
+  }, 120000);
 });
