@@ -1,6 +1,9 @@
 [build]
   command = "npm run build"
   publish = "dist"
+  # Production builds run only when ALLOW_PROD_BUILD=1 is set; each one uses credits on the free plan.
+  # Deploy previews always build.
+  ignore = "test \"$CONTEXT\" = production && test \"$ALLOW_PROD_BUILD\" != 1"
 
 [build.environment]
   NODE_VERSION = "22"
