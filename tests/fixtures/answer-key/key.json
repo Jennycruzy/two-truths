@@ -1,0 +1,717 @@
+{
+  "about": "Real pages behind known contradictions in public docs, and real look-alike facts that are not contradictions. Page files are exactly as fetched. Each page lists the text kind, where it came from and when. Pages marked source=wayback are copies from before the company fixed the page; the live page no longer shows the clash.",
+  "pages": {
+    "nl-backup-and-recovery": {
+      "file": "nl-backup-and-recovery.md.gz",
+      "kind": "md",
+      "url": "https://docs.netlify.com/build/data-and-storage/netlify-database/backup-and-recovery/",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "nl-billing-and-usage": {
+      "file": "nl-billing-and-usage.md.gz",
+      "kind": "md",
+      "url": "https://docs.netlify.com/build/data-and-storage/netlify-database/billing-and-usage/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "backup"
+      ]
+    },
+    "nl-credit-based-pricing-plans": {
+      "file": "nl-credit-based-pricing-plans.md.gz",
+      "kind": "md",
+      "url": "https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "backup retention"
+      ]
+    },
+    "cf-workflows-limits": {
+      "file": "cf-workflows-limits.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/workflows/reference/limits/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "size"
+      ]
+    },
+    "cf-agents-limits": {
+      "file": "cf-agents-limits.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/agents/platform/limits/",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "cf-workers-limits": {
+      "file": "cf-workers-limits.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/workers/platform/limits/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "worker size",
+        "subrequest"
+      ]
+    },
+    "cf-sandbox-limits": {
+      "file": "cf-sandbox-limits.html.gz",
+      "kind": "html",
+      "url": "https://developers.cloudflare.com/sandbox/sdk/platform/limits/",
+      "source": "wayback",
+      "snapshot": "20261005222242",
+      "note": "Copy from before Cloudflare merged the fix on 11 Dec 2026. The live page now says 10,000 subrequests."
+    },
+    "cf-do-concepts": {
+      "file": "cf-do-concepts.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/durable-objects/concepts/what-are-durable-objects/",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "cf-do-limits": {
+      "file": "cf-do-limits.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/durable-objects/platform/limits/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "storage"
+      ]
+    },
+    "cf-r2-errors": {
+      "file": "cf-r2-errors.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/r2/api/error-codes/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "bucket"
+      ]
+    },
+    "cf-r2-limits": {
+      "file": "cf-r2-limits.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/r2/platform/limits/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "bucket",
+        "object size"
+      ]
+    },
+    "cf-workers-pricing": {
+      "file": "cf-workers-pricing.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/workers/platform/pricing/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "vectorize"
+      ]
+    },
+    "cf-vectorize-pricing": {
+      "file": "cf-vectorize-pricing.md.gz",
+      "kind": "md",
+      "url": "https://developers.cloudflare.com/vectorize/platform/pricing/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "workers free",
+        "workers paid"
+      ]
+    },
+    "cf-email-smtp": {
+      "file": "cf-email-smtp.html.gz",
+      "kind": "html",
+      "url": "https://developers.cloudflare.com/email-service/api/send-emails/smtp/",
+      "source": "wayback",
+      "snapshot": "20261125191913",
+      "note": "Copy from before the page was corrected in the days after the report on 30 Nov 2026."
+    },
+    "rw-pricing": {
+      "file": "rw-pricing.html.gz",
+      "kind": "html",
+      "url": "https://railway.com/pricing",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "replica",
+        "log retention",
+        "log history"
+      ]
+    },
+    "rw-observability": {
+      "file": "rw-observability.html.gz",
+      "kind": "html",
+      "url": "https://docs.railway.com/observability",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "rw-metrics": {
+      "file": "rw-metrics.html.gz",
+      "kind": "html",
+      "url": "https://docs.railway.com/reference/metrics",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "fly-migrate-heroku": {
+      "file": "fly-migrate-heroku.html.gz",
+      "kind": "html",
+      "url": "https://fly.io/docs/elixir/getting-started/migrate-from-heroku/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "$"
+      ]
+    },
+    "fly-pricing": {
+      "file": "fly-pricing.html.gz",
+      "kind": "html",
+      "url": "https://fly.io/docs/about/pricing/",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "shared-cpu-1x with 256mb",
+        "volume |"
+      ]
+    },
+    "prisma-vercel": {
+      "file": "prisma-vercel.md.gz",
+      "kind": "md",
+      "url": "https://www.prisma.io/docs/guides/integrations/vercel-deployment",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "clerk-cli": {
+      "file": "clerk-cli.md.gz",
+      "kind": "md",
+      "url": "https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "clerk-limits": {
+      "file": "clerk-limits.md.gz",
+      "kind": "md",
+      "url": "https://clerk.com/docs/guides/how-clerk-works/system-limits",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "requests per"
+      ]
+    },
+    "posthog-start": {
+      "file": "posthog-start.md.gz",
+      "kind": "md",
+      "url": "https://posthog.com/docs/product-analytics/start-here",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "posthog-pricing": {
+      "file": "posthog-pricing.md.gz",
+      "kind": "md",
+      "url": "https://posthog.com/docs/product-analytics/pricing",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "temporal-features": {
+      "file": "temporal-features.md.gz",
+      "kind": "md",
+      "url": "https://docs.temporal.io/evaluate/features/cloud-vs-self-hosted-features",
+      "source": "live",
+      "fetched": "2026-12-12"
+    },
+    "temporal-limits": {
+      "file": "temporal-limits.md.gz",
+      "kind": "md",
+      "url": "https://docs.temporal.io/evaluate/cloud/limits",
+      "source": "live",
+      "fetched": "2026-12-12",
+      "focus": [
+        "retention",
+        "namespaces"
+      ]
+    },
+    "gh-search": {
+      "file": "gh-search.html.gz",
+      "kind": "html",
+      "url": "https://docs.github.com/en/rest/search/search",
+      "source": "wayback",
+      "snapshot": "20260707234605",
+      "note": "Copy from before GitHub closed the report on 13 Jul 2026.",
+      "focus": [
+        "per minute"
+      ]
+    },
+    "gh-dependabot-options": {
+      "file": "gh-dependabot-options.html.gz",
+      "kind": "html",
+      "url": "https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference",
+      "source": "wayback",
+      "snapshot": "20261001095248",
+      "note": "Copy from before GitHub closed the report on 13 Oct 2026.",
+      "focus": [
+        "pull request"
+      ]
+    },
+    "gh-dependabot-errors": {
+      "file": "gh-dependabot-errors.html.gz",
+      "kind": "html",
+      "url": "https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-errors",
+      "source": "wayback",
+      "snapshot": "20260929023959",
+      "note": "Copy from before GitHub closed the report on 13 Oct 2026."
+    }
+  },
+  "clashes": [
+    {
+      "id": "01",
+      "company": "Netlify",
+      "summary": "Free-plan database backup retention: 3 days on one page, 7-day on another",
+      "pages": [
+        "nl-backup-and-recovery",
+        "nl-credit-based-pricing-plans"
+      ],
+      "a": {
+        "page": "nl-backup-and-recovery",
+        "quote": "Free | 3 days"
+      },
+      "b": {
+        "page": "nl-credit-based-pricing-plans",
+        "quote": "3 databases, 20 active branches, 7-day backup retention"
+      }
+    },
+    {
+      "id": "02",
+      "company": "Cloudflare",
+      "summary": "Worker script size: Workflows page says 3MB, Workers limits say 64 MiB",
+      "pages": [
+        "cf-workflows-limits",
+        "cf-workers-limits"
+      ],
+      "a": {
+        "page": "cf-workflows-limits",
+        "quote": "3MB max script size"
+      },
+      "b": {
+        "page": "cf-workers-limits",
+        "quote": "Worker size (uncompressed) | 64 MiB"
+      },
+      "report": "cloudflare/cloudflare-docs#36317"
+    },
+    {
+      "id": "03",
+      "company": "Cloudflare",
+      "summary": "Workers Paid subrequests: Sandbox page says 1,000, Workers limits say 10,000",
+      "pages": [
+        "cf-sandbox-limits",
+        "cf-workers-limits"
+      ],
+      "a": {
+        "page": "cf-sandbox-limits",
+        "quote": "Workers Paid: 1,000 subrequests per request"
+      },
+      "b": {
+        "page": "cf-workers-limits",
+        "quote": "Subrequests | 50/request | 10,000/request"
+      },
+      "report": "cloudflare/cloudflare-docs#36318",
+      "note": "Fixed on the live page on 11 Dec 2026; the Sandbox page is a pre-fix copy."
+    },
+    {
+      "id": "04",
+      "company": "Cloudflare",
+      "summary": "Durable Object storage with SQLite: a footnote says 1 GB, the limits page says 10 GB",
+      "pages": [
+        "cf-do-concepts",
+        "cf-do-limits"
+      ],
+      "a": {
+        "page": "cf-do-concepts",
+        "quote": "currently 1 GB"
+      },
+      "b": {
+        "page": "cf-do-limits",
+        "quote": "Storage per Durable Object | 10 GB"
+      },
+      "report": "cloudflare/cloudflare-docs#36344"
+    },
+    {
+      "id": "05",
+      "company": "Cloudflare",
+      "summary": "R2 default bucket limit: 1,000,000 in the error table, 100,000 on the limits page",
+      "pages": [
+        "cf-r2-errors",
+        "cf-r2-limits"
+      ],
+      "a": {
+        "page": "cf-r2-errors",
+        "quote": "default: 1,000,000 buckets"
+      },
+      "b": {
+        "page": "cf-r2-limits",
+        "quote": "default limit of 100,000"
+      },
+      "report": "cloudflare/cloudflare-docs#36345"
+    },
+    {
+      "id": "06",
+      "company": "Cloudflare",
+      "summary": "Vectorize on Workers: pricing page says paid plan only, Vectorize pricing says Free and Paid",
+      "pages": [
+        "cf-workers-pricing",
+        "cf-vectorize-pricing"
+      ],
+      "a": {
+        "page": "cf-workers-pricing",
+        "quote": "Vectorize is currently only available on the Workers paid plan"
+      },
+      "b": {
+        "page": "cf-vectorize-pricing",
+        "quote": "Workers Free"
+      },
+      "report": "cloudflare/cloudflare-docs#36346",
+      "note": "A plan-availability claim with no number in it."
+    },
+    {
+      "id": "07",
+      "company": "Railway",
+      "summary": "Hobby plan replicas: 5 on the pricing card, 6 in the plan table and docs",
+      "pages": [
+        "rw-pricing"
+      ],
+      "a": {
+        "page": "rw-pricing",
+        "quote": "Up to 5 replicas, at 8 vCPU"
+      },
+      "b": {
+        "page": "rw-pricing",
+        "quote": "Replicas per service"
+      },
+      "note": "Both figures are on the live pricing page: the Hobby card says 5 and the plan table says 6."
+    },
+    {
+      "id": "08",
+      "company": "Railway",
+      "summary": "Metrics retention: 90 days on the observability page, up to 30 days on the metrics page",
+      "pages": [
+        "rw-observability",
+        "rw-metrics"
+      ],
+      "a": {
+        "page": "rw-observability",
+        "quote": "CPU, memory, disk, and network usage of every replica"
+      },
+      "b": {
+        "page": "rw-metrics",
+        "quote": "Up to 30 days of data"
+      }
+    },
+    {
+      "id": "09",
+      "company": "Fly.io",
+      "summary": "Elixir Heroku guide prices a 256MB database server at about $3.44; the pricing page's 256MB Machine plus volume adds up to $3.69",
+      "pages": [
+        "fly-migrate-heroku",
+        "fly-pricing"
+      ],
+      "a": {
+        "page": "fly-migrate-heroku",
+        "quote": "~$3.44/mo"
+      },
+      "b": {
+        "page": "fly-pricing",
+        "quote": "shared-cpu-1x with 256MB RAM"
+      },
+      "report": "superfly/docs#2734",
+      "note": "Confirming it needs arithmetic (Machine plus 10 GB of volume), so this one is expected to be hard."
+    },
+    {
+      "id": "10",
+      "company": "Prisma",
+      "summary": "Free plan databases: 5 in a tip, 50 further down the same page",
+      "pages": [
+        "prisma-vercel"
+      ],
+      "a": {
+        "page": "prisma-vercel",
+        "quote": "5 dbs per account"
+      },
+      "b": {
+        "page": "prisma-vercel",
+        "quote": "50 databases"
+      },
+      "report": "prisma/docs#9106"
+    },
+    {
+      "id": "11",
+      "company": "Clerk",
+      "summary": "Production Backend API rate: 100 per second in the CLI guide, 2000 per 10 seconds on the limits page",
+      "pages": [
+        "clerk-cli",
+        "clerk-limits"
+      ],
+      "a": {
+        "page": "clerk-cli",
+        "quote": "100 per second"
+      },
+      "b": {
+        "page": "clerk-limits",
+        "quote": "Production instances"
+      },
+      "report": "clerk/clerk-docs#3554"
+    },
+    {
+      "id": "12",
+      "company": "PostHog",
+      "summary": "First paid event price: $0.000015 on start-here, $0.00005 on the pricing page",
+      "pages": [
+        "posthog-start",
+        "posthog-pricing"
+      ],
+      "a": {
+        "page": "posthog-start",
+        "quote": "$0.000015/event"
+      },
+      "b": {
+        "page": "posthog-pricing",
+        "quote": "1,000,001"
+      },
+      "report": "PostHog/posthog.com#23572"
+    },
+    {
+      "id": "13",
+      "company": "Temporal",
+      "summary": "Cloud retention: 30-90 days in the comparison table, 1 to 90 days on the limits page",
+      "pages": [
+        "temporal-features",
+        "temporal-limits"
+      ],
+      "a": {
+        "page": "temporal-features",
+        "quote": "30-90 day Retention"
+      },
+      "b": {
+        "page": "temporal-limits",
+        "quote": "between 1 and 90 days"
+      },
+      "report": "temporalio/documentation#5959"
+    },
+    {
+      "id": "14",
+      "company": "GitHub",
+      "summary": "Search code rate limit: 9 requests per minute and 10 requests per minute on one page",
+      "pages": [
+        "gh-search"
+      ],
+      "a": {
+        "page": "gh-search",
+        "quote": "9 requests per minute"
+      },
+      "b": {
+        "page": "gh-search",
+        "quote": "10 requests per minute"
+      },
+      "report": "github/docs#43865",
+      "note": "Pre-fix copy. Fixed in July 2026."
+    },
+    {
+      "id": "15",
+      "company": "GitHub",
+      "summary": "Dependabot security update pull requests: no limit in the options reference, 10 on the troubleshooting page",
+      "pages": [
+        "gh-dependabot-options",
+        "gh-dependabot-errors"
+      ],
+      "a": {
+        "page": "gh-dependabot-options",
+        "quote": "no limit on the number of open pull requests for security updates"
+      },
+      "b": {
+        "page": "gh-dependabot-errors",
+        "quote": "Security update pull requests: 10"
+      },
+      "report": "github/docs#46116",
+      "note": "Pre-fix copies. Fixed in October 2026."
+    },
+    {
+      "id": "16",
+      "company": "Cloudflare",
+      "summary": "Email SMTP message size: SIZE 5242880 in the transcript, 25 MiB in the limits table",
+      "pages": [
+        "cf-email-smtp"
+      ],
+      "a": {
+        "page": "cf-email-smtp",
+        "quote": "SIZE 5242880"
+      },
+      "b": {
+        "page": "cf-email-smtp",
+        "quote": "SIZE advertised in EHLO | 25 MiB"
+      },
+      "report": "cloudflare/cloudflare-docs#35760",
+      "note": "Pre-fix copy. The 5242880 is inside a code block."
+    }
+  ],
+  "falseAlarms": [
+    {
+      "id": "F01",
+      "why": "Free and Paid plans have different subrequest limits",
+      "pages": [
+        "cf-sandbox-limits",
+        "cf-workers-limits"
+      ],
+      "a": {
+        "page": "cf-sandbox-limits",
+        "quote": "Workers Free: 50 subrequests"
+      },
+      "b": {
+        "page": "cf-workers-limits",
+        "quote": "Subrequests | 50/request | 10,000/request",
+        "scope": "paid"
+      }
+    },
+    {
+      "id": "F02",
+      "why": "A default of 10,000 that can be raised up to 10 million is not a clash with 10,000",
+      "pages": [
+        "cf-workers-limits"
+      ],
+      "a": {
+        "page": "cf-workers-limits",
+        "quote": "Subrequests per invocation | 50 | 10,000 (up to 10M)",
+        "scope": "paid"
+      },
+      "b": {
+        "page": "cf-workers-limits",
+        "quote": "Subrequests | 50/request | 10,000/request",
+        "scope": "paid"
+      }
+    },
+    {
+      "id": "F03",
+      "why": "Free and Pro plans keep backups for different times",
+      "pages": [
+        "nl-backup-and-recovery",
+        "nl-credit-based-pricing-plans"
+      ],
+      "a": {
+        "page": "nl-backup-and-recovery",
+        "quote": "Free | 3 days"
+      },
+      "b": {
+        "page": "nl-credit-based-pricing-plans",
+        "quote": "50 databases, 300 active branches, 30-day backup retention"
+      }
+    },
+    {
+      "id": "F04",
+      "why": "Production and development instances have different Clerk rate limits",
+      "pages": [
+        "clerk-cli",
+        "clerk-limits"
+      ],
+      "a": {
+        "page": "clerk-cli",
+        "quote": "100 per second"
+      },
+      "b": {
+        "page": "clerk-limits",
+        "quote": "Development instances"
+      }
+    },
+    {
+      "id": "F05",
+      "why": "A Machine and a volume are different products with different prices",
+      "pages": [
+        "fly-pricing"
+      ],
+      "a": {
+        "page": "fly-pricing",
+        "quote": "shared-cpu-1x with 256MB RAM"
+      },
+      "b": {
+        "page": "fly-pricing",
+        "quote": "Volume | $0.15/GB/month"
+      }
+    },
+    {
+      "id": "F06",
+      "why": "Log retention and metrics retention are different things",
+      "pages": [
+        "rw-pricing",
+        "rw-observability"
+      ],
+      "a": {
+        "page": "rw-pricing",
+        "quote": "Log retention"
+      },
+      "b": {
+        "page": "rw-observability",
+        "quote": "CPU, memory, disk, and network usage of every replica"
+      }
+    },
+    {
+      "id": "F07",
+      "why": "Free and paid plans include different numbers of databases",
+      "pages": [
+        "prisma-vercel"
+      ],
+      "a": {
+        "page": "prisma-vercel",
+        "quote": "Free plan now includes 50 databases"
+      },
+      "b": {
+        "page": "prisma-vercel",
+        "quote": "paid plans (Starter, Pro, Business) each include 1,000"
+      }
+    },
+    {
+      "id": "F08",
+      "why": "Authenticated and unauthenticated requests have different search limits",
+      "pages": [
+        "gh-search"
+      ],
+      "a": {
+        "page": "gh-search",
+        "quote": "up to 30 requests per minute"
+      },
+      "b": {
+        "page": "gh-search",
+        "quote": "10 requests per minute"
+      }
+    },
+    {
+      "id": "F09",
+      "why": "Security updates and version updates have separate pull request limits",
+      "pages": [
+        "gh-dependabot-errors"
+      ],
+      "a": {
+        "page": "gh-dependabot-errors",
+        "quote": "Security update pull requests: 10"
+      },
+      "b": {
+        "page": "gh-dependabot-errors",
+        "quote": "Version update pull requests: 5"
+      }
+    },
+    {
+      "id": "F10",
+      "why": "Storage per account and storage per Durable Object are different limits",
+      "pages": [
+        "cf-do-limits"
+      ],
+      "a": {
+        "page": "cf-do-limits",
+        "quote": "Storage per account"
+      },
+      "b": {
+        "page": "cf-do-limits",
+        "quote": "Storage per Durable Object | 10 GB"
+      }
+    }
+  ]
+}
