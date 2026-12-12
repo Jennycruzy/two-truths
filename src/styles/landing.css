@@ -882,3 +882,7 @@ table.plain th.num {
 .hl {
   white-space: nowrap;
 }
+
+.kv div {
+  justify-content: flex-end;
+}
