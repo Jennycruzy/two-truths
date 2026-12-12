@@ -17,7 +17,8 @@ export interface Source {
   mdUrl: string;
   /** What this page says about free-plan backup retention. */
   attribute: string;
-  pick(page: PageText): { quote: string; days: number } | null;
+  /** `shown` is the single fact the quote states, for a card: a table row is cut down to its own cell. */
+  pick(page: PageText): { quote: string; days: number; shown: string } | null;
 }
 
 const cells = (row: string) => row.split(" | ").map((c) => c.trim());
@@ -35,7 +36,7 @@ export const SOURCES: Source[] = [
         const c = cells(u.text);
         const at = header(u).findIndex((h) => /on-schedule backup retention/i.test(h));
         const m = at > 0 ? c[at]?.match(/^(\d+)\s*days?$/i) : null;
-        if (c[0] === "Free" && m) return { quote: u.text, days: Number(m[1]) };
+        if (c[0] === "Free" && m) return { quote: u.text, days: Number(m[1]), shown: `Free plan · on-schedule backup retention: ${c[at]}` };
       }
       return null;
     },
@@ -51,7 +52,7 @@ export const SOURCES: Source[] = [
         const c = cells(u.text);
         const free = header(u).findIndex((h) => h === "Free");
         const m = free > 0 ? c[free]?.match(/^(\d+)\s*days?$/i) : null;
-        if (/^on-schedule backup retention$/i.test(c[0]) && m) return { quote: u.text, days: Number(m[1]) };
+        if (/^on-schedule backup retention$/i.test(c[0]) && m) return { quote: u.text, days: Number(m[1]), shown: `Free plan · on-schedule backup retention: ${c[free]}` };
       }
       return null;
     },
@@ -69,7 +70,7 @@ export const SOURCES: Source[] = [
         if (c[0] !== "Netlify Database" || free < 1) continue;
         const cell = c[free] ?? "";
         const m = cell.match(/(\d+)-day backup retention/i);
-        if (m) return { quote: cell, days: Number(m[1]) };
+        if (m) return { quote: cell, days: Number(m[1]), shown: `Free plan · Netlify Database: ${m[0]}` };
       }
       return null;
     },
@@ -80,10 +81,34 @@ export interface FeaturedQuote {
   slot: string;
   url: string;
   title: string | null;
+  /** The whole stored quote, word for word. For a table row this holds several figures. */
   quote: string;
+  /** The one fact this card is about, in a line with a single value. */
+  shown: string;
   days: number;
   seenAt: string;
   attribute: string;
+}
+
+/** How many day values a text holds. "30-90 days" is one range, so it counts once. */
+export function dayValues(text: string): number {
+  return (text.match(/\d[\d,.]*(?:\s*(?:-|–|to)\s*\d[\d,.]*)?[-\s]?days?\b/gi) ?? []).length;
+}
+
+export interface RoundCard {
+  q: FeaturedQuote;
+  odd: boolean;
+}
+
+/** Two cards agree and one differs, in the order a, c, b. Anything else is not a round. */
+export function buildRound(card: LandingCard | null): RoundCard[] {
+  if (!card?.c) return [];
+  const round = [
+    { q: card.a, odd: card.a.days !== card.c.days },
+    { q: card.c, odd: false },
+    { q: card.b, odd: card.b.days !== card.c.days },
+  ];
+  return round.filter((r) => r.odd).length === 1 && dayValues(card.c.shown) === 1 ? round : [];
 }
 
 export interface LandingCard {
@@ -108,7 +133,7 @@ export async function refreshLanding(db: Db, fetchOpts: FetchOptions): Promise<R
     ON CONFLICT (domain) DO UPDATE SET base_url = EXCLUDED.base_url RETURNING id`;
   const siteId = siteRows[0].id;
 
-  const picked: { source: Source; quote: string; days: number; pageId: number; sha: string; offset: number }[] = [];
+  const picked: { source: Source; quote: string; shown: string; days: number; pageId: number; sha: string; offset: number }[] = [];
   let reason: string | undefined;
   let fetchFailed = false;
   for (const source of SOURCES) {
@@ -127,7 +152,7 @@ export async function refreshLanding(db: Db, fetchOpts: FetchOptions): Promise<R
       break;
     }
     const saved = await store.savePage(db, siteId, res, "llms");
-    picked.push({ source, quote: at.text, days: hit.days, pageId: saved.pageId, sha: res.sha256, offset: at.start });
+    picked.push({ source, quote: at.text, shown: hit.shown, days: hit.days, pageId: saved.pageId, sha: res.sha256, offset: at.start });
   }
 
   const a = picked.find((p) => p.source.slot === "landing-a");
@@ -155,7 +180,7 @@ export async function refreshLanding(db: Db, fetchOpts: FetchOptions): Promise<R
       VALUES (${p.pageId}, ${p.sha}, 'Netlify Database', ${p.source.attribute}, 'Free plan', ${p.days}, 'days', ${norm.lo}, ${norm.unit}, ${p.quote}, ${p.offset}, 'code',
               ${String(p.days)}, ${p.days}, ${norm.hi}, 'exact', ${norm.dimension})
       RETURNING id`;
-    await db.sql`INSERT INTO featured (slot, fact_id) VALUES (${p.source.slot}, ${rows[0].id})`;
+    await db.sql`INSERT INTO featured (slot, fact_id, shown) VALUES (${p.source.slot}, ${rows[0].id}, ${p.shown})`;
     slots.push(p.source.slot);
   }
   await store.finishRun(db, runId, { found: true, slots });
@@ -167,6 +192,7 @@ interface FeaturedRow {
   url: string;
   title: string | null;
   quote: string;
+  shown: string | null;
   value_num: number;
   attribute: string;
   fetched_at: Date | string;
@@ -174,14 +200,14 @@ interface FeaturedRow {
 
 export async function getLandingCard(db: Db): Promise<LandingCard | null> {
   const rows = await db.sql<FeaturedRow>`
-    SELECT ft.slot, p.url, p.title, f.quote, f.value_num, f.attribute, p.fetched_at
+    SELECT ft.slot, p.url, p.title, f.quote, ft.shown, f.value_num, f.attribute, p.fetched_at
     FROM featured ft JOIN facts f ON f.id = ft.fact_id JOIN pages p ON p.id = f.page_id`;
   const by = new Map(rows.map((r) => [r.slot, r]));
   const a = by.get("landing-a");
   const b = by.get("landing-b");
   if (!a || !b) return null;
   const view = (r: FeaturedRow): FeaturedQuote => ({
-    slot: r.slot, url: r.url, title: r.title, quote: r.quote, days: Number(r.value_num), attribute: r.attribute,
+    slot: r.slot, url: r.url, title: r.title, quote: r.quote, shown: r.shown ?? r.quote, days: Number(r.value_num), attribute: r.attribute,
     seenAt: new Date(r.fetched_at).toISOString(),
   });
   const c = by.get("round-c");

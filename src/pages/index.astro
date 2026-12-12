@@ -75,10 +75,16 @@ const cards = card
             <figure class="card quote" data-quote={id}>
               <p class="reading" data-reading>{daysLabel(q.days)}</p>
               <blockquote data-type>
-                {quoteSegments(q.quote, q.days).map((s) =>
+                {quoteSegments(q.shown, q.days).map((s) =>
                   s.kind === "hl" ? <mark class="hl">{s.text}</mark> : s.kind === "pipe" ? <span class="pipe">{s.text}</span> : <>{s.text}</>
                 )}
               </blockquote>
+              {q.quote !== q.shown && (
+                <details class="exact">
+                  <summary>The whole table row</summary>
+                  <q>{q.quote}</q>
+                </details>
+              )}
               <figcaption class="foot src">
                 <span class="title">{q.title ?? "Netlify docs"}</span>
                 <a class="mono" href={q.url} rel="noopener">{shortUrl(q.url)}</a>
