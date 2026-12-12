@@ -45,6 +45,9 @@ const themes = [
       (function () {
         var d = document.documentElement;
         try {
+          // A link can carry a theme (?theme=paper); it is kept like a choice made with the switcher.
+          var q = new URLSearchParams(location.search).get("theme");
+          if (q === "paper" || q === "terminal" || q === "midnight") localStorage.setItem("tt-theme", q);
           var t = localStorage.getItem("tt-theme");
           if (t === "paper" || t === "terminal" || t === "midnight") d.setAttribute("data-theme", t);
         } catch (e) {}
