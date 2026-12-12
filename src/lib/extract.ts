@@ -1,7 +1,7 @@
 // Fact extraction for one page: batches the snippets that have no cached answer, asks the
 // model, retries bad JSON once, and checks every returned quote against the page text.
 import {
-  buildUserPrompt, parseExtractionOutput, verifyFact, PROMPT_VERSION, SYSTEM_PROMPT,
+  buildUserPrompt, FOLLOW_UP_NOTE, parseExtractionOutput, uncoveredFigures, verifyFact, PROMPT_VERSION, SYSTEM_PROMPT,
   type ExtractedFact, type ModelSnippet, type Rejection, type VerifiedFact,
 } from "../core/facts.ts";
 import type { Snippet } from "../core/snippets.ts";
@@ -21,7 +21,7 @@ export interface ExtractCache {
 }
 
 export interface CallLogEntry {
-  purpose: "extract";
+  purpose: "extract" | "follow_up";
   snippets: number;
   tokensIn: number;
   tokensOut: number;
@@ -52,6 +52,10 @@ export interface PageExtractionStats {
   rejected: Record<Rejection, number>;
   /** Snippets that could not be answered (bad JSON after retry, call failed, or stopped). */
   unanswered: number;
+  /** Snippets with a figure no fact covered, asked about a second time. */
+  followUps: number;
+  /** Facts that the second ask added. */
+  followUpFacts: number;
 }
 
 export interface PageExtraction {
@@ -65,7 +69,7 @@ const MAX_OUT = 8000;
 
 export const emptyStats = (): PageExtractionStats => ({
   snippets: 0, cacheHits: 0, calls: 0, retries: 0, tokensIn: 0, tokensOut: 0, factsReturned: 0, factsInvalid: 0,
-  rejected: { quote_not_on_page: 0, value_not_in_quote: 0 }, unanswered: 0,
+  rejected: { quote_not_on_page: 0, value_not_in_quote: 0 }, unanswered: 0, followUps: 0, followUpFacts: 0,
 });
 
 export function addStats(into: PageExtractionStats, from: PageExtractionStats): void {
@@ -80,6 +84,8 @@ export function addStats(into: PageExtractionStats, from: PageExtractionStats): 
   into.rejected.quote_not_on_page += from.rejected.quote_not_on_page;
   into.rejected.value_not_in_quote += from.rejected.value_not_in_quote;
   into.unanswered += from.unanswered;
+  into.followUps += from.followUps;
+  into.followUpFacts += from.followUpFacts;
 }
 
 function sizeOf(s: Snippet): number {
@@ -113,28 +119,33 @@ async function askBatch(
   batch: Snippet[],
   stats: PageExtractionStats,
   depth = 0,
+  followUp?: Map<string, string[]>,
 ): Promise<BatchOutcome> {
   const answered = new Map<string, ExtractedFact[]>();
-  const forModel: ModelSnippet[] = batch.map((s, i) => ({ id: i + 1, text: s.text, headingPath: s.headingPath, tableHeader: s.tableHeader }));
+  const forModel: ModelSnippet[] = batch.map((s, i) => ({
+    id: i + 1, text: s.text, headingPath: s.headingPath, tableHeader: s.tableHeader, notListed: followUp?.get(s.hash),
+  }));
+  const system = followUp ? `${SYSTEM_PROMPT}\n\n${FOLLOW_UP_NOTE}` : SYSTEM_PROMPT;
+  const purpose = followUp ? "follow_up" : "extract";
   const base = buildUserPrompt(page, forModel);
   let user = base;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     if (deps.allowCall && !deps.allowCall()) return { answered };
-    const res = await deps.call(SYSTEM_PROMPT, user, MAX_OUT);
+    const res = await deps.call(system, user, MAX_OUT);
     stats.calls++;
     stats.tokensIn += res.tokensIn;
     stats.tokensOut += res.tokensOut;
     const retry = attempt > 0;
     if (retry) stats.retries++;
     if (!res.ok) {
-      await deps.log?.({ purpose: "extract", snippets: batch.length, tokensIn: res.tokensIn, tokensOut: res.tokensOut, ms: res.ms, ok: false, retry, note: res.error?.slice(0, 160) });
+      await deps.log?.({ purpose, snippets: batch.length, tokensIn: res.tokensIn, tokensOut: res.tokensOut, ms: res.ms, ok: false, retry, note: res.error?.slice(0, 160) });
       if (/429|rate|overloaded|529|503/i.test(res.error ?? "")) await (deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(4000);
       continue;
     }
     const parsed = parseExtractionOutput(res.text);
     await deps.log?.({
-      purpose: "extract", snippets: batch.length, tokensIn: res.tokensIn, tokensOut: res.tokensOut, ms: res.ms,
+      purpose, snippets: batch.length, tokensIn: res.tokensIn, tokensOut: res.tokensOut, ms: res.ms,
       ok: parsed.ok, retry, note: parsed.ok ? undefined : parsed.error,
     });
     if (!parsed.ok) {
@@ -156,7 +167,7 @@ async function askBatch(
     const mid = Math.ceil(missing.length / 2);
     for (const half of [missing.slice(0, mid), missing.slice(mid)]) {
       if (half.length === 0) continue;
-      const sub = await askBatch(deps, page, half, stats, depth + 1);
+      const sub = await askBatch(deps, page, half, stats, depth + 1, followUp);
       for (const [k, v] of sub.answered) answered.set(k, v);
     }
   }
@@ -189,6 +200,33 @@ export async function extractPage(
     }
   }
 
+  // Completeness check: a figure in the text that no fact covers is asked about once more.
+  // The second answer is cached apart from the first, so a repeat run costs nothing.
+  const extra = new Map<string, ExtractedFact[]>();
+  const gaps = new Map<string, string[]>();
+  const gapTodo: Snippet[] = [];
+  for (const s of snippets) {
+    const first = raw.get(s.hash);
+    if (!first) continue;
+    const missing = uncoveredFigures(s.text, first);
+    if (missing.length === 0) continue;
+    const hit = await deps.cache.get(page.sha, `${s.hash}:follow-up`);
+    if (hit) {
+      extra.set(s.hash, hit);
+      continue;
+    }
+    gaps.set(s.hash, missing);
+    gapTodo.push(s);
+  }
+  stats.followUps += gapTodo.length;
+  for (const batch of makeBatches(gapTodo)) {
+    const { answered } = await askBatch(deps, page, batch, stats, 0, gaps);
+    for (const [hash, found] of answered) {
+      await deps.cache.put(page.sha, `${hash}:follow-up`, found);
+      extra.set(hash, found);
+    }
+  }
+
   const facts: PageExtraction["facts"] = [];
   const seen = new Set<string>();
   for (const s of snippets) {
@@ -197,6 +235,9 @@ export async function extractPage(
       stats.unanswered++;
       continue;
     }
+    const added = extra.get(s.hash) ?? [];
+    stats.followUpFacts += added.length;
+    got.push(...added);
     stats.factsReturned += got.length;
     for (const f of got) {
       const v = verifyFact(f, s);

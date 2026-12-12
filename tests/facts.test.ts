@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FactSchema, buildUserPrompt, parseExtractionOutput, verifyFact, SYSTEM_PROMPT } from "../src/core/facts.ts";
+import { FactSchema, buildUserPrompt, parseExtractionOutput, uncoveredFigures, verifyFact, SYSTEM_PROMPT } from "../src/core/facts.ts";
 
 const good = { subject: "Netlify Database", attribute: "backup retention", scope: "Free plan", value: "3", unit: "days", quote: "Free | 3 days" };
 
@@ -112,5 +112,36 @@ describe("prompt", () => {
   it("tells the model to reply with JSON only and to include every id", () => {
     expect(SYSTEM_PROMPT).toMatch(/one JSON object and nothing else/);
     expect(SYSTEM_PROMPT).toMatch(/Include every snippet id/);
+  });
+});
+
+describe("uncoveredFigures", () => {
+  const text = "3 databases, 20 active branches, 7-day backup retention";
+  it("lists the figure that no fact accounts for", () => {
+    expect(uncoveredFigures(text, [{ value: "3" }, { value: "20" }])).toEqual(["7-day"]);
+  });
+  it("lists nothing when every figure is covered", () => {
+    expect(uncoveredFigures(text, [{ value: "3" }, { value: "20" }, { value: "7" }])).toEqual([]);
+  });
+  it("reads thousands separators and ranges in a value", () => {
+    expect(uncoveredFigures("Up to 1,000 requests per minute", [{ value: "1,000" }])).toEqual([]);
+    expect(uncoveredFigures("Between 5 and 10 MB", [{ value: "5-10" }])).toEqual([]);
+  });
+  it("treats a price and a percentage as figures", () => {
+    expect(uncoveredFigures("Costs $19 a month, 20% off", [])).toEqual(["19 a month", "20%"]);
+  });
+  it("asks about an unlimited claim only when the snippet got no fact at all", () => {
+    expect(uncoveredFigures("There is no limit on forms", [])).toEqual(["unlimited"]);
+    expect(uncoveredFigures("There is no limit on forms", [{ value: "unlimited" }])).toEqual([]);
+  });
+  it("ignores versions, years and plain prose", () => {
+    expect(uncoveredFigures("Released in 2024 as v1.2.3 with Node 20", [])).toEqual([]);
+  });
+});
+
+describe("buildUserPrompt follow-up line", () => {
+  it("adds the figures that were not listed", () => {
+    const p = buildUserPrompt({ url: "https://x.test", title: "T" }, [{ id: 1, text: "7-day backups", headingPath: [], notListed: ["7-day"] }]);
+    expect(p).toContain("Not listed yet: 7-day");
   });
 });

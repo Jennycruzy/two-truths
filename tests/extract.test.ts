@@ -57,7 +57,7 @@ describe("extractPage", () => {
   });
 
   it("rejects a fact whose value is not in its quote", async () => {
-    const { d } = deps([reply([{ id: 1, facts: [fact("kept for 3 days", "7")] }])]);
+    const { d } = deps([reply([{ id: 1, facts: [fact("kept for 3 days", "7")] }]), reply([{ id: 1, facts: [] }])]);
     const r = await extractPage(d, page, [snip(1, "Backups are kept for 3 days.")]);
     expect(r.facts).toEqual([]);
     expect(r.stats.rejected.value_not_in_quote).toBe(1);
@@ -100,10 +100,10 @@ describe("extractPage", () => {
     const cache = memoryCache();
     await cache.put("sha1", "h1", []);
     const { d, calls } = deps([reply([{ id: 1, facts: [fact("kept for 3 days", "3")] }])], cache);
-    await extractPage(d, page, [snip(1, "Cached 5 MB."), snip(2, "Backups are kept for 3 days.")]);
+    await extractPage(d, page, [snip(1, "Cached entry."), snip(2, "Backups are kept for 3 days.")]);
     expect(calls).toHaveLength(1);
     expect(calls[0].user).toContain("Backups are kept for 3 days.");
-    expect(calls[0].user).not.toContain("Cached 5 MB.");
+    expect(calls[0].user).not.toContain("Cached entry.");
   });
 
   it("asks again for snippets the model left out of a valid reply", async () => {
@@ -135,7 +135,47 @@ describe("extractPage", () => {
     const log: unknown[] = [];
     const { d } = deps([reply([{ id: 1, facts: [] }])]);
     await extractPage({ ...d, log: (e) => void log.push(e) }, page, [snip(1, "It is 5 days.")]);
-    expect(log).toEqual([expect.objectContaining({ purpose: "extract", tokensIn: 100, tokensOut: 50, ok: true, retry: false })]);
+    expect(log[0]).toMatchObject({ purpose: "extract", tokensIn: 100, tokensOut: 50, ok: true, retry: false });
+  });
+
+  describe("completeness follow-up", () => {
+    const text = "3 databases, 20 active branches, 7-day backup retention";
+    const partial = reply([{ id: 1, facts: [fact(text, "3", "databases"), fact(text, "20", "active branches")] }]);
+
+    it("asks again, once, about a figure no fact covered, and keeps the fact it returns", async () => {
+      const { d, calls } = deps([partial, reply([{ id: 1, facts: [fact(text, "7", "days")] }])]);
+      const r = await extractPage(d, page, [snip(1, text)]);
+      expect(calls).toHaveLength(2);
+      expect(calls[1].user).toContain("Not listed yet: 7-day");
+      expect(r.facts.map((f) => f.value).sort()).toEqual(["20", "3", "7"]);
+      expect(r.stats).toMatchObject({ followUps: 1, followUpFacts: 1, calls: 2 });
+    });
+
+    it("does not ask again when every figure is covered", async () => {
+      const full = reply([{ id: 1, facts: [fact(text, "3", "databases"), fact(text, "20", "active branches"), fact(text, "7", "days")] }]);
+      const { d, calls } = deps([full]);
+      const r = await extractPage(d, page, [snip(1, text)]);
+      expect(calls).toHaveLength(1);
+      expect(r.stats.followUps).toBe(0);
+    });
+
+    it("logs the second ask as a follow-up and never repeats it on a later run", async () => {
+      const log: { purpose: string }[] = [];
+      const first = deps([partial, reply([{ id: 1, facts: [] }])]);
+      await extractPage({ ...first.d, log: (e) => void log.push(e) }, page, [snip(1, text)]);
+      expect(log.map((l) => l.purpose)).toEqual(["extract", "follow_up"]);
+      const second = deps([ok("should not be called")], first.cache);
+      const r = await extractPage(second.d, page, [snip(1, text)]);
+      expect(second.calls).toHaveLength(0);
+      expect(r.facts).toHaveLength(2);
+    });
+
+    it("rejects a follow-up fact whose quote is not on the page", async () => {
+      const { d } = deps([partial, reply([{ id: 1, facts: [fact("7-day backups", "7", "days")] }])]);
+      const r = await extractPage(d, page, [snip(1, text)]);
+      expect(r.facts).toHaveLength(2);
+      expect(r.stats.rejected.quote_not_on_page).toBe(1);
+    });
   });
 
   it("counts an invalid fact in a reply without failing the page", async () => {

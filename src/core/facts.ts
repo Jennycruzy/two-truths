@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { normaliseFactValue, type NormQuantity } from "./units.ts";
 import { findQuote } from "./text.ts";
+import { findFigures, hasUnlimitedWord } from "./filter.ts";
 
 /** Bump when the prompt changes, so cached output from an older prompt is never reused. */
 export const PROMPT_VERSION = "p1";
@@ -23,6 +24,8 @@ export interface ModelSnippet {
   text: string;
   headingPath: string[];
   tableHeader?: string;
+  /** Figures in the text that no fact has covered yet. Set only on a follow-up ask. */
+  notListed?: string[];
 }
 
 export const SYSTEM_PROMPT = `You read snippets from a software company's documentation and list the hard facts they state.
@@ -55,9 +58,35 @@ export function buildUserPrompt(page: { url: string; title: string | null }, sni
     const lines = [`[${s.id}] Heading: ${s.headingPath.length ? s.headingPath.join(" > ") : "(none)"}`];
     if (s.tableHeader) lines.push(`Table header: ${s.tableHeader}`);
     lines.push(`Text: ${s.text}`);
+    if (s.notListed && s.notListed.length > 0) lines.push(`Not listed yet: ${s.notListed.join("; ")}`);
     return lines.join("\n");
   });
   return `${head}\n\n${body.join("\n\n")}`;
+}
+
+/** Added to the system prompt on a follow-up ask. */
+export const FOLLOW_UP_NOTE =
+  'Some snippets end with a "Not listed yet" line. Those figures are in the text but were left out of an earlier answer. For each snippet, return facts only for the listed figures that are hard facts, and "facts":[] when none of them is one. Do not repeat anything else.';
+
+const digitsInValue = (value: string): string[] => (value.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? []).map((d) => String(Number(d)));
+
+/**
+ * The figures in a snippet that none of its facts accounts for. A fact accounts for a figure when its
+ * value holds the figure's number. This is code's completeness check on the model's answer.
+ */
+export function uncoveredFigures(snippetText: string, facts: { value: string }[]): string[] {
+  const have = new Set<string>();
+  let unlimited = false;
+  for (const f of facts) {
+    for (const d of digitsInValue(f.value)) have.add(d);
+    if (/unlimited|no limit/i.test(f.value)) unlimited = true;
+  }
+  const missing: string[] = [];
+  for (const fig of findFigures(snippetText)) {
+    if (!fig.numbers.some((n) => have.has(n)) && !missing.includes(fig.text)) missing.push(fig.text);
+  }
+  if (hasUnlimitedWord(snippetText) && !unlimited && facts.length === 0) missing.push("unlimited");
+  return missing;
 }
 
 export type ParsedOutput =
