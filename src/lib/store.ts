@@ -334,6 +334,7 @@ export interface QueuedPair {
   factB: number;
   pair: JuryPair;
   judged: boolean;
+  handChecked: boolean;
 }
 
 interface QueueRow {
@@ -342,6 +343,7 @@ interface QueueRow {
   fact_a: number;
   fact_b: number;
   judged: boolean;
+  hand: boolean;
   a_url: string; a_title: string | null; a_path: string[] | null; a_header: string | null; a_quote: string; a_subject: string; a_attribute: string; a_scope: string | null; a_value: string | null; a_unit: string | null;
   b_url: string; b_title: string | null; b_path: string[] | null; b_header: string | null; b_quote: string; b_subject: string; b_attribute: string; b_scope: string | null; b_value: string | null; b_unit: string | null;
 }
@@ -351,6 +353,7 @@ export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[
   const rows = await db.sql<QueueRow>`
     SELECT pr.id AS pair_id, pr.match_level AS level, pr.fact_a, pr.fact_b,
            EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pr.id) AS judged,
+           EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pr.id AND c.hand_checked_at IS NOT NULL) AS hand,
            pa.url AS a_url, pa.title AS a_title, sa.heading_path AS a_path, sa.table_header AS a_header, fa.quote AS a_quote, fa.subject AS a_subject, fa.attribute AS a_attribute, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit,
            pb.url AS b_url, pb.title AS b_title, sb.heading_path AS b_path, sb.table_header AS b_header, fb.quote AS b_quote, fb.subject AS b_subject, fb.attribute AS b_attribute, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit
     FROM pairs pr
@@ -361,7 +364,7 @@ export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[
     WHERE pr.site_id = ${siteId} AND pr.kind = 'differs'
     ORDER BY pr.id`;
   return rows.map((r) => ({
-    pairId: r.pair_id, level: r.level ?? "strict", factA: r.fact_a, factB: r.fact_b, judged: r.judged,
+    pairId: r.pair_id, level: r.level ?? "strict", factA: r.fact_a, factB: r.fact_b, judged: r.judged, handChecked: r.hand,
     pair: {
       a: { url: r.a_url, title: r.a_title, headingPath: r.a_path ?? [], tableHeader: r.a_header ?? undefined, quote: r.a_quote, subject: r.a_subject, attribute: r.a_attribute, scope: r.a_scope ?? "", value: r.a_value ?? "", unit: r.a_unit ?? "" },
       b: { url: r.b_url, title: r.b_title, headingPath: r.b_path ?? [], tableHeader: r.b_header ?? undefined, quote: r.b_quote, subject: r.b_subject, attribute: r.b_attribute, scope: r.b_scope ?? "", value: r.b_value ?? "", unit: r.b_unit ?? "" },
@@ -386,12 +389,33 @@ export async function saveClash(
   pairId: number,
   v: { verdict: "red" | "grey"; strength: "3of3" | "2of3" | null; agreeing: number; voted: number },
   fix: { sentence: string | null; side: "a" | "b"; tokensIn: number; tokensOut: number } | null,
+  extra: { greyNote?: string | null; escalated?: boolean } = {},
 ): Promise<void> {
   await db.sql`
-    INSERT INTO clashes (pair_id, verdict, strength, agreeing, voted, fix_text, fix_side, fix_tokens_in, fix_tokens_out)
-    VALUES (${pairId}, ${v.verdict}, ${v.strength}, ${v.agreeing}, ${v.voted}, ${fix?.sentence ?? null}, ${fix?.side ?? null}, ${fix?.tokensIn ?? null}, ${fix?.tokensOut ?? null})
+    INSERT INTO clashes (pair_id, verdict, strength, agreeing, voted, fix_text, fix_side, fix_tokens_in, fix_tokens_out, grey_note, escalated)
+    VALUES (${pairId}, ${v.verdict}, ${v.strength}, ${v.agreeing}, ${v.voted}, ${fix?.sentence ?? null}, ${fix?.side ?? null}, ${fix?.tokensIn ?? null}, ${fix?.tokensOut ?? null}, ${extra.greyNote ?? null}, ${extra.escalated ?? false})
     ON CONFLICT (pair_id) DO UPDATE SET verdict = EXCLUDED.verdict, strength = EXCLUDED.strength, agreeing = EXCLUDED.agreeing, voted = EXCLUDED.voted,
-      fix_text = EXCLUDED.fix_text, fix_side = EXCLUDED.fix_side, fix_tokens_in = EXCLUDED.fix_tokens_in, fix_tokens_out = EXCLUDED.fix_tokens_out, last_seen = NOW()`;
+      fix_text = EXCLUDED.fix_text, fix_side = EXCLUDED.fix_side, fix_tokens_in = EXCLUDED.fix_tokens_in, fix_tokens_out = EXCLUDED.fix_tokens_out,
+      grey_note = EXCLUDED.grey_note, escalated = EXCLUDED.escalated, last_seen = NOW()`;
+}
+
+export type HandAction = { action: "confirm" } | { action: "not_clash"; note: string };
+
+/**
+ * A person's verdict on a card. "confirm" marks it hand-checked with the date. "not_clash" moves it to grey with the
+ * note. Only the admin route calls this; the engine never does.
+ */
+export async function handCheck(db: Db, clashId: number, a: HandAction): Promise<{ id: number; verdict: string; handChecked: boolean; checkedNotClash: boolean } | null> {
+  const rows =
+    a.action === "confirm"
+      ? await db.sql<{ id: number; verdict: string; hand_checked: boolean; checked_not_clash: boolean }>`
+          UPDATE clashes SET hand_checked = TRUE, hand_checked_at = NOW(), checked_not_clash = FALSE, check_note = NULL
+          WHERE id = ${clashId} AND verdict = 'red' RETURNING id, verdict, hand_checked, checked_not_clash`
+      : await db.sql<{ id: number; verdict: string; hand_checked: boolean; checked_not_clash: boolean }>`
+          UPDATE clashes SET verdict = 'grey', strength = NULL, hand_checked = FALSE, checked_not_clash = TRUE, check_note = ${a.note}, hand_checked_at = NOW()
+          WHERE id = ${clashId} RETURNING id, verdict, hand_checked, checked_not_clash`;
+  const r = rows[0];
+  return r ? { id: r.id, verdict: r.verdict, handChecked: r.hand_checked, checkedNotClash: r.checked_not_clash } : null;
 }
 
 export async function juryCacheGet(db: Db, hash: string, key: string): Promise<string | null> {
@@ -400,6 +424,16 @@ export async function juryCacheGet(db: Db, hash: string, key: string): Promise<s
 
 export async function juryCachePut(db: Db, hash: string, key: string, text: string): Promise<void> {
   await cachePut(db, "jury", hash, key, text);
+}
+
+export interface ClashSide {
+  url: string;
+  title: string | null;
+  quote: string;
+  tableHeader: string | null;
+  scope: string | null;
+  value: string | null;
+  unit: string | null;
 }
 
 export interface ClashView {
@@ -411,10 +445,15 @@ export interface ClashView {
   voted: number;
   level: string;
   handChecked: boolean;
+  handCheckedAt: string | null;
+  checkedNotClash: boolean;
+  checkNote: string | null;
+  greyNote: string | null;
+  escalated: boolean;
   fixText: string | null;
   fixSide: string | null;
-  a: { url: string; title: string | null; quote: string; scope: string | null; value: string | null; unit: string | null };
-  b: { url: string; title: string | null; quote: string; scope: string | null; value: string | null; unit: string | null };
+  a: ClashSide;
+  b: ClashSide;
   attribute: string;
   subject: string;
   votes: { model: string; sameFact: boolean; sameScope: boolean; conflict: boolean; reason: string | null }[];
@@ -422,18 +461,21 @@ export interface ClashView {
 
 export async function listClashes(db: Db, siteId: number): Promise<ClashView[]> {
   const rows = await db.sql<{
-    id: number; pair_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null; hand_checked: boolean; fix_text: string | null; fix_side: string | null;
-    subject: string; attribute: string;
-    a_url: string; a_title: string | null; a_quote: string; a_scope: string | null; a_value: string | null; a_unit: string | null;
-    b_url: string; b_title: string | null; b_quote: string; b_scope: string | null; b_value: string | null; b_unit: string | null;
+    id: number; pair_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
+    hand_checked: boolean; hand_checked_at: Date | string | null; checked_not_clash: boolean; check_note: string | null; grey_note: string | null; escalated: boolean;
+    fix_text: string | null; fix_side: string | null; subject: string; attribute: string;
+    a_url: string; a_title: string | null; a_quote: string; a_header: string | null; a_scope: string | null; a_value: string | null; a_unit: string | null;
+    b_url: string; b_title: string | null; b_quote: string; b_header: string | null; b_scope: string | null; b_value: string | null; b_unit: string | null;
   }>`
-    SELECT c.id, c.pair_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.fix_text, c.fix_side,
-           fa.subject, fa.attribute,
-           pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit,
-           pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit
+    SELECT c.id, c.pair_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.hand_checked_at, c.checked_not_clash,
+           c.check_note, c.grey_note, c.escalated, c.fix_text, c.fix_side, fa.subject, fa.attribute,
+           pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, sa.table_header AS a_header, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit,
+           pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, sb.table_header AS b_header, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit
     FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
     JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    LEFT JOIN snippets sa ON sa.page_id = fa.page_id AND sa.hash = fa.snippet_hash AND sa.page_sha = fa.page_sha
+    LEFT JOIN snippets sb ON sb.page_id = fb.page_id AND sb.hash = fb.snippet_hash AND sb.page_sha = fb.page_sha
     WHERE pr.site_id = ${siteId}
     ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id`;
   const votes = await db.sql<{ pair_id: number; model: string; same_fact: boolean; same_scope: boolean; conflict: boolean; reason: string | null }>`
@@ -446,9 +488,11 @@ export async function listClashes(db: Db, siteId: number): Promise<ClashView[]> 
   }
   return rows.map((r) => ({
     id: r.id, pairId: r.pair_id, verdict: r.verdict, strength: r.strength, agreeing: r.agreeing ?? 0, voted: r.voted ?? 0, level: r.level ?? "strict",
-    handChecked: r.hand_checked, fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute,
-    a: { url: r.a_url, title: r.a_title, quote: r.a_quote, scope: r.a_scope, value: r.a_value, unit: r.a_unit },
-    b: { url: r.b_url, title: r.b_title, quote: r.b_quote, scope: r.b_scope, value: r.b_value, unit: r.b_unit },
+    handChecked: r.hand_checked, handCheckedAt: r.hand_checked_at ? new Date(r.hand_checked_at).toISOString() : null, checkedNotClash: r.checked_not_clash,
+    checkNote: r.check_note, greyNote: r.grey_note, escalated: r.escalated,
+    fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute,
+    a: { url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit },
+    b: { url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit },
     votes: byPair.get(r.pair_id) ?? [],
   }));
 }
@@ -473,9 +517,9 @@ export async function saveScan(db: Db, siteId: number, s: { pagesRead: number; p
     VALUES (${siteId}, 'census', NOW(), ${s.pagesRead}, ${s.pagesSkipped}, ${s.facts}, ${s.reds}, ${s.greys}, ${s.credits})`;
 }
 
-export async function lastScan(db: Db, siteId: number): Promise<{ reds: number; greys: number; credits: number; ended: string | null } | null> {
-  const rows = await db.sql<{ reds: number; greys: number; credits_used: number; ended: Date | string | null }>`
-    SELECT reds, greys, credits_used, ended FROM scans WHERE site_id = ${siteId} ORDER BY id DESC LIMIT 1`;
+export async function lastScan(db: Db, siteId: number): Promise<{ reds: number; greys: number; credits: number; ended: string | null; kind: string } | null> {
+  const rows = await db.sql<{ reds: number; greys: number; credits_used: number; ended: Date | string | null; kind: string }>`
+    SELECT reds, greys, credits_used, ended, kind FROM scans WHERE site_id = ${siteId} ORDER BY id DESC LIMIT 1`;
   const r = rows[0];
-  return r ? { reds: r.reds, greys: r.greys, credits: Number(r.credits_used), ended: r.ended ? new Date(r.ended).toISOString() : null } : null;
+  return r ? { reds: r.reds, greys: r.greys, credits: Number(r.credits_used), ended: r.ended ? new Date(r.ended).toISOString() : null, kind: r.kind } : null;
 }
