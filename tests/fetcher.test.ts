@@ -119,7 +119,7 @@ describe("readPage not_read reasons", () => {
     let hits = 0;
     const counted = () => {
       hits++;
-      return Promise.resolve(html("<p>1 day</p>"));
+      return html("<p>1 day</p>")();
     };
     const rules = rulesFor(parseRobots("User-agent: *\nDisallow: /private/"), "TwoTruths");
     const r = await readPage({ url: "https://x.test/private/a", origin: "sitemap" }, ctx({ "https://x.test/private/a": counted }, { robots: rules }));
@@ -144,7 +144,7 @@ describe("fetchText", () => {
     let seen = "";
     const spy = (init?: RequestInit) => {
       seen = String((init?.headers as Record<string, string>)["user-agent"]);
-      return Promise.resolve(md("ok"));
+      return md("ok")(init);
     };
     await fetchText("https://x.test/u", baseOpts({ "https://x.test/u": spy }));
     expect(seen).toBe("TwoTruths docs checker (+https://example.test)");

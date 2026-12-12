@@ -1,0 +1,76 @@
+// The numbers the engine has produced, read back from the database for /api/engine/status
+// and for the census page.
+import type { Db } from "./db.ts";
+import { costUsd, creditsFor } from "./extract.ts";
+import * as store from "./store.ts";
+
+export interface SiteStatus {
+  domain: string;
+  source: string;
+  listed: number;
+  read: number;
+  notRead: number;
+  notReadByReason: Record<string, number>;
+  snippets: number;
+  charsBefore: number;
+  charsAfter: number;
+  reductionRatio: number;
+  facts: number;
+  pairs: { total: number; strict: number; loose: number; unitWording: number };
+  lastCrawl: unknown;
+  lastExtract: unknown;
+}
+
+export interface EngineStatus {
+  sites: SiteStatus[];
+  model: {
+    calls: number;
+    tokensIn: number;
+    tokensOut: number;
+    costUsd: number;
+    credits: number;
+    byModel: { model: string; calls: number; tokensIn: number; tokensOut: number }[];
+  };
+}
+
+export async function engineStatus(db: Db): Promise<EngineStatus> {
+  const sites = await db.sql<{ id: number; domain: string; source: string }>`SELECT id, domain, source FROM sites ORDER BY id`;
+  const out: SiteStatus[] = [];
+  for (const s of sites) {
+    const summary = await store.crawlSummary(db, s.id);
+    if (summary.listed === 0) continue;
+    const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${s.id} AND f.model <> 'code' AND f.page_sha = p.sha256`;
+    const [p] = await db.sql<{ total: number; strict: number; loose: number; wording: number }>`
+      SELECT count(*)::int AS total,
+             (count(*) FILTER (WHERE match_level = 'strict' AND kind = 'differs'))::int AS strict,
+             (count(*) FILTER (WHERE match_level = 'loose' AND kind = 'differs'))::int AS loose,
+             (count(*) FILTER (WHERE kind = 'unit_wording'))::int AS wording
+      FROM pairs WHERE site_id = ${s.id}`;
+    const crawl = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'crawl' ORDER BY id DESC LIMIT 1`;
+    const extract = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'extract' ORDER BY id DESC LIMIT 1`;
+    out.push({
+      domain: s.domain, source: s.source, ...summary, facts: f.n,
+      pairs: { total: p.total, strict: p.strict, loose: p.loose, unitWording: p.wording },
+      lastCrawl: crawl[0]?.stats ?? null, lastExtract: extract[0]?.stats ?? null,
+    });
+  }
+  const perModel = await db.sql<{ model: string; calls: number; tin: number; tout: number }>`
+    SELECT model, count(*)::int AS calls, coalesce(sum(tokens_in), 0)::int AS tin, coalesce(sum(tokens_out), 0)::int AS tout
+    FROM model_calls GROUP BY model ORDER BY model`;
+  let usd = 0;
+  const byModel = perModel.map((m) => {
+    usd += costUsd(m.model.split("/")[0], m.tin, m.tout);
+    return { model: m.model, calls: m.calls, tokensIn: m.tin, tokensOut: m.tout };
+  });
+  return {
+    sites: out,
+    model: {
+      calls: byModel.reduce((n, m) => n + m.calls, 0),
+      tokensIn: byModel.reduce((n, m) => n + m.tokensIn, 0),
+      tokensOut: byModel.reduce((n, m) => n + m.tokensOut, 0),
+      costUsd: Number(usd.toFixed(6)),
+      credits: Number(creditsFor(usd).toFixed(3)),
+      byModel,
+    },
+  };
+}
