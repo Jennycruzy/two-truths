@@ -13,15 +13,17 @@ const MODELS: { provider: Provider; model: string }[] = [
   { provider: "gemini", model: "gemini-3.5-flash-lite" },
 ];
 
-// Returns the header row of the table that holds each matching row, then the matching rows.
+// Returns the header row of each table that mentions the pattern, then its Free-plan and matching rows.
 function tableLines(md: string, pattern: RegExp): string[] {
   const lines = md.split("\n");
   const out: string[] = [];
   lines.forEach((line, i) => {
-    if (!line.startsWith("|") || !pattern.test(line)) return;
+    if (!line.startsWith("|")) return;
     let j = i;
     while (j > 0 && lines[j - 1].startsWith("|")) j--;
-    out.push(lines[j], line);
+    const header = lines[j];
+    const isFreeRow = /^\|\s*Free\s*\|/.test(line) && pattern.test(header);
+    if (isFreeRow || (pattern.test(line) && j !== i)) out.push(header, line);
   });
   return out;
 }
@@ -39,7 +41,7 @@ export default async (req: Request) => {
   }
   const context = passages.map((p) => `Source: ${p.url}\n${p.lines.join("\n")}`).join("\n\n");
   const prompt = `Answer using only the documentation excerpts below. Give a short direct answer.\n\n${context}\n\nQuestion: ${QUESTION}`;
-  const answers = await Promise.all(MODELS.map((m) => callModel(m.provider, m.model, prompt, 120, process.env)));
+  const answers = await Promise.all(MODELS.map((m) => callModel(m.provider, m.model, prompt, 400, process.env)));
   return json({ question: QUESTION, passages, answers });
 };
 
