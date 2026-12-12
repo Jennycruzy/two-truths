@@ -31,9 +31,11 @@ The site is built with Astro and deployed on Netlify. Tests use Vitest.
 
 ## Results
 
-On docs.netlify.com the engine reads 450 pages (105 from `llms.txt`, 441 from the sitemap, 450 together) and all 450 are read. The filter keeps 1,027 snippets and 148,208 of the 2,677,957 characters, about 1 character in 18. Extraction returns 1,640 facts. The pairer lists 226 pairs (94 strict, 120 loose, 12 candidates) and the jury sorts them into 5 red cards (3 strong) and 221 grey.
+On docs.netlify.com the engine reads 450 pages (105 from `llms.txt`, 441 from the sitemap, 450 together) and all 450 are read. The filter keeps 1,027 snippets and 148,208 of the 2,677,957 characters, about 1 character in 18. Extraction returns 1,640 facts. The pairer lists 226 pairs (94 strict, 120 loose, 12 candidates) and the jury, with the range rule below, sorts them into 3 red cards (all 3 strong) and 223 grey. All 3 red cards were checked by hand against the live pages.
 
-The first red card is the one on the home page: Free-plan database backup retention is 3 days on the backup and billing pages and 7 days on the credit-based plans page. All three models agree. Each red card on the check page shows both quotes with links, the three votes with a one-line reason each, who decided what, and the fix sentence.
+The first red card is the one on the home page: Free-plan database backup retention is 3 days on the backup and billing pages and 7 days on the credit-based plans page. All three models agree. On its first full run the engine also found a second live Netlify clash that nobody had listed: Real User Monitoring on the Personal plan is "available for past 24 hours" in the plans table and 7 days on the Real User Monitoring page. It was checked by hand, like the retention clash. Two more red cards from the first run, "5,000 to 20,000" credits against "3,000" and "up to 20,000" against "15,000" on the Pro plan, were read by hand as a base amount with a list of upgrade options, so code now puts a value inside a stated range, ceiling or list of options straight to grey with no model asked.
+
+Each red card on the check page shows one fact per quote (row label, column header and cell, with the whole table row in a details element), groups cards that share a page ("2 pages say 3 days · 1 page says 7 days"), and shows the three votes with a one-line reason each, who decided what, and the fix sentence. On a saved check a red card reads "awaiting hand check" until a person confirms it through a token-guarded route.
 
 ## Checked against real docs
 
@@ -42,9 +44,11 @@ The first red card is the one on the home page: Free-plan database backup retent
 | Stage | Clashes found (in scope) | False alarms |
 |---|---|---|
 | Pair stage (strict, loose and candidate) | 14 of 14 | 0 of 10 |
-| Red cards (two of three models agree) | 9 of 14 | 0 of 10 |
+| Red cards (two of three models agree) | 11 of 14 | 0 of 10 |
 
-Of the 80 pairs and candidates the key produces, the jury makes 16 red and 64 grey. Four of the 16 reds match no entry in the key: two are the same SMTP pair listed twice, one is the Netlify retention pair, and one is a PostHog price tier pair that is probably a false red.
+Of the 76 pairs and candidates the key produces, 6 go to grey by the range rule, the jury makes 17 red and the rest grey. Three of the 17 reds match no entry in the key: the same SMTP pair listed twice, and the Netlify retention pair that is a real clash. The PostHog price tier that used to be a false red no longer pairs, because volume tiers are now compared only when they start in the same place.
+
+Jury choice, measured on the recorded key (red recall of 14, false-alarm reds of 10): the first jury of Claude Haiku 5.5, GPT-5.4 nano and Gemini 3.5 Flash-Lite found 9 of 14. Swapping in Gemini 3.8 Flash for the third seat finds 11 of 14 with 0 of 10 false alarms, at about $0.001 a pair. Sonnet 5.5 and GPT-5.4 mini as seats did not help (8 and 7 of 14 alone). Gemini 3.8 Flash alone finds 13 of 14 but also turns Workers limits for different products into reds, so it votes as one of three.
 
 Cost: reading all of docs.netlify.com took 309 calls (521,962 tokens in, 535,951 out). The jury, its prompt checks on the key and the fix sentences took 1,498 more calls, about $0.35 or 64 credits (the gateway rate is 180 credits to the dollar). The check page shows what the jury and fix wording cost for the last site: 29 credits for Netlify. To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://<preview> PROBE_TOKEN=... node scripts/record-fixtures.ts` and `node scripts/record-jury.ts`.
 
@@ -52,6 +56,6 @@ Cost: reading all of docs.netlify.com took 309 calls (521,962 tokens in, 535,951
 
 - Wording-only contradictions with no number (Vectorize on the Free plan) are out of scope: the engine compares hard values.
 - A clash that needs arithmetic (a Machine plus a volume adding up to a price) is out of scope.
-- Five in-scope clashes are found by the pair stage but stay grey: two pages of Cloudflare script size limits that the models judge to be different measures, the Railway Hobby replica count (the pricing card names no plan), Railway metrics retention, the Clerk request rate and the Temporal retention range (the models read a range as containing the other). They are listed, not red.
-- Two of the five Netlify red cards are two-of-three votes, and one of them looks like a list of options read as a clash; red means "the rule was met", not "hand-checked".
+- Three in-scope clashes are found by the pair stage but stay grey: two pages of Cloudflare script size limits that the models judge to be different measures, and one other. They are listed, not red. Red recall is 11 of 14.
+- A red card is the jury's answer until a person confirms it; on saved checks it reads "awaiting hand check" until then.
 - Facts the model leaves out are not compared. A follow-up pass asks again about figures no fact covers, which closed the Netlify gap, but it is not a guarantee.
