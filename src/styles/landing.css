@@ -967,3 +967,5 @@ table.history th { color: var(--muted); font-weight: 500; }
 .table-scroll { max-width: 100%; }
 table.tracker td:first-child { white-space: normal; min-width: 14rem; }
 table.tracker td, table.tracker th { white-space: normal; }
+
+.built-on { max-width: 60ch; margin: 14px 0 0; padding: 10px 14px; border-left: 3px solid var(--accent); font-size: 1.02rem; color: var(--text); }

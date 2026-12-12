@@ -5,6 +5,7 @@ import { openDb } from "../../lib/db";
 import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listClashes, lastScan, type ClashView } from "../../lib/store";
 import { agreeLabel, creditsLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../lib/quote-view";
+import { cachedFigures, providerOf, type Figures } from "../../lib/figures";
 import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
 import { cardState, groupHeadline, groupReds, notClashNote, sideLine, type ClashGroup } from "../../lib/clash-view";
@@ -14,10 +15,15 @@ let site: SiteStatus | null = null;
 let clashes: ClashView[] = [];
 let scan: Awaited<ReturnType<typeof lastScan>> = null;
 let upstream: FixRow[] = fixRows([]);
+let liveFigures: Figures | null = null;
+let byModel: { model: string; provider: string; calls: number }[] = [];
 try {
   const db = openDb();
   upstream = fixRows(await listTracked(db).catch(() => []));
-  const sites = (await cachedEngineStatus(db)).sites;
+  const status = await cachedEngineStatus(db);
+  const sites = status.sites;
+  liveFigures = await cachedFigures(db);
+  byModel = status.model.byModel.map((m) => ({ model: m.model, provider: providerOf(m.model), calls: m.calls }));
   site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
   if (site) {
     const [row] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${site.domain} AND published_at IS NOT NULL`;
@@ -158,6 +164,27 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
           })}
         </div>
       )}
+
+      <div class="card panel" id="netlify">
+        <h2>How it runs on Netlify</h2>
+        <p class="lede" style="font-size:0.95rem">Three models from three providers (Anthropic, OpenAI, Google) vote through Netlify AI Gateway. Every page, fact, vote and hand check lives in Netlify Database. Figures are read from the database.</p>
+        {liveFigures && (
+          <dl class="kv">
+            <div><dt>Netlify AI Gateway calls</dt><dd>{n(liveFigures.calls)}</dd></div>
+            <div><dt>providers</dt><dd>{liveFigures.providers.join(", ")}</dd></div>
+            <div><dt>credits spent</dt><dd>{liveFigures.credits.toLocaleString("en-US", { maximumFractionDigits: 2 })}</dd></div>
+            <div><dt>rows in Netlify Database</dt><dd>{n(liveFigures.rows)}</dd></div>
+          </dl>
+        )}
+        {byModel.length > 0 && (
+          <div class="table-scroll">
+            <table class="history tracker">
+              <thead><tr><th>Model</th><th>Provider</th><th>Gateway calls</th></tr></thead>
+              <tbody>{byModel.map((m) => <tr><td class="mono">{m.model}</td><td>{m.provider}</td><td>{n(m.calls)}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <div class="card panel" id="fix-tracker">
         <h2>Fixes reported upstream <span class="mono count">{upstream.length}</span></h2>

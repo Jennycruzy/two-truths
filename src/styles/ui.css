@@ -293,3 +293,19 @@
     transition: none;
   }
 }
+
+/* Powered-by strip under the header, on every page */
+.netlify-strip { border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.netlify-strip .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding-top: 10px; padding-bottom: 10px; }
+.netlify-strip .powered { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.92rem; color: var(--text); }
+.netlify-strip .powered svg { color: var(--accent); flex: none; }
+.netlify-strip .powered b { font-weight: 600; }
+.live-figures { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
+.live-figures div { display: flex; align-items: baseline; gap: 6px; }
+.live-figures dt { color: var(--muted); font-size: 0.8rem; }
+.live-figures dd { margin: 0; font-family: var(--font-mono, "JetBrains Mono", monospace); font-size: 0.9rem; color: var(--text); }
+.live-figures .who { color: var(--muted); font-size: 0.78rem; }
+@media (max-width: 760px) {
+  .live-figures { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 6px 14px; }
+  .live-figures .who { display: none; }
+}

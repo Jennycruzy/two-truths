@@ -6,6 +6,7 @@ import { userAgent } from "../lib/engine";
 import { getCensusNumbers, loadLandingCard, type CensusNumbers, type LandingCard } from "../lib/landing";
 import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../lib/quote-view";
 import { crawlSummary } from "../lib/store";
+import { BUILT_ON_NETLIFY } from "../lib/figures";
 
 const headline =
   "Two Truths finds the places where your docs give two different answers to the same question, so your readers and the AI agents reading your docs stop getting the wrong one.";
@@ -56,6 +57,7 @@ const cards = card
     ) : (
       <h1 class="long">{headline}</h1>
     )}
+    <p class="built-on">{BUILT_ON_NETLIFY}</p>
     {card && <p class="lede">{headline}</p>}
     <div class="cta">
       <a class="btn btn-primary" data-magnetic href="/app/play">Play: spot the odd one out <span class="arrow" aria-hidden="true">→</span></a>

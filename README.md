@@ -1,5 +1,7 @@
 # Two Truths
 
+**Built on Netlify:** three AI models from Anthropic, OpenAI and Google vote through Netlify AI Gateway; every page, fact, vote and hand check is stored in Netlify Database.
+
 Two Truths reads a docs site and finds the places where two pages give different answers to the same question. Each one is shown as a red card with both quotes word for word and a link to both live pages.
 
 **Live app:** https://twotruths-docs.netlify.app · [Play](https://twotruths-docs.netlify.app/app/play) · [Check](https://twotruths-docs.netlify.app/app/check) · [Census](https://twotruths-docs.netlify.app/app/census)
