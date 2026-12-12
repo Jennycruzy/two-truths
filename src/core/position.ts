@@ -73,10 +73,24 @@ function unitScore(after: string, token: string, f: PlaceInput): number {
 const SKIP = new Set(["that", "this", "with", "from", "their", "which", "each", "plan", "tier", "the", "and", "for", "per", "are", "its", "all", "any", "can", "not", "use", "too", "has", "have", "was", "you", "one", "limit", "limits", "timeout", "timeouts", "maximum", "default", "duration"]);
 const wordsOf = (s: string) => (s.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !SKIP.has(w));
 
-/** The words of a header cell or a scope, case-folded; a column matches a scope by whole words, never by part of one ("pro" is not "production"). */
-/** A whole word, with its plural: "function" finds "functions", "pro" never finds "production". */
-const wordRe = (w: string, flags = ""): RegExp => new RegExp(`\\b${w.replace(/s$/, "")}(?:s|es)?\\b`, flags);
+/**
+ * A whole word with its plural forms: "function" finds "functions", "process" finds "processes", "policy" finds "policies",
+ * "access" finds "accesses", and "pro" never finds "production".
+ */
+const wordRe = (w: string, flags = ""): RegExp => {
+  const bases = new Set([w, w.replace(/s$/, ""), w.replace(/es$/, ""), w.replace(/ies$/, "y")]);
+  const forms = new Set<string>();
+  for (const b of bases) {
+    if (b.length < 3) continue;
+    forms.add(b);
+    forms.add(`${b}s`);
+    forms.add(`${b}es`);
+    if (b.endsWith("y")) forms.add(`${b.slice(0, -1)}ies`);
+  }
+  return new RegExp(`\\b(?:${[...forms].join("|")})\\b`, flags);
+};
 
+/** The words of a header cell or a scope, case-folded; a column matches a scope by whole words, never by part of one ("pro" is not "production"). */
 const tokensOf = (t: string): string[] => (t.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
 
 function cellIndex(nq: string, at: number): number {

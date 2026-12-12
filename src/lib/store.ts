@@ -500,17 +500,17 @@ export async function backfillValuePositions(db: Db, hooks: MoveHooks = {}): Pro
   return done;
 }
 
+export interface MoveHooks {
+  /** Called after each step of a move; a test throws here to stop the run part way. */
+  afterStep?: (step: string) => void;
+}
+
 /**
  * Moves each hand check from the key its pair had before its facts were placed again to the key it has now. The whole mapping
  * is worked out first (src/lib/checkmove.ts) and applied as a set, so keys that swap or chain move correctly. A check whose old
  * key now fits several pairs stays on one and is copied to the others. The only rows removed are the same ruling twice under
  * one key; a different ruling that meets another is kept (under its old key) and listed with the conflicts.
  */
-export interface MoveHooks {
-  /** Called after each step of a move; a test throws here to stop the run part way. */
-  afterStep?: (step: string) => void;
-}
-
 async function moveChecksToNewKeys(db: Db, hooks: MoveHooks = {}): Promise<void> {
   const step = (name: string) => hooks.afterStep?.(name);
   const [pending] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM hand_check_plan`;
@@ -531,13 +531,13 @@ async function moveChecksToNewKeys(db: Db, hooks: MoveHooks = {}): Promise<void>
     const site = new Map(checks.map((c) => [c.id, c.site]));
     const rows = [
       ...plan.moves.map((m) => ({ op: "move", id: m.id, site_id: site.get(m.id), key: m.key })),
-      ...plan.duplicates.map((id) => ({ op: "duplicate", id, site_id: site.get(id), key: "" })),
+      ...plan.duplicates.map((id) => ({ op: "duplicate", id, site_id: site.get(id), key: "", kind: checks.find((c) => c.id === id)!.kind })),
       ...plan.copies.map((c) => ({ op: "copy", id: c.from, site_id: site.get(c.from), key: c.key })),
       ...plan.conflicts.map((c) => ({ op: "conflict", id: c.id, site_id: site.get(c.id), key: c.key })),
     ];
     // one statement: the plan is written and the snapshot it came from is dropped, so either both happened or neither did
     await rawSql(db, `
-      WITH p AS (INSERT INTO hand_check_plan (op, id, site_id, key) SELECT op, id, site_id, key FROM jsonb_to_recordset($1::jsonb) v(op text, id int, site_id int, key text) ON CONFLICT DO NOTHING RETURNING 1),
+      WITH p AS (INSERT INTO hand_check_plan (op, id, site_id, key, kind) SELECT op, id, site_id, key, kind FROM jsonb_to_recordset($1::jsonb) v(op text, id int, site_id int, key text, kind text) ON CONFLICT DO NOTHING RETURNING 1),
       d AS (DELETE FROM pair_keys_before RETURNING 1)
       SELECT (SELECT count(*) FROM p) AS planned, (SELECT count(*) FROM d) AS dropped`, JSON.stringify(rows));
     step("plan");
@@ -547,9 +547,19 @@ async function moveChecksToNewKeys(db: Db, hooks: MoveHooks = {}): Promise<void>
   // out of the way under a key of their own, so a swap or a chain never meets itself
   await rawSql(db, `UPDATE hand_checks h SET pair_key = ${own} || E'\\x02' || h.id::text WHERE h.id IN (SELECT id FROM hand_check_plan WHERE op = 'move')`);
   step("park");
-  await rawSql(db, `DELETE FROM hand_checks WHERE id IN (SELECT id FROM hand_check_plan WHERE op = 'duplicate')`);
+  // a check that was ruled again since the plan was made is not the ruling the plan saw, and is never removed
+  await rawSql(db, `DELETE FROM hand_checks h USING hand_check_plan p WHERE p.op = 'duplicate' AND p.id = h.id AND p.kind IS NOT DISTINCT FROM h.kind`);
   step("duplicates");
-  await rawSql(db, `UPDATE hand_checks h SET pair_key = p.key FROM hand_check_plan p WHERE p.op = 'move' AND p.id = h.id`);
+  // a destination that a newer check (a person's, or an import) has taken since the plan was made is not failed on: the arriving
+  // check goes back to its own key and both rulings are listed
+  await rawSql(db, `UPDATE hand_checks h SET pair_key = p.key FROM hand_check_plan p WHERE p.op = 'move' AND p.id = h.id
+    AND NOT EXISTS (SELECT 1 FROM hand_checks x WHERE x.site_id = h.site_id AND x.pair_key = p.key AND x.id <> h.id)`);
+  await rawSql(db, `INSERT INTO hand_check_conflicts (site_id, pair_key, note, kind, checked_at)
+    SELECT h.site_id, p.key, 'a check moved to a new key met a different ruling there', h.kind, h.checked_at FROM hand_checks h JOIN hand_check_plan p ON p.op = 'move' AND p.id = h.id
+    WHERE h.pair_key <> p.key AND NOT EXISTS (SELECT 1 FROM hand_check_conflicts c WHERE c.site_id = h.site_id AND c.pair_key = p.key AND c.kind = h.kind)`);
+  await rawSql(db, `UPDATE hand_checks h SET pair_key = ${own}
+    FROM hand_check_plan p WHERE p.op = 'move' AND p.id = h.id AND h.pair_key LIKE E'%\\x02%'
+    AND NOT EXISTS (SELECT 1 FROM hand_checks x WHERE x.site_id = h.site_id AND x.pair_key = ${own} AND x.id <> h.id)`);
   step("move");
   await rawSql(db, `INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) SELECT h.site_id, p.key, h.kind, h.note, h.checked_at FROM hand_checks h JOIN hand_check_plan p ON p.op = 'copy' AND p.id = h.id ON CONFLICT (site_id, pair_key) DO NOTHING`);
   step("copies");

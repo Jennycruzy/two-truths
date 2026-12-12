@@ -451,20 +451,6 @@ describe("whole words only in a clause", () => {
 });
 
 describe("the hand-check move can be stopped at any step and finished by the next run", () => {
-  /** A real swap: pair one's old key is pair two's new key and the other way round. */
-  async function swapped() {
-    const d = await testDb();
-    const t = await sharedNumber(d);
-    const key = async (pairId: number) => (await d.sql<{ k: string }>`
-      SELECT hand_check_key(hand_check_side4(pa.url, fa.quote, fa.value_text, fa.value_pos, fa.value_occ, fa.unit_norm, fa.attribute, fa.scope), hand_check_side4(pb.url, fb.quote, fb.value_text, fb.value_pos, fb.value_occ, fb.unit_norm, fb.attribute, fb.scope)) AS k
-      FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.id = ${pairId}`)[0].k;
-    const [k1, k2] = [await key(t.reqPair), await key(t.mbPair)];
-    await d.sql`UPDATE facts SET pos_version = 0`;
-    // before: pair one had the key pair two has now and the reverse; the checks sit under those keys
-    await d.sql`INSERT INTO pair_keys_before (pair_id, site_id, k) VALUES (${t.reqPair}, ${t.site}, ${k2}), (${t.mbPair}, ${t.site}, ${k1})`;
-    await d.sql`INSERT INTO hand_checks (site_id, pair_key, kind, note) VALUES (${t.site}, ${k2}, 'confirm', 'for one'), (${t.site}, ${k1}, 'not_clash', 'for two')`;
-    return { d, k1, k2 };
-  }
   const rows = (d: Awaited<ReturnType<typeof testDb>>) => d.sql<{ pair_key: string; kind: string; note: string }>`SELECT pair_key, kind, note FROM hand_checks ORDER BY note`;
 
   it("a swap of two checks lands each on its own pair", async () => {
@@ -509,4 +495,61 @@ describe("migration 0025 can be run again", () => {
     expect((await d.sql`SELECT * FROM hand_check_plan`).length).toBe(1);
     await d.close();
   }, 30000);
+});
+
+/** A real swap: pair one's old key is pair two's new key and the reverse. */
+  async function swapped() {
+  const d = await testDb();
+  const t = await sharedNumber(d);
+  const key = async (pairId: number) => (await d.sql<{ k: string }>`
+    SELECT hand_check_key(hand_check_side4(pa.url, fa.quote, fa.value_text, fa.value_pos, fa.value_occ, fa.unit_norm, fa.attribute, fa.scope), hand_check_side4(pb.url, fb.quote, fb.value_text, fb.value_pos, fb.value_occ, fb.unit_norm, fb.attribute, fb.scope)) AS k
+    FROM pairs pr JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id WHERE pr.id = ${pairId}`)[0].k;
+  const [k1, k2] = [await key(t.reqPair), await key(t.mbPair)];
+  await d.sql`UPDATE facts SET pos_version = 0`;
+  // before: pair one had the key pair two has now and the reverse; the checks sit under those keys
+  await d.sql`INSERT INTO pair_keys_before (pair_id, site_id, k) VALUES (${t.reqPair}, ${t.site}, ${k2}), (${t.mbPair}, ${t.site}, ${k1})`;
+  await d.sql`INSERT INTO hand_checks (site_id, pair_key, kind, note) VALUES (${t.site}, ${k2}, 'confirm', 'for one'), (${t.site}, ${k1}, 'not_clash', 'for two')`;
+  return { d, k1, k2 };
+}
+
+describe("a plan that was stopped never fails the next run", () => {
+  it("a destination taken by a newer check keeps both rulings and lists the meeting, without failing", async () => {
+    const { d, k1 } = await swapped();
+    await expect(store.backfillValuePositions(d, { afterStep: (s) => { if (s === "park") throw new Error("crash"); } })).rejects.toThrow("crash");
+    await d.sql`INSERT INTO hand_checks (site_id, pair_key, kind, note) SELECT site_id, ${k1}, 'not_clash', 'newer' FROM hand_checks LIMIT 1`;
+    await store.backfillValuePositions(d);
+    const all = await d.sql<{ note: string }>`SELECT note FROM hand_checks ORDER BY note`;
+    expect(all.map((r) => r.note)).toEqual(["for one", "for two", "newer"]);
+    expect((await d.sql`SELECT 1 FROM hand_check_conflicts`).length).toBeGreaterThan(0);
+    expect((await d.sql`SELECT 1 FROM hand_check_plan`).length).toBe(0);
+    await store.backfillValuePositions(d);
+    expect((await d.sql`SELECT 1 FROM hand_checks`).length).toBe(3);
+    await d.close();
+  }, 60000);
+
+  it("a planned duplicate that was ruled again since is not removed", async () => {
+    const d = await testDb();
+    const t = await sharedNumber(d);
+    const [c] = await d.sql<{ id: number }>`INSERT INTO hand_checks (site_id, pair_key, kind, note) VALUES (${t.site}, 'some key', 'not_clash', 'ruled again') RETURNING id`;
+    await d.sql`INSERT INTO hand_check_plan (op, id, site_id, key, kind) VALUES ('duplicate', ${c.id}, ${t.site}, '', 'confirm')`;
+    await store.backfillValuePositions(d);
+    expect((await d.sql<{ note: string }>`SELECT note FROM hand_checks`).map((r) => r.note)).toEqual(["ruled again"]);
+    await d.sql`INSERT INTO hand_check_plan (op, id, site_id, key, kind) VALUES ('duplicate', ${c.id}, ${t.site}, '', 'not_clash')`;
+    await store.backfillValuePositions(d);
+    expect((await d.sql`SELECT 1 FROM hand_checks`).length).toBe(0);
+    await d.close();
+  }, 60000);
+});
+
+describe("plural forms of a word", () => {
+  const norm = (v: string, u: string, a: string) => normaliseFactValue(v, u, a)?.unit ?? null;
+  for (const [word, plural] of [["process", "processes"], ["policy", "policies"], ["access", "accesses"], ["function", "functions"]]) {
+    it(`${word} finds ${plural} and ${plural} finds ${word}`, () => {
+      for (const [attr, text] of [[word, plural], [plural, word]]) {
+        const q = `The ${text} run 10 seconds, and scheduled jobs run 10 seconds`;
+        const f = { quote: q, valueText: "10", unit: "seconds", unitNorm: norm("10", "seconds", attr), attribute: `${attr} runtime` };
+        expect(placeFacts([f])[0], `${attr} in ${q}`).toEqual({ pos: q.toLowerCase().indexOf("10 seconds") + 1, occ: 0 });
+      }
+    });
+  }
 });
