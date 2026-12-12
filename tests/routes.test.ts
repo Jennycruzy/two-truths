@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { testDb } from "./helpers/db.ts";
-import { allowRequest, callerBucket } from "../src/lib/ratelimit.ts";
+import { allowRequest, callerBucket, purgeRateLimits, RATE_KEEP_SECONDS } from "../src/lib/ratelimit.ts";
 
 let db: Awaited<ReturnType<typeof testDb>>;
 let failOpen = false;
@@ -24,6 +24,7 @@ const TOKEN = "test-token-123";
 beforeAll(async () => {
   db = await testDb();
   process.env.PROBE_TOKEN = TOKEN;
+  process.env.RATE_SALT = "route-test-salt";
   const [s] = await db.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('big.test', 'llms', 'https://big.test') RETURNING id`;
   const [p] = await db.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${s.id}, 'https://big.test/a', 'read', 'sha', 'A') RETURNING id`;
   for (let i = 0; i < 130; i++) {
@@ -42,9 +43,35 @@ const call = (h: (c: never) => Promise<Response> | Response, path: string, heade
   h({ request: req(path, headers, init), url: new URL(`https://x.test${path}`), clientAddress: ip } as never);
 
 describe("the request limiter", () => {
+  it("never falls back to a constant salt: with no RATE_SALT nothing about the caller is stored", async () => {
+    const t = 1_700_000_000_000;
+    const a = callerBucket("r", "1.1.1.1", () => t, "");
+    const b = callerBucket("r", "2.2.2.2", () => t, "");
+    expect(a).toBe("r:shared");
+    expect(b).toBe("r:shared");
+    await allowRequest(db, a, 5, 60, () => t);
+    const rows = await db.sql<{ bucket: string }>`SELECT bucket FROM rate_limits WHERE bucket LIKE 'r:%'`;
+    expect(rows.every((r) => r.bucket === "r:shared")).toBe(true);
+  });
+  it("deletes the counts of finished windows when the hourly job runs, and only those", async () => {
+    const t = 1_700_000_000_000;
+    await db.sql`DELETE FROM rate_limits`;
+    await allowRequest(db, "old:a", 5, 60, () => t - 3 * 3600_000);
+    await allowRequest(db, "old:b", 5, 60, () => t - 2 * 3600_000);
+    await allowRequest(db, "new:a", 5, 60, () => t - 600_000);
+    expect(await purgeRateLimits(db, () => t)).toBe(2);
+    expect((await db.sql<{ bucket: string }>`SELECT bucket FROM rate_limits`).map((r) => r.bucket)).toEqual(["new:a"]);
+  });
+  it("is called by the hourly function and the footer states the retention the code uses", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("netlify/functions/landing-refresh.mts", "utf8")).toContain("purgeRateLimits(db)");
+    expect(readFileSync("src/layouts/Base.astro", "utf8")).toContain("deleted within two hours");
+    expect(RATE_KEEP_SECONDS).toBe(3600);
+    expect(readFileSync("netlify/database/migrations/0015_rate_limits_window_index.sql", "utf8")).toContain("ON rate_limits (window_start)");
+  });
   it("allows up to the limit in a window and refuses after", async () => {
     const t = 1_700_000_000_000;
-    const b = callerBucket("r", "9.9.9.9", () => t);
+    const b = callerBucket("r", "9.9.9.9", () => t, "salt-1");
     const seen: boolean[] = [];
     for (let i = 0; i < 4; i++) seen.push(await allowRequest(db, b, 3, 60, () => t));
     expect(seen).toEqual([true, true, true, false]);
@@ -52,9 +79,11 @@ describe("the request limiter", () => {
   });
   it("keeps callers apart and does not store the address", async () => {
     const t = 1_700_000_000_000;
-    expect(callerBucket("r", "1.1.1.1", () => t)).not.toBe(callerBucket("r", "2.2.2.2", () => t));
-    expect(callerBucket("r", "1.1.1.1", () => t)).not.toContain("1.1.1.1");
-    expect(callerBucket("r", "1.1.1.1", () => t)).not.toBe(callerBucket("r", "1.1.1.1", () => t + 86_400_000));
+    const b = (ip: string, at = t, salt = "salt-1") => callerBucket("r", ip, () => at, salt);
+    expect(b("1.1.1.1")).not.toBe(b("2.2.2.2"));
+    expect(b("1.1.1.1")).not.toContain("1.1.1.1");
+    expect(b("1.1.1.1")).not.toBe(b("1.1.1.1", t + 86_400_000));
+    expect(b("1.1.1.1")).not.toBe(b("1.1.1.1", t, "salt-2"));
     const rows = await db.sql<{ bucket: string }>`SELECT bucket FROM rate_limits`;
     expect(rows.some((r) => r.bucket.includes("9.9.9.9"))).toBe(false);
   });
@@ -79,6 +108,19 @@ describe("/api/engine/status", () => {
     for (let i = 0; i < 62; i++) last = (await call(statusGet as never, "/api/engine/status", {}, "10.0.0.3")).status;
     expect(last).toBe(429);
     expect((await call(statusGet as never, "/api/engine/status", {}, "10.0.0.4")).status).toBe(200);
+  });
+  it("without RATE_SALT the route keeps one shared count and stores no per-caller hash", async () => {
+    const salt = process.env.RATE_SALT;
+    delete process.env.RATE_SALT;
+    await db.sql`DELETE FROM rate_limits`;
+    try {
+      for (const ip of ["10.1.0.1", "10.1.0.2", "10.1.0.3"]) await call(statusGet as never, "/api/engine/status", {}, ip);
+      const rows = await db.sql<{ bucket: string; hits: number }>`SELECT bucket, hits FROM rate_limits`;
+      expect(rows).toEqual([{ bucket: "status:shared", hits: 3 }]);
+    } finally {
+      process.env.RATE_SALT = salt;
+      await db.sql`DELETE FROM rate_limits`;
+    }
   });
   it("keeps recordings and raw facts for the token only", async () => {
     expect((await call(statusGet as never, "/api/engine/status?recording=jury-x", {}, "10.0.0.5")).status).toBe(401);
