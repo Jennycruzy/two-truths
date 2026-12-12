@@ -21,7 +21,7 @@ export interface ExtractCache {
 }
 
 export interface CallLogEntry {
-  purpose: "extract" | "follow_up";
+  purpose: "extract" | "follow_up" | "jury" | "fix";
   snippets: number;
   tokensIn: number;
   tokensOut: number;
@@ -260,6 +260,7 @@ export const MODEL_KEY = (model: string) => `${model}/${PROMPT_VERSION}`;
 export const PRICES_PER_MILLION: Record<string, { in: number; out: number }> = {
   "claude-haiku-5-5": { in: 0.1, out: 0.5 },
   "gpt-5.4-nano": { in: 0.2, out: 1.25 },
+  "gpt-5.4-mini": { in: 0.75, out: 4.5 },
   "gemini-3.5-flash-lite": { in: 0.3, out: 2.5 },
 };
 

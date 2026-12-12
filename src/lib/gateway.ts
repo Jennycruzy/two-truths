@@ -47,6 +47,8 @@ export function parseGemini(body: any): Pick<ModelReply, "text" | "tokensIn" | "
 export interface CallOptions {
   /** A system instruction, sent in each provider's own field. */
   system?: string;
+  /** Ask for a JSON object back and keep hidden reasoning short, for the models that reason before they answer. */
+  short?: boolean;
 }
 
 export function buildRequest(
@@ -85,6 +87,7 @@ export function buildRequest(
         body: JSON.stringify({
           model,
           max_completion_tokens: maxTokens,
+          ...(options.short ? { reasoning_effort: "low", response_format: { type: "json_object" } } : {}),
           messages: [...(options.system ? [{ role: "system", content: options.system }] : []), { role: "user", content: prompt }],
         }),
       },
@@ -98,7 +101,10 @@ export function buildRequest(
       body: JSON.stringify({
         ...(options.system ? { systemInstruction: { parts: [{ text: options.system }] } } : {}),
         contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: maxTokens },
+        generationConfig: {
+          maxOutputTokens: maxTokens,
+          ...(options.short ? { responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } } : {}),
+        },
       }),
     },
   };
