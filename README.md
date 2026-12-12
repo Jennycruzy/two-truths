@@ -46,6 +46,7 @@ The engine also raised two Pro-plan credit pairs ("options from 5,000 to 20,000"
 
 While building the answer key we reported contradictions we found in public docs. These are the public fixes, with their state when this README was written.
 
+<!-- fixes:start -->
 | Where | What the pages disagreed on | Fix | State |
 |---|---|---|---|
 | Cloudflare Sandbox docs | Workers Paid subrequests: 1,000 on the Sandbox limits page, 10,000 on the Workers limits page | [cloudflare-docs #36318](https://github.com/cloudflare/cloudflare-docs/pull/36318) | Merged 11 Dec, approved |
@@ -60,6 +61,7 @@ While building the answer key we reported contradictions we found in public docs
 | Fly.io, Elixir Heroku guide | Prices and totals in the migration guide against the pricing page | [superfly/docs #2734](https://github.com/superfly/docs/pull/2734) | Open |
 | Railway (no public docs repo) | Hobby replicas: 5 on the pricing card, 6 in the plan table; metrics retention: 30 against 90 days | [Station feedback post](https://station.railway.com/feedback/pricing-page-and-docs-disagree-hobby-re-0e6e83ad) | Reported |
 | Netlify (no public docs repo) | The backup clash above | Docs feedback form and a community forum post | Reported |
+<!-- fixes:end -->
 
 These contradictions, plus the two Netlify ones, are the answer key the engine is tested on.
 

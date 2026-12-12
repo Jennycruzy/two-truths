@@ -3,6 +3,8 @@ import Base from "../../../../layouts/Base.astro";
 import "../../../../styles/landing.css";
 import { openDb } from "../../../../lib/db";
 import { crawlSummary, lastScan, listClashes, siteDesk, type ClashView, type DeskPage, type DeskScan } from "../../../../lib/store";
+import { listTracked } from "../../../../lib/fixtracker";
+import { fixRows, type FixRow } from "../../../../lib/fix-view";
 import { findSite } from "../../../../lib/site-lookup";
 import { creditsLabel, seenLabel, shortUrl } from "../../../../lib/quote-view";
 import { cardState, groupHeadline, groupReds, notClashNote, plainTitle, valueText, type ClashGroup } from "../../../../lib/clash-view";
@@ -14,6 +16,7 @@ let scans: DeskScan[] = [];
 let notRead: DeskPage[] = [];
 let crawl: Awaited<ReturnType<typeof crawlSummary>> | null = null;
 let scan: Awaited<ReturnType<typeof lastScan>> = null;
+let tracked: FixRow[] = [];
 let failed = false;
 try {
   const db = openDb();
@@ -23,6 +26,7 @@ try {
     ({ scans, notRead } = await siteDesk(db, site.id));
     crawl = await crawlSummary(db, site.id);
     scan = await lastScan(db, site.id);
+    tracked = fixRows(await listTracked(db, site.domain).catch(() => []), site.domain);
   }
 } catch {
   failed = true;
@@ -98,6 +102,17 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
               ))}
             </ul>
           </details>
+        )}
+
+        {tracked.length > 0 && (
+          <div class="card panel" id="fixes">
+            <h2>Fixes reported</h2>
+            <ul class="fix-list">
+              {tracked.map((f) => (
+                <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span>{f.label}</span>} <span class="fix-state">{f.line}</span> <span class="g-note">{f.what}</span></li>
+              ))}
+            </ul>
+          </div>
         )}
 
         <div class="card panel" id="pages">

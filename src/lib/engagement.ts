@@ -60,7 +60,7 @@ export async function submitFix(db: Db, clashId: number, link: string): Promise<
   if (!c) return { ok: false, error: "no such card" };
   const [pending] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM fixes WHERE clash_id = ${clashId} AND approved_at IS NULL`;
   if (pending.n >= MAX_PENDING_PER_CLASH) return { ok: false, error: "this card already has links waiting for approval" };
-  const ins = await db.sql<{ id: number }>`INSERT INTO fixes (clash_id, url, kind, state, source) VALUES (${clashId}, ${ref.url}, ${ref.kind}, 'pending', 'visitor') ON CONFLICT (clash_id, url) DO NOTHING RETURNING id`;
+  const ins = await db.sql<{ id: number }>`INSERT INTO fixes (clash_id, url, kind, state, source) VALUES (${clashId}, ${ref.url}, ${ref.kind}, 'pending', 'visitor') ON CONFLICT (clash_id, url) WHERE clash_id IS NOT NULL DO NOTHING RETURNING id`;
   return { ok: true, kind: ref.kind, url: ref.url, already: ins.length === 0 };
 }
 

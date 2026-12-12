@@ -5,14 +5,18 @@ import { openDb } from "../../lib/db";
 import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listClashes, lastScan, type ClashView } from "../../lib/store";
 import { agreeLabel, creditsLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../lib/quote-view";
+import { listTracked } from "../../lib/fixtracker";
+import { fixRows, type FixRow } from "../../lib/fix-view";
 import { cardState, groupHeadline, groupReds, notClashNote, sideLine, type ClashGroup } from "../../lib/clash-view";
 import { JURY_MEMBERS, STRONG_MEMBERS } from "../../core/jury";
 
 let site: SiteStatus | null = null;
 let clashes: ClashView[] = [];
 let scan: Awaited<ReturnType<typeof lastScan>> = null;
+let upstream: FixRow[] = fixRows([]);
 try {
   const db = openDb();
+  upstream = fixRows(await listTracked(db).catch(() => []));
   const sites = (await cachedEngineStatus(db)).sites;
   site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
   if (site) {
@@ -154,6 +158,21 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
           })}
         </div>
       )}
+
+      <div class="card panel" id="fix-tracker">
+        <h2>Fixes reported upstream <span class="mono count">{upstream.length}</span></h2>
+        <p class="lede" style="font-size:0.95rem">Contradictions we found in other companies' docs and where each fix stands. Pull request states are read from GitHub every hour.</p>
+        <div class="table-scroll">
+          <table class="history tracker">
+            <thead><tr><th>Where</th><th>Fix</th><th>State</th></tr></thead>
+            <tbody>
+              {upstream.map((f) => (
+                <tr><td>{f.where}<span class="g-note"> {f.what}</span></td><td>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : f.label}</td><td>{f.line}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {greys.length > 0 && (
         <details class="card panel greys">

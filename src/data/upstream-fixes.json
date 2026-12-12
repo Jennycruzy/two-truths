@@ -1,0 +1,142 @@
+[
+  {
+    "key": "cloudflare/cloudflare-docs#36318",
+    "site": "developers.cloudflare.com",
+    "where": "Cloudflare Sandbox docs",
+    "what": "Workers Paid subrequests: 1,000 on the Sandbox limits page, 10,000 on the Workers limits page",
+    "state": "Merged 11 Dec, approved",
+    "kind": "pr",
+    "label": "cloudflare-docs #36318",
+    "url": "https://github.com/cloudflare/cloudflare-docs/pull/36318",
+    "repo": "cloudflare/cloudflare-docs",
+    "number": 36318
+  },
+  {
+    "key": "cloudflare/cloudflare-docs#36317",
+    "site": "developers.cloudflare.com",
+    "where": "Cloudflare Workflows and Agents docs",
+    "what": "Worker size: 3 MB (and 10 MB) on the Workflows pages, 64 MiB on the Workers limits page",
+    "state": "Approved",
+    "kind": "pr",
+    "label": "cloudflare-docs #36317",
+    "url": "https://github.com/cloudflare/cloudflare-docs/pull/36317",
+    "repo": "cloudflare/cloudflare-docs",
+    "number": 36317
+  },
+  {
+    "key": "prisma/web#9106",
+    "site": "www.prisma.io",
+    "where": "Prisma, Vercel guide",
+    "what": "Free plan databases: 5 in a tip, 50 further down the same page",
+    "state": "Approved",
+    "kind": "pr",
+    "label": "prisma/web #9106",
+    "url": "https://github.com/prisma/web/pull/9106",
+    "repo": "prisma/web",
+    "number": 9106
+  },
+  {
+    "key": "cloudflare/cloudflare-docs#36344",
+    "site": "developers.cloudflare.com",
+    "where": "Cloudflare Durable Objects",
+    "what": "A footnote says 1 GB of SQLite storage, the limits page says 10 GB",
+    "state": "Open, review requested",
+    "kind": "pr",
+    "label": "cloudflare-docs #36344",
+    "url": "https://github.com/cloudflare/cloudflare-docs/pull/36344",
+    "repo": "cloudflare/cloudflare-docs",
+    "number": 36344
+  },
+  {
+    "key": "cloudflare/cloudflare-docs#36345",
+    "site": "developers.cloudflare.com",
+    "where": "Cloudflare R2",
+    "what": "Default bucket limit: 1,000,000 in the TooManyBuckets error, 100,000 on the limits page",
+    "state": "Open, review requested",
+    "kind": "pr",
+    "label": "cloudflare-docs #36345",
+    "url": "https://github.com/cloudflare/cloudflare-docs/pull/36345",
+    "repo": "cloudflare/cloudflare-docs",
+    "number": 36345
+  },
+  {
+    "key": "cloudflare/cloudflare-docs#36346",
+    "site": "developers.cloudflare.com",
+    "where": "Cloudflare Workers pricing",
+    "what": "Vectorize on Workers Free: the pricing page says paid only, the Vectorize pricing page says Free and Paid",
+    "state": "Open, review requested",
+    "kind": "pr",
+    "label": "cloudflare-docs #36346",
+    "url": "https://github.com/cloudflare/cloudflare-docs/pull/36346",
+    "repo": "cloudflare/cloudflare-docs",
+    "number": 36346
+  },
+  {
+    "key": "clerk/clerk-docs#3554",
+    "site": "clerk.com",
+    "where": "Clerk CLI migration guide",
+    "what": "Production Backend API rate: 100 per second in the guide, 2000 per 10 seconds on the limits page",
+    "state": "Open",
+    "kind": "pr",
+    "label": "clerk-docs #3554",
+    "url": "https://github.com/clerk/clerk-docs/pull/3554",
+    "repo": "clerk/clerk-docs",
+    "number": 3554
+  },
+  {
+    "key": "temporalio/documentation#5959",
+    "site": "docs.temporal.io",
+    "where": "Temporal Cloud",
+    "what": "Retention: 30-90 days in the comparison table, 1 to 90 days on the limits page",
+    "state": "Open",
+    "kind": "pr",
+    "label": "documentation #5959",
+    "url": "https://github.com/temporalio/documentation/pull/5959",
+    "repo": "temporalio/documentation",
+    "number": 5959
+  },
+  {
+    "key": "PostHog/posthog.com#23572",
+    "site": "posthog.com",
+    "where": "PostHog",
+    "what": "First paid event price: $0.000015 on the start page, $0.00005 on the pricing page",
+    "state": "Open",
+    "kind": "pr",
+    "label": "posthog.com #23572",
+    "url": "https://github.com/PostHog/posthog.com/pull/23572",
+    "repo": "PostHog/posthog.com",
+    "number": 23572
+  },
+  {
+    "key": "superfly/docs#2734",
+    "site": "fly.io",
+    "where": "Fly.io, Elixir Heroku guide",
+    "what": "Prices and totals in the migration guide against the pricing page",
+    "state": "Open",
+    "kind": "pr",
+    "label": "superfly/docs #2734",
+    "url": "https://github.com/superfly/docs/pull/2734",
+    "repo": "superfly/docs",
+    "number": 2734
+  },
+  {
+    "key": "station-railway-hobby",
+    "site": "docs.railway.com",
+    "where": "Railway (no public docs repo)",
+    "what": "Hobby replicas: 5 on the pricing card, 6 in the plan table; metrics retention: 30 against 90 days",
+    "state": "Reported",
+    "kind": "forum",
+    "label": "Station feedback post",
+    "url": "https://station.railway.com/feedback/pricing-page-and-docs-disagree-hobby-re-0e6e83ad"
+  },
+  {
+    "key": "netlify-backup-feedback",
+    "site": "docs.netlify.com",
+    "where": "Netlify (no public docs repo)",
+    "what": "The backup clash above",
+    "state": "Reported",
+    "kind": "form",
+    "label": "Docs feedback form and a community forum post",
+    "url": null
+  }
+]

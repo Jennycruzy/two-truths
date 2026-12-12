@@ -1,0 +1,24 @@
+// The fixes reported upstream, kept in one data file. The README table and the site both read it.
+import list from "../data/upstream-fixes.json" with { type: "json" };
+
+export interface UpstreamFix {
+  key: string;
+  site: string;
+  where: string;
+  what: string;
+  /** What the README said when it was written; the site shows the live state from the tracker instead. */
+  state: string;
+  kind: "pr" | "forum" | "form";
+  label: string;
+  url: string | null;
+  repo?: string;
+  number?: number;
+}
+
+export const UPSTREAM: UpstreamFix[] = list as UpstreamFix[];
+
+/** One README row for a fix. */
+export const readmeRow = (f: UpstreamFix): string => `| ${f.where} | ${f.what} | ${f.url ? `[${f.label}](${f.url})` : f.label} | ${f.state} |`;
+
+export const readmeTable = (fixes: UpstreamFix[] = UPSTREAM): string =>
+  ["| Where | What the pages disagreed on | Fix | State |", "|---|---|---|---|", ...fixes.map(readmeRow)].join("\n");
