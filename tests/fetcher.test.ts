@@ -334,3 +334,18 @@ describe("rule: an address is judged in its canonical form, whatever way it is w
     expect(await refusal("https://93.184.216.34/", none)).toBeNull();
   });
 });
+
+describe("SIIT and local-use NAT64 addresses", () => {
+  it("refuses ::ffff:0:a.b.c.d of a private address and the whole of 64:ff9b:1::/48", () => {
+    for (const ip of ["::ffff:0:127.0.0.1", "::ffff:0:7f00:1", "::ffff:0:10.0.0.1", "0:0:0:0:ffff:0:c0a8:1", "64:ff9b:1::1", "64:ff9b:1::8.8.8.8", "64:ff9b:1:ffff:ffff:ffff:ffff:ffff", "[64:ff9b:1::7f00:1]"]) {
+      expect(isPrivateAddress(ip), ip).toBe(true);
+    }
+  });
+  it("lets SIIT of a public address through", () => {
+    for (const ip of ["::ffff:0:8.8.8.8", "::ffff:0:808:808", "64:ff9b::8.8.8.8"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+  it("refuses a private host through refusal() in these forms too", async () => {
+    const none = { fetchImpl: (() => undefined) as never, resolve: async () => ["93.184.216.34"] };
+    for (const url of ["http://[::ffff:0:7f00:1]/", "http://[64:ff9b:1::1]/"]) expect(await refusal(url, none), url).not.toBeNull();
+  });
+});

@@ -78,6 +78,8 @@ export function isPrivateAddress(ip: string): boolean {
     if (upper && w5 === 0 && w6 === 0 && (w7 === 0 || w7 === 1)) return true; // :: and ::1
     if (upper && (w5 === 0xffff || w5 === 0)) return v4Of(w6, w7); // ::ffff:a.b.c.d and the older ::a.b.c.d
     if (w0 === 0x64 && w1 === 0xff9b && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) return v4Of(w6, w7); // NAT64 64:ff9b::/96
+    if (w0 === 0x64 && w1 === 0xff9b && w2 === 1) return true; // 64:ff9b:1::/48, local-use NAT64: always private
+    if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0) return v4Of(w6, w7); // ::ffff:0:a.b.c.d, SIIT
     if (w0 === 0x2002) return v4Of(w1, w2); // 6to4: the IPv4 address sits right after the prefix
     return (w0 & 0xfe00) === 0xfc00 || (w0 & 0xffc0) === 0xfe80 || (w0 & 0xff00) === 0xff00;
   }
