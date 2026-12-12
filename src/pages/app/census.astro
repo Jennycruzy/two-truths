@@ -1,0 +1,78 @@
+---
+import Base from "../../layouts/Base.astro";
+import "../../styles/landing.css";
+import { openDb } from "../../lib/db";
+import { engineStatus, type SiteStatus } from "../../lib/status";
+
+let sites: SiteStatus[] = [];
+try {
+  sites = (await engineStatus(openDb())).sites;
+} catch {
+  sites = [];
+}
+const reasonLabel: Record<string, string> = {
+  not_found: "not found (404)",
+  http_error: "server error",
+  html_only: "HTML only, no text",
+  timeout: "timed out",
+  too_large: "too large",
+  robots: "blocked by robots.txt",
+  network: "could not connect",
+  not_text: "not a text page",
+  empty: "no text",
+};
+const n = (x: number) => x.toLocaleString("en-US");
+Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
+---
+<Base title="Census" current="census" description="Every docs site Two Truths has read, with pages read, pages it could not read, and why.">
+  <section class="page-head wrap">
+    <p class="eyebrow">Census</p>
+    <h1>Every site read, and what came back.</h1>
+    <p class="lede">Each row is a docs site the engine has read in full. Pages it could not read are counted with the reason, never skipped quietly.</p>
+  </section>
+  <section class="wrap" style="padding-bottom: 80px">
+    {sites.length > 0 ? (
+      <div class="stack">
+        <div class="card panel table-wrap">
+          <table class="plain">
+            <thead>
+              <tr>
+                <th>Site</th>
+                <th class="num">Pages listed</th>
+                <th class="num">Read</th>
+                <th class="num">Not read</th>
+                <th class="num">Facts</th>
+                <th class="num">Pairs with different values</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sites.map((s) => (
+                <tr>
+                  <td><span class="mono">{s.domain}</span></td>
+                  <td class="num">{n(s.listed)}</td>
+                  <td class="num">{n(s.read)}</td>
+                  <td class="num">{n(s.notRead)}</td>
+                  <td class="num">{n(s.facts)}</td>
+                  <td class="num">{n(s.pairs.strict + s.pairs.loose)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {sites.filter((s) => s.notRead > 0).map((s) => (
+          <div class="card panel">
+            <h2>Pages not read on <span class="mono">{s.domain}</span></h2>
+            <ul class="status-list">
+              {Object.entries(s.notReadByReason).map(([code, count]) => (
+                <li><span class="mono">{n(count)}</span><span>{reasonLabel[code] ?? code}</span></li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <div class="card panel"><p class="lede">No site has been read in full yet.</p></div>
+    )}
+  </section>
+</Base>

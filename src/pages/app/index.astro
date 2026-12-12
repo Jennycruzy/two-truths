@@ -1,16 +1,27 @@
 ---
+import Base from "../../layouts/Base.astro";
+import "../../styles/landing.css";
 ---
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Two Truths · App</title>
-  </head>
-  <body>
-    <main>
-      <h1>Two Truths</h1>
-      <p>Pick a docs site to check.</p>
-      <p><a href="/">Back</a></p>
-    </main>
-  </body>
-</html>
+<Base title="App" current="">
+  <section class="page-head wrap">
+    <p class="eyebrow">App</p>
+    <h1>Pick where to start.</h1>
+    <p class="lede">Play a round on real quotes, read how a check works and what it found, or open the census of sites read so far.</p>
+  </section>
+  <section class="wrap" style="padding-bottom: 80px">
+    <div class="hub">
+      <a class="card" href="/app/play" data-magnetic>
+        <h2>Play</h2>
+        <p>Three quotes from one company's docs. Two agree. Find the odd one out.</p>
+      </a>
+      <a class="card" href="/app/check" data-magnetic>
+        <h2>Check your docs</h2>
+        <p>What a check reads, what it keeps, and the numbers from the last site it read.</p>
+      </a>
+      <a class="card" href="/app/census" data-magnetic>
+        <h2>Census</h2>
+        <p>Every docs site read so far, with pages read, pages not read and why.</p>
+      </a>
+    </div>
+  </section>
+</Base>

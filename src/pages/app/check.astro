@@ -1,0 +1,56 @@
+---
+import Base from "../../layouts/Base.astro";
+import "../../styles/landing.css";
+import { openDb } from "../../lib/db";
+import { engineStatus, type SiteStatus } from "../../lib/status";
+
+let site: SiteStatus | null = null;
+try {
+  const sites = (await engineStatus(openDb())).sites;
+  site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
+} catch {
+  site = null;
+}
+const n = (x: number) => x.toLocaleString("en-US");
+const extract = (site?.lastExtract ?? null) as { stats?: { rejected?: { quote_not_on_page: number; value_not_in_quote: number } } } | null;
+const rejected = extract?.stats?.rejected ? extract.stats.rejected.quote_not_on_page + extract.stats.rejected.value_not_in_quote : null;
+Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
+---
+<Base title="Check your docs" current="check" description="How Two Truths reads a docs site: the pages it lists, what it keeps, and what it found on the last site it read.">
+  <section class="page-head wrap">
+    <p class="eyebrow">Check your docs</p>
+    <h1>One site in. Every place two pages disagree, out.</h1>
+    <p class="lede">A check starts from a site's llms.txt and sitemap, reads every page they list, keeps the numbers, and lines up the facts that are about the same thing.</p>
+  </section>
+  <section class="wrap" style="padding-bottom: 80px">
+    <div class="stack">
+      <div class="card panel">
+        <h2>What a check does</h2>
+        <ol class="status-list">
+          <li><span class="mono label">01 Read</span><span>Pages are read as Markdown when the site has a copy, as HTML when it has not. robots.txt is followed. A page that cannot be read is listed with the reason.</span></li>
+          <li><span class="mono label">02 Filter</span><span>Only text with a number next to a unit or a limit word is kept, with its heading path and table header.</span></li>
+          <li><span class="mono label">03 Extract</span><span>A model returns facts as strict JSON. Code drops any fact whose quote is not on the page.</span></li>
+          <li><span class="mono label">04 Pair</span><span>Code converts units, compares values and ranges, and lists the facts that differ.</span></li>
+        </ol>
+      </div>
+
+      {site && (
+        <div class="card panel">
+          <h2>Last site read: <span class="mono">{site.domain}</span></h2>
+          <dl class="kv">
+            <div><dt>pages listed</dt><dd>{n(site.listed)}</dd></div>
+            <div><dt>pages read</dt><dd>{n(site.read)}</dd></div>
+            {site.notRead > 0 && <div><dt>pages not read</dt><dd>{n(site.notRead)}</dd></div>}
+            {site.snippets > 0 && <div><dt>snippets kept</dt><dd>{n(site.snippets)}</dd></div>}
+            {site.reductionRatio >= 1 && <div><dt>text before / after filter</dt><dd>{site.reductionRatio.toFixed(1)}×</dd></div>}
+            {site.facts > 0 && <div><dt>facts extracted</dt><dd>{n(site.facts)}</dd></div>}
+            {rejected !== null && rejected > 0 && <div><dt>facts rejected by the quote check</dt><dd>{n(rejected)}</dd></div>}
+            {site.pairs.strict + site.pairs.loose > 0 && <div><dt>pairs with different values</dt><dd>{n(site.pairs.strict + site.pairs.loose)}</dd></div>}
+          </dl>
+          <p class="lede" style="margin-top:18px;font-size:0.95rem">Every number on this page is read from the database when the page loads. <a href="/api/engine/status">The same numbers as JSON.</a></p>
+        </div>
+      )}
+    </div>
+  </section>
+</Base>

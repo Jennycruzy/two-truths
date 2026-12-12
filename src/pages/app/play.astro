@@ -1,0 +1,105 @@
+---
+import Base from "../../layouts/Base.astro";
+import "../../styles/landing.css";
+import { openDb } from "../../lib/db";
+import { userAgent } from "../../lib/engine";
+import { loadLandingCard, type FeaturedQuote, type LandingCard } from "../../lib/landing";
+import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../../lib/quote-view";
+
+let card: LandingCard | null = null;
+try {
+  card = await loadLandingCard(openDb(), {
+    userAgent: userAgent(Astro.url.origin),
+    timeoutMs: 6000,
+    maxBytes: 3_000_000,
+    fetchImpl: fetch,
+  });
+} catch {
+  card = null;
+}
+
+// Two lines agree and one is the odd one out. The order is shuffled on every load.
+let round: { q: FeaturedQuote; odd: boolean }[] = [];
+if (card?.c) {
+  round = [
+    { q: card.a, odd: card.a.days !== card.c.days },
+    { q: card.c, odd: false },
+    { q: card.b, odd: card.b.days !== card.c.days },
+  ];
+  // Only a real round has exactly one odd line.
+  if (round.filter((r) => r.odd).length !== 1) round = [];
+  for (let i = round.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [round[i], round[j]] = [round[j], round[i]];
+  }
+}
+const odd = round.find((r) => r.odd);
+const common = round.find((r) => !r.odd);
+const letters = ["A", "B", "C"];
+Astro.response.headers.set("Cache-Control", "no-store");
+---
+<Base title="Play" current="play" description="Three quotes from one company's docs about one fact. Two agree. Find the odd one out.">
+  <section class="page-head wrap">
+    <p class="eyebrow">Play</p>
+    <h1>Spot the odd one out.</h1>
+    <p class="lede">Three lines from one company's docs, all answering the same question. Two agree. One does not. Pick it.</p>
+  </section>
+  <section class="wrap" style="padding-bottom: 80px">
+    {round.length === 3 && odd && common ? (
+      <div data-round data-odd-days={odd.q.days} data-common-days={common.q.days}>
+        <p class="eyebrow" style="margin-bottom:14px">Netlify docs · How long are free-plan database backups kept?</p>
+        <div class="round">
+          {round.map((r, i) => (
+            <button type="button" class:list={["card", "pick", { odd: r.odd }]} data-pick={r.odd ? "odd" : "same"} aria-label={`Line ${letters[i]}`}>
+              <span class="letter">Line {letters[i]}</span>
+              <blockquote class="serif-quote">
+                {quoteSegments(r.q.quote, r.q.days).map((s) =>
+                  s.kind === "hl" ? <mark class="hl" data-reveal-hl>{s.text}</mark> : s.kind === "pipe" ? <span class="pipe">{s.text}</span> : <>{s.text}</>
+                )}
+              </blockquote>
+              <span class="after">
+                <span class="title" style="color:var(--text);font-weight:550">{r.q.title ?? "Netlify docs"}</span>
+                <a class="mono" href={r.q.url} rel="noopener" data-stop>{shortUrl(r.q.url)}</a>
+                <span class="mono">{daysLabel(r.q.days)} · seen {seenLabel(r.q.seenAt)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div class="verdict" aria-live="polite">
+          <p class="answer" data-answer hidden></p>
+        </div>
+      </div>
+    ) : (
+      <div class="card panel">
+        <h2>No round to play right now</h2>
+        <p class="lede" style="font-size:1rem">Rounds are built from places where a company's own docs disagree. The pages this game reads agree at the moment, so there is nothing to pick between.</p>
+      </div>
+    )}
+  </section>
+  <script>
+    import "../../scripts/play";
+  </script>
+</Base>
+<style is:global>
+  .serif-quote {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: clamp(1.15rem, 1.7vw, 1.4rem);
+    line-height: 1.38;
+    color: var(--text);
+  }
+  .serif-quote .pipe {
+    font-family: var(--font-mono);
+    font-style: normal;
+    font-size: 0.8em;
+    color: var(--faint);
+    white-space: pre;
+  }
+  .round .hl {
+    background-size: 0% 100%;
+  }
+  .round.revealed .hl {
+    background-size: 100% 100%;
+    transition: background-size 0.5s var(--ease);
+  }
+</style>
