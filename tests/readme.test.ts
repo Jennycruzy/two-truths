@@ -22,20 +22,23 @@ describe("README claims", () => {
     expect(readme).toContain("deleted within two hours");
     expect(readme).toContain("off by default and on per run");
   });
-  it("states no test count, or the count it states is the real one", () => {
-    for (const m of readme.matchAll(/\b(\d[\d,]*) tests\b/g)) {
-      const claimed = Number(m[1].replace(/,/g, ""));
-      const real = readdirSync("tests").filter((f) => f.endsWith(".test.ts")).reduce((n, f) => n + (readFileSync(`tests/${f}`, "utf8").match(/^\s*it\(/gm) ?? []).length, 0);
-      expect(claimed, "README claims a test count the source does not have").toBeLessThanOrEqual(real);
-    }
+  it("states no test count, which would go stale", () => {
+    expect(readme).not.toMatch(/\b\d[\d,]* tests\b/);
+    expect(readme).not.toMatch(/^\| Tests \|/m);
+  });
+  it("names no reviewer", () => {
+    expect(readme.toLowerCase()).not.toContain("reviewer");
   });
   it("says what the code does about pairing, checks, copies and the status cache", () => {
     expect(readme).toContain("about once a minute");
     expect(readme).not.toContain("at most once a minute");
     expect(readme).not.toContain("takes seconds");
     expect(readme).toContain("Measured on the shared two-CPU box");
-    expect(readme).toContain("no model wording is in the key");
-    expect(readme).toContain("until its last request publishes it");
+    expect(readme).toContain("No model wording is in the key");
+    expect(readme).toContain("the fact owns the one its unit follows");
+    expect(readme).not.toContain("where the number sits in the quote");
+    expect(readme).toContain("a visitor sees exactly what was there before");
+    
     expect(readme).toContain("within five minutes");
   });
 });

@@ -85,9 +85,9 @@ describe("cardState", () => {
 describe("rule: red cards group by the fact on a shared side, whatever the model called things", () => {
   const norm = (days: number) => ({ valueNorm: days * 86400, unitNorm: "s" });
   const mk = (url: string, quote: string, value: string, days: number, scope = "Free plan"): ClashSide => ({ ...side(url, quote, value), scope, ...norm(days) });
-  const backup = mk("https://x/backup", "Free | 3 days | Backup of the most recent deploy only", "3", 3);
-  const billing = mk("https://x/billing", "On-schedule backup retention | 3 days | 7 days | 30 days", "3 days", 3, "free");
-  const plans = mk("https://x/plans", "7-day backup retention", "7", 7, "");
+  const backup = { ...mk("https://x/backup", "Free | 3 days | Backup of the most recent deploy only", "3", 3), factId: 101 };
+  const billing = { ...mk("https://x/billing", "On-schedule backup retention | 3 days | 7 days | 30 days", "3 days", 3, "free"), factId: 102 };
+  const plans = { ...mk("https://x/plans", "7-day backup retention", "7", 7, ""), factId: 103 };
   const permutations = <T,>(xs: T[]): T[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
 
   it("gives one card, 2 pages say 3 days and 1 page says 7 days, for the Netlify backup facts in every order, every side swap and every wording", () => {
@@ -111,14 +111,76 @@ describe("rule: red cards group by the fact on a shared side, whatever the model
     expect(groupReds([clash(backup, plans), clash(hours, plans)])).toHaveLength(1);
   });
   it("does not group cards whose other side carries a different value, or whose shared side is a different fact on the same quote", () => {
-    const thirty = mk("https://x/plans", "7-day backup retention", "30", 30);
+    const thirty = { ...mk("https://x/plans", "7-day backup retention", "30", 30), factId: 104 };
     expect(groupReds([clash(backup, plans), clash(billing, thirty)])).toHaveLength(2);
-    const proCell = { ...billing, value: "30 days", ...norm(30) };
+    const proCell = { ...billing, factId: 105, value: "30 days", ...norm(30) };
     expect(groupReds([clash(billing, plans), clash(proCell, plans)])).toHaveLength(2);
   });
   it("leaves two pages with the same number but different quotes as separate sides, and an unrelated third card alone", () => {
-    const other = mk("https://x/other", "Logs are kept 14 days", "14", 14);
+    const other = { ...mk("https://x/other", "Logs are kept 14 days", "14", 14), factId: 106 };
     const groups = groupReds([clash(backup, plans), clash(billing, plans), clash(other, plans, { attribute: "log retention" })]);
     expect(groups.map((g) => g.members.length).sort()).toEqual([1, 2]);
+  });
+});
+
+describe("rule: cards share a side only when they share the very same fact row", () => {
+  const mk = (id: number, url: string, quote: string, value: string, days: number): ClashSide => ({ ...side(url, quote, value), factId: id, valueNorm: days * 86400, unitNorm: "s" });
+
+  it("does not merge logs and metrics that are kept for the same time in one sentence, when each is set against its own page", () => {
+    const quote = "Logs and metrics are both kept 7 days";
+    const logs = mk(1, "https://x/obs", quote, "7", 7);
+    const metrics = mk(2, "https://x/obs", quote, "7", 7);
+    const pageA = mk(3, "https://x/a", "Logs are kept 3 days", "3", 3);
+    const pageB = mk(4, "https://x/b", "Metrics are kept 3 days", "3", 3);
+    for (const swap of [false, true]) {
+      const c1 = swap ? clash(pageA, logs) : clash(logs, pageA);
+      const c2 = swap ? clash(pageB, metrics) : clash(metrics, pageB);
+      expect(groupReds([c1, c2])).toHaveLength(2);
+      expect(groupReds([c2, c1])).toHaveLength(2);
+    }
+  });
+
+  it("does not merge the Free and Pro cells of one table row, each set against its own page", () => {
+    const row = "Backup retention | 7 days | 7 days";
+    const free = mk(11, "https://x/plans", row, "7", 7);
+    const pro = mk(12, "https://x/plans", row, "7", 7);
+    const guideFree = mk(13, "https://x/guide-free", "Free keeps backups 3 days", "3", 3);
+    const guidePro = mk(14, "https://x/guide-pro", "Pro keeps backups 3 days", "3", 3);
+    expect(groupReds([clash(free, guideFree), clash(pro, guidePro)])).toHaveLength(2);
+  });
+
+  it("still makes one card of two pages against one shared fact, and 3 days against 72 hours is the same value", () => {
+    const plans = mk(21, "https://x/plans", "7-day backup retention", "7", 7);
+    const a = mk(22, "https://x/a", "Backups 3 days", "3", 3);
+    const b = { ...mk(23, "https://x/b", "Backups 72 hours", "72", 3), unit: "hours" };
+    const groups = groupReds([clash(a, plans), clash(plans, b)]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].members).toHaveLength(2);
+  });
+
+  it("keeps two clashes that share a fact but disagree about the other value apart", () => {
+    const plans = mk(31, "https://x/plans", "7-day backup retention", "7", 7);
+    expect(groupReds([clash(mk(32, "https://x/a", "3 days", "3", 3), plans), clash(mk(33, "https://x/b", "30 days", "30", 30), plans)])).toHaveLength(2);
+  });
+
+  it("builds the fact id of each side from the database row, so a copy that renumbers rows still groups the same way", async () => {
+    const { testDb } = await import("./helpers/db.ts");
+    const store = await import("../src/lib/store.ts");
+    const d = await testDb();
+    const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('t.test', 'llms', 'https://t.test') RETURNING id`;
+    const pg = async (u: string) => (await d.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${site.id}, ${u}, 'read', ${"s" + u}, 'T') RETURNING id`)[0].id;
+    const fact = async (page: number, quote: string, v: string, off: number) => (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm, value_norm) VALUES (${page}, ${"s" + page}, 'S', 'backup', ${quote}, ${off}, 'm', ${v}, 'exact', 'time', 's', ${Number(v) * 86400}) RETURNING id`)[0].id;
+    const [p1, p2, p3] = [await pg("https://t.test/1"), await pg("https://t.test/2"), await pg("https://t.test/3")];
+    const f7 = await fact(p1, "7-day backup retention", "7", 0);
+    const f3a = await fact(p2, "Backups 3 days", "3", 0);
+    const f3b = await fact(p3, "Backups three days", "3", 0);
+    for (const [x, y] of [[f7, f3a], [f7, f3b]]) {
+      const [pr] = await d.sql<{ id: number }>`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${Math.min(x, y)}, ${Math.max(x, y)}, TRUE, 'differs', 'strict', ${site.id}) RETURNING id`;
+      await store.saveClash(d, pr.id, { verdict: "red", strength: "3of3", agreeing: 3, voted: 3 }, null);
+    }
+    const list = await store.listClashes(d, site.id);
+    expect(list.flatMap((c) => [c.a.factId, c.b.factId]).sort()).toEqual([f7, f7, f3a, f3b].sort());
+    expect(groupReds(list)).toHaveLength(1);
+    await d.close();
   });
 });

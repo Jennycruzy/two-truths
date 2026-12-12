@@ -135,7 +135,7 @@ describe("rule: a range rule reads only the fact's own value, never other text i
   });
 });
 
-describe("the reviewer's cases: the span is read at the fact's own number", () => {
+describe("four look-alike cases must not clear: the span is read at the fact's own number", () => {
   const f = (quote: string, valueText: string, unit: string) => ({ quote, valueText, unit });
   it("Pro: 100 seats; Free: up to 100 projects, select any, against 20 seats", () => {
     const q = "Pro: 100 seats; Free: up to 100 projects, select any";

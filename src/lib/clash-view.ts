@@ -55,8 +55,12 @@ export const notClashNote = (note: string | null): string => `checked by hand: n
 
 /** The value as code reads it (number and unit after conversion); the model's wording only when code has none. */
 const valueKey = (s: ClashSide) => (s.valueNorm != null ? `n:${s.valueNorm}|${s.unitNorm ?? ""}` : `t:${fold(`${s.value ?? ""} ${s.unit ?? ""}`)}`);
-/** A side is a fact: its page, its quote and its value. The model's names for the subject, attribute or scope are not part of it. */
-const sideKey = (s: ClashSide) => `${s.url}|${fold(s.quote)}|${valueKey(s)}`;
+/**
+ * A side is a fact row: the same fact id. Two facts that share a quote ("logs and metrics are both kept 7 days"; the Free and Pro
+ * cells of one table row) are two sides, as are two rows with the same value on one page. Only when a view carries no fact id
+ * (a card built by hand) does the page, quote and value stand in.
+ */
+const sideKey = (s: ClashSide) => (s.factId != null ? `f${s.factId}` : `${s.url}|${fold(s.quote)}|${valueKey(s)}`);
 
 export interface ClashGroup {
   /** The card with the most votes in favour: its votes and fix wording are shown. */
@@ -68,7 +72,7 @@ export interface ClashGroup {
 }
 
 /**
- * Cards that share one side (the same page, quote and value) and have the same value on the other side say one thing and are
+ * Cards that share one side (the very same fact row) and have the same value on the other side say one thing and are
  * shown once, whatever the model called the subject or attribute on each card:
  * "2 pages say 3 days, 1 page says 7 days". Only red cards are grouped, and only when the group holds exactly two values.
  */
