@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPairs, minoritySide, PairingStopped, tokens, type PairFact } from "../src/core/pair.ts";
+import { exceptionOnValue, findPairs, minoritySide, PairingStopped, tokens, type PairFact } from "../src/core/pair.ts";
 import { normaliseFactValue } from "../src/core/units.ts";
 
 let n = 0;
@@ -415,5 +415,25 @@ describe("pairing a large site", () => {
   it("stops at the deadline", () => {
     const facts = Array.from({ length: 50 }, (_, i) => mk(i, "Queues", "message size", 10 + i, `p${i}`));
     expect(() => findPairs(facts, { shouldStop: () => true })).toThrow(PairingStopped);
+  });
+});
+
+describe("rule: an exception only counts when it is stated on the fact's own value", () => {
+  it("sees an exception in the sentence or cell that holds the value", () => {
+    expect(exceptionOnValue({ quote: "30 per minute for all endpoints except search", valueText: "30 per minute" })).toBe(true);
+    expect(exceptionOnValue({ quote: "Limit | 30 per minute excluding search | Pro", valueText: "30 per minute" })).toBe(true);
+    expect(exceptionOnValue({ quote: "Rate limits apply. 30 per minute, other than search.", valueText: "30 per minute" })).toBe(true);
+  });
+  it("ignores an exception in another sentence, another cell or another line of the quote", () => {
+    for (const quote of [
+      "The limit is 30 per minute. Everything except search is billed.",
+      "Plan | 30 per minute | Except for trials, invoices are monthly",
+      "30 per minute\\nExcluding weekends the office is open",
+      "30 per minute; apart from that, nothing else applies",
+    ]) expect(exceptionOnValue({ quote: quote.split("\\n").join("\n"), valueText: "30 per minute" }), quote).toBe(false);
+  });
+  it("says no when the value cannot be found in the quote", () => {
+    expect(exceptionOnValue({ quote: "except search", valueText: "" })).toBe(false);
+    expect(exceptionOnValue({ quote: "except search", valueText: "99" })).toBe(false);
   });
 });

@@ -76,6 +76,8 @@ export function groupReds(clashes: ClashView[]): ClashGroup[] {
   for (let i = 0; i < reds.length; i++) {
     for (let j = i + 1; j < reds.length; j++) {
       const [x, y] = [reds[i], reds[j]];
+      // Two cards say one thing only when they are about the same attribute of the same subject.
+      if (fold(x.attribute ?? "") !== fold(y.attribute ?? "") || fold(x.subject ?? "") !== fold(y.subject ?? "")) continue;
       const shared =
         (sideKey(x.a) === sideKey(y.a) && valueKey(x.b) === valueKey(y.b)) ||
         (sideKey(x.a) === sideKey(y.b) && valueKey(x.b) === valueKey(y.a)) ||

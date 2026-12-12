@@ -86,7 +86,7 @@ export default async (req: Request) => {
         await cachePut(db, "rec:jury-probe", "recording", "jury", JSON.stringify(out));
         console.log("jury probe done");
       } else if (body.stage === "jury-record") {
-        const r = await runJuryRecord(db, body.name ?? "jury", body.juryPairs ?? [], { members, call, budgetUsd: body.budgetUsd ?? 0.3 });
+        const r = await runJuryRecord(db, body.name ?? "jury", body.juryPairs ?? [], { members, call, budgetUsd: body.budgetUsd ?? 0.3, deadline });
         console.log("jury record done", JSON.stringify(r));
       } else {
         const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
@@ -102,6 +102,7 @@ export default async (req: Request) => {
       const r = await runRecord(db, body.pages ?? [], {
         model,
         budgetUsd: body.budgetUsd ?? 0.3,
+        deadline,
         call: async (system, user, maxTokens) => {
           const reply = await callModel("anthropic", model, user, maxTokens, env, { system });
           return { ok: reply.ok, text: reply.text, tokensIn: reply.tokensIn, tokensOut: reply.tokensOut, ms: reply.ms, error: reply.error };

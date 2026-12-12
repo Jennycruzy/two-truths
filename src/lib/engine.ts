@@ -274,6 +274,7 @@ export interface RecordOptions {
   call(system: string, user: string, maxTokens: number): Promise<ModelCallResult>;
   /** Stop starting model calls once the total spent on this model reaches this many dollars. */
   budgetUsd: number;
+  deadline?: number;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -294,7 +295,7 @@ export interface RecordResult {
   tokensOut: number;
   spentUsdThisRun: number;
   spentUsdTotal: number;
-  stoppedBecause: "done" | "budget";
+  stoppedBecause: "done" | "budget" | "deadline";
 }
 
 /**
@@ -314,6 +315,10 @@ export async function runRecord(db: Db, pages: RecordPage[], opts: RecordOptions
   const allow = () => {
     if (spent() >= opts.budgetUsd) {
       stoppedBecause = "budget";
+      return false;
+    }
+    if (opts.deadline && Date.now() > opts.deadline) {
+      stoppedBecause = "deadline";
       return false;
     }
     return true;
@@ -529,7 +534,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
 export interface JuryRecordResult {
   pairs: number;
   spentUsd: number;
-  stoppedBecause: "done" | "budget";
+  stoppedBecause: "done" | "budget" | "deadline";
   votesAsked: number;
 }
 
@@ -541,7 +546,7 @@ export async function runJuryRecord(
   db: Db,
   name: string,
   pairs: JuryPair[],
-  opts: { members: JuryMember[]; call: JuryOptions["call"]; budgetUsd: number; sleep?: (ms: number) => Promise<void> },
+  opts: { members: JuryMember[]; call: JuryOptions["call"]; budgetUsd: number; deadline?: number; sleep?: (ms: number) => Promise<void> },
 ): Promise<JuryRecordResult> {
   requirePrices(opts.members.map((m) => m.model));
   let usd = 0;
@@ -550,6 +555,10 @@ export async function runJuryRecord(
   const allow = () => {
     if (usd >= opts.budgetUsd) {
       stopped = "budget";
+      return false;
+    }
+    if (opts.deadline && Date.now() > opts.deadline) {
+      stopped = "deadline";
       return false;
     }
     return true;

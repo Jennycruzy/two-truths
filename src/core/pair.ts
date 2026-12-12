@@ -135,6 +135,18 @@ export function scopeRange(scope: string): [number, number] | null {
 
 const EXCEPTION = /\b(?:except(?:\s+for)?|other than|excluding|apart from|besides)\b/i;
 
+/**
+ * True when the fact's own value is stated with an exception ("30 per minute for all endpoints except search"). Only the
+ * sentence or table cell that holds the value counts: an "except" elsewhere in the quote says nothing about this value.
+ */
+export function exceptionOnValue(f: { quote: string; valueText: string }): boolean {
+  const value = f.valueText.trim();
+  if (!value) return false;
+  const clauses = f.quote.split(/(?<=[.;!?])\s+|\s*\|\s*|\n+/);
+  const mine = clauses.filter((c) => c.toLowerCase().includes(value.toLowerCase()));
+  return mine.some((c) => EXCEPTION.test(c));
+}
+
 function prepare(f: PairFact): Prepared {
   const subject = tokens(f.subject);
   const attribute = tokens(f.attribute);
@@ -363,7 +375,7 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
         if (fa.quote === fb.quote) continue;
       }
       // "30 per minute for all endpoints except search" does not contradict "10 per minute for search".
-      if ((EXCEPTION.test(fa.quote) || EXCEPTION.test(fb.quote)) && !(isContained(A.subject, B.subject) && isContained(B.subject, A.subject))) continue;
+      if ((exceptionOnValue(fa) || exceptionOnValue(fb)) && !(isContained(A.subject, B.subject) && isContained(B.subject, A.subject))) continue;
       let rel = related(A, B);
       if (!rel && levels.has("candidate")) rel = candidateRelated(A, B);
       if (!rel || !levels.has(rel.level)) continue;

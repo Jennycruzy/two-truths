@@ -81,3 +81,18 @@ describe("cardState", () => {
     expect(notClashNote("a base amount and its upgrade options")).toBe("checked by hand: not a clash — a base amount and its upgrade options");
   });
 });
+
+describe("rule: cards are one thing only when they are about the same attribute of the same subject", () => {
+  const backup = side("https://x/backup", "Free | 3 days | note", "3 days", "");
+  const plans = side("https://x/plans", "7-day backup retention", "7 days", "");
+  const billing = side("https://x/billing", "On-schedule backup retention | 3 days | 7 days", "3 days", "");
+  it("does not group cards whose attribute differs, even when a side and a value match", () => {
+    expect(groupReds([clash(backup, plans), clash(billing, plans, { attribute: "log retention" })])).toHaveLength(2);
+  });
+  it("does not group cards whose subject differs", () => {
+    expect(groupReds([clash(backup, plans), clash(billing, plans, { subject: "Netlify Blobs" })])).toHaveLength(2);
+  });
+  it("still groups cards with the same subject and attribute in other letter case", () => {
+    expect(groupReds([clash(backup, plans), clash(billing, plans, { attribute: "Backup Retention", subject: "netlify database" })])).toHaveLength(1);
+  });
+});

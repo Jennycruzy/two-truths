@@ -255,3 +255,28 @@ describe("the landing refresh schedule", () => {
     await db.close();
   });
 });
+
+describe("rule: a schedule and its due-check are designed together", () => {
+  it("every back-off step and the renewal age are whole numbers of the schedule's interval, and a step never waits less than one run", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { REFRESH_AFTER_MS } = await import("../src/lib/landing.ts");
+    const schedule = /schedule: "(@\w+)"/.exec(readFileSync("netlify/functions/landing-refresh.mts", "utf8"))?.[1];
+    const interval = ({ "@hourly": 3600_000, "@daily": 86_400_000 } as Record<string, number>)[schedule ?? ""];
+    expect(interval).toBeDefined();
+    // The renewal age must be shorter than twice the interval times the cadence wanted (about a day): a daily read must not skip a day.
+    expect(REFRESH_AFTER_MS).toBeLessThan(24 * 3600_000);
+    expect(REFRESH_AFTER_MS).toBeGreaterThanOrEqual(interval);
+    expect(REFRESH_AFTER_MS % interval).toBe(0);
+    const db = await testDb();
+    const down = opts({ "https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans.md": 503 });
+    const expectedHours = [1, 2, 4, 8, 12, 12];
+    for (const [i, hours] of expectedHours.entries()) {
+      await refreshLanding(db, down);
+      const t = Date.now();
+      expect(hours * 3600_000 % interval, `step ${i + 1}`).toBe(0);
+      expect(await landingDue(db, () => t + (hours * 3600_000 - 600_000)), `before step ${i + 1}`).toBe(false);
+      expect(await landingDue(db, () => t + (hours * 3600_000 + interval)), `after step ${i + 1}`).toBe(true);
+    }
+    await db.close();
+  });
+});

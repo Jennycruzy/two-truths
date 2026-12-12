@@ -92,3 +92,43 @@ describe("migration 0013 rebuilds the keys", () => {
     await d.close();
   }, 30000);
 });
+
+describe("rule: a check key holds every column that makes a fact unique", () => {
+  it("keeps the check of each fact of a table row apart, for rows with 2 to 5 plans and any pattern of checks", async () => {
+    let seed = 99;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let round = 0; round < 6; round++) {
+      const d = await testDb();
+      const plans = 2 + Math.floor(rnd() * 4);
+      const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('r.test', 'llms', 'https://r.test') RETURNING id`;
+      const mk = async (url: string) => (await d.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${site.id}, ${url}, 'read', ${"s" + url}, 'T') RETURNING id`)[0].id;
+      const rowPage = await mk("https://r.test/row");
+      const otherPage = await mk("https://r.test/other");
+      const row = "Retention | " + Array.from({ length: plans }, (_, i) => `${i + 1} days`).join(" | ");
+      const clashIds: number[] = [];
+      const pairIds: number[] = [];
+      for (let i = 0; i < plans; i++) {
+        const f = async (page: number, sha: string, quote: string, scope: string, v: string, off: number) =>
+          (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm)
+            VALUES (${page}, ${sha}, 'DB', 'retention', ${scope}, ${quote}, ${off}, 'm', ${v}, 'exact', 'time', 's') RETURNING id`)[0].id;
+        const a = await f(rowPage, "srow", row, `Plan ${i}`, String(i + 1), 0);
+        const b = await f(otherPage, "sother", `Plan ${i}: 30-day retention`, `Plan ${i}`, "30", 10 + i);
+        const [pr] = await d.sql<{ id: number }>`INSERT INTO pairs (fact_a, fact_b, values_differ, kind, match_level, site_id) VALUES (${a}, ${b}, TRUE, 'differs', 'strict', ${site.id}) RETURNING id`;
+        pairIds.push(pr.id);
+        await store.saveClash(d, pr.id, { verdict: "red", strength: "3of3", agreeing: 3, voted: 3 }, null);
+      }
+      const list = await store.listClashes(d, site.id);
+      for (const p of pairIds) clashIds.push(list.find((c) => c.pairId === p)!.id);
+      const checked = clashIds.map(() => rnd() < 0.5);
+      for (const [i, id] of clashIds.entries()) if (checked[i]) await store.handCheck(d, id, rnd() < 0.5 ? { action: "confirm" } : { action: "not_clash", note: "n" });
+      for (const p of pairIds) await store.saveClash(d, p, { verdict: "red", strength: "3of3", agreeing: 3, voted: 3 }, null);
+      const after = await store.listClashes(d, site.id);
+      for (const [i, p] of pairIds.entries()) {
+        const c = after.find((x) => x.pairId === p)!;
+        expect(c.handChecked || c.checkedNotClash, `round ${round} plan ${i}`).toBe(checked[i]);
+      }
+      expect((await d.sql`SELECT 1 FROM hand_checks`).length).toBe(checked.filter(Boolean).length);
+      await d.close();
+    }
+  }, 120000);
+});

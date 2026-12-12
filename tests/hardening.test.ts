@@ -52,7 +52,8 @@ describe("a vote that fails leaves no old vote behind", () => {
     await runJury(d, id, model, { members: JURY_MEMBERS, call: vote, budgetUsd: 1, sleep: noSleep });
     const [c] = await store.listClashes(d, id);
     expect(c.votes).toHaveLength(3);
-    await store.saveVotes(d, c.pairId, [{ model: JURY_MEMBERS[0].model, vote: null, ms: 1, tokensIn: 0, tokensOut: 0 }]);
+    const keep = (m: string) => ({ model: m, vote: { same_fact: true, same_scope: true, conflict: true, reason: "r" }, ms: 1, tokensIn: 0, tokensOut: 0 });
+    await store.saveVotes(d, c.pairId, [{ model: JURY_MEMBERS[0].model, vote: null, ms: 1, tokensIn: 0, tokensOut: 0 }, keep(JURY_MEMBERS[1].model), keep(JURY_MEMBERS[2].model)]);
     const [after] = await store.listClashes(d, id);
     expect(after.votes.map((v) => v.model).sort()).toEqual([JURY_MEMBERS[1].model, JURY_MEMBERS[2].model].sort());
     await d.close();
@@ -173,6 +174,36 @@ describe("a price is checked before anything is paid for", () => {
     expect(s.model.unpriced).toEqual(["retired-model"]);
     expect(s.model.byModel.find((m) => m.model === "retired-model")).toMatchObject({ priced: false });
     expect(Number.isFinite(s.model.costUsd)).toBe(true);
+    await d.close();
+  }, 30000);
+});
+
+describe("rule: a limit that exists is wired at every call site", () => {
+  it("every stage of the background function that runs the engine passes the deadline", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("netlify/functions/engine-run-background.mts", "utf8");
+    // Each call's text, up to the bracket that closes it.
+    const calls: { name: string; text: string }[] = [];
+    for (const m of src.matchAll(/await (run[A-Z]\w*)\(/g)) {
+      let depth = 1;
+      let i = m.index! + m[0].length;
+      for (; i < src.length && depth > 0; i++) depth += src[i] === "(" ? 1 : src[i] === ")" ? -1 : 0;
+      calls.push({ name: m[1], text: src.slice(m.index!, i) });
+    }
+    expect(calls.map((c) => c.name)).toEqual(expect.arrayContaining(["runCrawl", "runExtract", "runPair", "runJuryRecord", "runJury", "runRecord"]));
+    for (const c of calls) expect(c.text, c.name).toContain("deadline");
+  });
+  it("a recording and a jury recording stop at a deadline that has passed, asking nothing", async () => {
+    const { runRecord, runJuryRecord } = await import("../src/lib/engine.ts");
+    const d = await testDb();
+    let calls = 0;
+    const call = async () => { calls++; return { ok: true, text: "{}", tokensIn: 1, tokensOut: 1, ms: 1 }; };
+    const rec = await runRecord(d, [{ name: "p", url: "https://x.test/a", title: "A", sha: "s", snippets: [{ idx: 0, text: "Free backups are kept 3 days.", offset: 0, kind: "sentence", headingPath: [], hash: "h1" }] }], { model, budgetUsd: 1, deadline: Date.now() - 1000, call, sleep: noSleep });
+    expect(rec.stoppedBecause).toBe("deadline");
+    const pair = { a: { url: "u", title: "t", headingPath: [], quote: "q", subject: "s", attribute: "a", scope: "", value: "1", unit: "d" }, b: { url: "v", title: "t", headingPath: [], quote: "r", subject: "s", attribute: "a", scope: "", value: "2", unit: "d" } };
+    const jr = await runJuryRecord(d, "x", [pair as never], { members: JURY_MEMBERS, call, budgetUsd: 1, deadline: Date.now() - 1000, sleep: noSleep });
+    expect(jr.stoppedBecause).toBe("deadline");
+    expect(calls).toBe(0);
     await d.close();
   }, 30000);
 });

@@ -92,3 +92,44 @@ describe("withinStatedRange: the range must be the fact's own value", () => {
     expect(withinStatedRange(f("choose from 5,000 to 20,000", "5,000 to 20,000", "credits"), f("15,000", "15,000", "credits"))).toBe("one side is a list of options");
   });
 });
+
+describe("rule: a range rule reads only the fact's own value, never other text in the quote", () => {
+  // A small seeded generator so a failure can be replayed.
+  const rng = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const pick = <T,>(r: () => number, xs: T[]): T => xs[Math.floor(r() * xs.length)];
+  const noise = (r: () => number) => {
+    const n = (k: number) => Math.floor(r() * k) + 1;
+    return pick(r, [
+      () => `${n(20)}-${n(90) + 20} users`, () => `hours ${n(9)} to ${n(8) + 9}`, () => `retries ${n(5)} to ${n(500) + 5}`,
+      () => `between ${n(10)} and ${n(100) + 10} regions`, () => `from ${n(10)} to ${n(100) + 10} seats`, () => `${n(12)}-${n(12)}-${2000 + n(30)}`,
+      () => `options from ${n(50)} to ${n(500) + 50}`, () => `choose ${n(4)} to ${n(8) + 4} plans`, () => `up to ${n(40)} members`,
+    ])();
+  };
+  const f = (quote: string, valueText: string, unit = "MB") => ({ quote, valueText, unit });
+
+  it("never clears a pair because of a range or ceiling that sits elsewhere in the quote (400 random quotes)", () => {
+    const r = rng(42);
+    for (let i = 0; i < 400; i++) {
+      const own = Math.floor(r() * 900) + 100; // never equal to a noise number below 100 or above 560
+      const other = Math.floor(r() * own);
+      const sentence = pick(r, [(a: string, b: string) => `${a} ${b}`, (a: string, b: string) => `${b} (${a})`, (a: string, b: string) => `${a}; ${b}`, (a: string, b: string) => `${b} | ${a}`]);
+      const q = sentence(noise(r), `${own} MB storage`);
+      expect(withinStatedRange(f(q, String(own)), f(`${other} MB`, String(other))), q).toBeNull();
+      expect(withinStatedRange(f(`${other} MB`, String(other)), f(q, String(own))), q).toBeNull();
+    }
+  });
+  it("still clears a value inside the fact's own stated range, whatever else the quote holds", () => {
+    const r = rng(7);
+    for (let i = 0; i < 100; i++) {
+      const lo = Math.floor(r() * 50) + 1;
+      const hi = lo + Math.floor(r() * 500) + 10;
+      const mid = Math.floor((lo + hi) / 2);
+      const q = `${noise(r)}; storage is between ${lo} and ${hi} MB`;
+      expect(withinStatedRange(f(q, `${lo} to ${hi}`), f(`${mid} MB`, String(mid))), q).not.toBeNull();
+      expect(withinStatedRange(f(q, `${lo} to ${hi}`), f(`${hi + 1} MB`, String(hi + 1))), q).toBeNull();
+    }
+  });
+  it("does not use a ceiling that is not the fact's own number", () => {
+    expect(withinStatedRange(f("credit options up to 20,000 credits, 500 per seat", "500"), f("300 credits", "300"))).toBeNull();
+  });
+});
