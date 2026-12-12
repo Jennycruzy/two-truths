@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MODEL_KEY } from "../src/lib/extract.ts";
-import { pageCapFrom, runCrawl, runExtract, runPair, runRecord, userAgent } from "../src/lib/engine.ts";
+import { juryOrder, pageCapFrom, runCrawl, runExtract, runJury, runPair, runRecord, userAgent } from "../src/lib/engine.ts";
+import { JURY_MEMBERS } from "../src/core/jury.ts";
 import * as store from "../src/lib/store.ts";
 import { testDb } from "./helpers/db.ts";
 
@@ -182,5 +183,71 @@ describe("extract with force", () => {
     expect(again.pagesProcessed).toBeGreaterThan(0);
     expect(modelCalls).toBe(before);
     await dbf.close();
+  });
+});
+
+describe("jury stage", () => {
+  const model = "claude-haiku-5-5";
+  const yes = JSON.stringify({ same_fact: true, same_scope: true, conflict: true, reason: "Same plan and same retention, different days." });
+  const no = JSON.stringify({ same_fact: true, same_scope: false, conflict: false, reason: "Different plans." });
+  let seen: string[] = [];
+  const jurors = (answers: Record<string, string>) => async (member: { id: string }, system: string, user: string) => {
+    seen.push(`${member.id}:${system.startsWith("You compare") ? "vote" : "fix"}`);
+    const text = system.startsWith("You compare") ? answers[member.id] : '{"sentence":"The Free plan keeps database backups for 3 days."}';
+    return { ok: true, text, tokensIn: 400, tokensOut: 50, ms: 5 };
+  };
+  const members = JURY_MEMBERS;
+
+  it("turns a pair into a red card when two of three agree, with votes, a fix sentence and a scan", async () => {
+    seen = [];
+    const r = await runJury(db, siteId, model, { members, call: jurors({ claude: yes, gpt: yes, gemini: no }), budgetUsd: 1, sleep: noSleep });
+    expect(r).toMatchObject({ pairsQueued: 1, pairsJudged: 1, pairsLeft: 0, reds: 1, strongReds: 0, greys: 0, fixes: 1, stoppedBecause: "done" });
+    expect(seen.filter((s) => s.endsWith("vote"))).toHaveLength(3);
+    const clashes = await store.listClashes(db, siteId);
+    expect(clashes).toHaveLength(1);
+    expect(clashes[0]).toMatchObject({ verdict: "red", strength: "2of3", agreeing: 2, voted: 3, handChecked: false, fixSide: "b" });
+    expect(clashes[0].fixText).toContain("3 days");
+    expect(clashes[0].votes.map((v) => v.model).sort()).toEqual(["claude-haiku-5-5", "gemini-3.5-flash-lite", "gpt-5.4-nano"]);
+    const scan = await store.lastScan(db, siteId);
+    expect(scan).toMatchObject({ reds: 1, greys: 0 });
+    expect(scan!.credits).toBeGreaterThan(0);
+  });
+
+  it("does not judge a pair twice and does not ask again", async () => {
+    seen = [];
+    const r = await runJury(db, siteId, model, { members, call: jurors({ claude: yes, gpt: yes, gemini: yes }), budgetUsd: 1, sleep: noSleep });
+    expect(r.pairsQueued).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
+  it("marks a pair grey when fewer than two agree and writes no fix", async () => {
+    const db2 = await testDb();
+    const crawl = await runCrawl(db2, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: noSleep, delayMs: 0 });
+    await runExtract(db2, { siteId: crawl.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    await runPair(db2, crawl.siteId, model);
+    const r = await runJury(db2, crawl.siteId, model, { members, call: jurors({ claude: yes, gpt: no, gemini: no }), budgetUsd: 1, sleep: noSleep });
+    expect(r).toMatchObject({ reds: 0, greys: 1, fixes: 0 });
+    const [c] = await store.listClashes(db2, crawl.siteId);
+    expect(c).toMatchObject({ verdict: "grey", strength: null, fixText: null, handChecked: false });
+    await db2.close();
+  });
+
+  it("leaves pairs waiting when the budget is spent, and says how many", async () => {
+    const db2 = await testDb();
+    const crawl = await runCrawl(db2, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: noSleep, delayMs: 0 });
+    await runExtract(db2, { siteId: crawl.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    await runPair(db2, crawl.siteId, model);
+    const r = await runJury(db2, crawl.siteId, model, { members, call: jurors({ claude: yes, gpt: yes, gemini: yes }), budgetUsd: 0, sleep: noSleep });
+    expect(r).toMatchObject({ pairsJudged: 0, pairsLeft: 1, stoppedBecause: "budget" });
+    expect(await store.listClashes(db2, crawl.siteId)).toEqual([]);
+    await db2.close();
+  });
+
+  it("orders strict pairs before candidates before loose pairs, and pairs across pages before one page", () => {
+    const q = (pairId: number, level: string, same = false) => ({
+      pairId, level, factA: 1, factB: 2, judged: false,
+      pair: { a: { url: "u1" }, b: { url: same ? "u1" : "u2" } } as never,
+    });
+    expect(juryOrder([q(1, "loose"), q(2, "candidate"), q(3, "strict", true), q(4, "strict")]).map((p) => p.pairId)).toEqual([4, 3, 2, 1]);
   });
 });

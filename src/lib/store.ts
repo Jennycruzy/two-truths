@@ -7,6 +7,7 @@ import type { VerifiedFact } from "../core/facts.ts";
 import type { PairCandidate, PairFact } from "../core/pair.ts";
 import { parseValueText, type NormQuantity } from "../core/units.ts";
 import type { CallLogEntry } from "./extract.ts";
+import type { JuryPair, Vote } from "../core/jury.ts";
 
 export interface SiteInput {
   domain: string;
@@ -27,7 +28,7 @@ export async function upsertSite(db: Db, s: SiteInput): Promise<number> {
   return rows[0].id;
 }
 
-export async function startRun(db: Db, siteId: number | null, stage: "crawl" | "extract" | "pair" | "landing", census: boolean): Promise<number> {
+export async function startRun(db: Db, siteId: number | null, stage: "crawl" | "extract" | "pair" | "landing" | "jury", census: boolean): Promise<number> {
   const rows = await db.sql<{ id: number }>`INSERT INTO runs (site_id, stage, census) VALUES (${siteId}, ${stage}, ${census}) RETURNING id`;
   return rows[0].id;
 }
@@ -221,6 +222,9 @@ interface FactRow {
   url: string;
   quote_offset: number;
   snippet_hash: string | null;
+  title: string | null;
+  heading_path: string[] | null;
+  table_header: string | null;
   subject: string;
   attribute: string;
   scope: string | null;
@@ -236,9 +240,11 @@ interface FactRow {
 
 export async function loadPairFacts(db: Db, siteId: number, modelKey: string): Promise<PairFact[]> {
   const rows = await db.sql<FactRow>`
-    SELECT f.id, p.url, f.quote_offset, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.snippet_hash,
+    SELECT f.id, p.url, p.title, f.quote_offset, f.subject, f.attribute, f.scope, f.value_text, f.unit, f.quote, f.snippet_hash,
+           sn.heading_path, sn.table_header,
            f.qualifier, f.dimension, f.unit_norm, f.value_norm, f.value_norm_hi
     FROM facts f JOIN pages p ON p.id = f.page_id
+    LEFT JOIN snippets sn ON sn.page_id = f.page_id AND sn.hash = f.snippet_hash AND sn.page_sha = f.page_sha
     WHERE p.site_id = ${siteId} AND f.model = ${modelKey} AND f.page_sha = p.sha256
     ORDER BY f.id`;
   return rows.map((r) => ({
@@ -252,6 +258,10 @@ export async function loadPairFacts(db: Db, siteId: number, modelKey: string): P
     unit: r.unit ?? "",
     quote: r.quote,
     snippet: r.snippet_hash ?? undefined,
+    pageTitle: r.title ?? undefined,
+    pageUrl: r.url,
+    headingPath: r.heading_path ?? [],
+    tableHeader: r.table_header ?? undefined,
     norm:
       r.dimension && r.qualifier && r.value_norm !== null
         ? ({ qualifier: r.qualifier, lo: Number(r.value_norm), hi: Number(r.value_norm_hi ?? r.value_norm), dimension: r.dimension, unit: r.unit_norm ?? "" } as NormQuantity)
@@ -315,4 +325,157 @@ export async function cacheDelete(db: Db, pageSha: string, snippetHash: string, 
 /** Marks every page of a site as not yet extracted, so the next extract run reads them all. */
 export async function clearExtractedMarks(db: Db, siteId: number): Promise<void> {
   await db.sql`UPDATE pages SET extracted_sha = NULL, extracted_model = NULL WHERE site_id = ${siteId}`;
+}
+
+export interface QueuedPair {
+  pairId: number;
+  level: string;
+  factA: number;
+  factB: number;
+  pair: JuryPair;
+  judged: boolean;
+}
+
+interface QueueRow {
+  pair_id: number;
+  level: string | null;
+  fact_a: number;
+  fact_b: number;
+  judged: boolean;
+  a_url: string; a_title: string | null; a_path: string[] | null; a_header: string | null; a_quote: string; a_subject: string; a_attribute: string; a_scope: string | null; a_value: string | null; a_unit: string | null;
+  b_url: string; b_title: string | null; b_path: string[] | null; b_header: string | null; b_quote: string; b_subject: string; b_attribute: string; b_scope: string | null; b_value: string | null; b_unit: string | null;
+}
+
+/** Every pair whose values differ, with the context the jury is shown. Pairs of unit wording are not clashes and are left out. */
+export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[]> {
+  const rows = await db.sql<QueueRow>`
+    SELECT pr.id AS pair_id, pr.match_level AS level, pr.fact_a, pr.fact_b,
+           EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pr.id) AS judged,
+           pa.url AS a_url, pa.title AS a_title, sa.heading_path AS a_path, sa.table_header AS a_header, fa.quote AS a_quote, fa.subject AS a_subject, fa.attribute AS a_attribute, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit,
+           pb.url AS b_url, pb.title AS b_title, sb.heading_path AS b_path, sb.table_header AS b_header, fb.quote AS b_quote, fb.subject AS b_subject, fb.attribute AS b_attribute, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit
+    FROM pairs pr
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    LEFT JOIN snippets sa ON sa.page_id = fa.page_id AND sa.hash = fa.snippet_hash AND sa.page_sha = fa.page_sha
+    LEFT JOIN snippets sb ON sb.page_id = fb.page_id AND sb.hash = fb.snippet_hash AND sb.page_sha = fb.page_sha
+    WHERE pr.site_id = ${siteId} AND pr.kind = 'differs'
+    ORDER BY pr.id`;
+  return rows.map((r) => ({
+    pairId: r.pair_id, level: r.level ?? "strict", factA: r.fact_a, factB: r.fact_b, judged: r.judged,
+    pair: {
+      a: { url: r.a_url, title: r.a_title, headingPath: r.a_path ?? [], tableHeader: r.a_header ?? undefined, quote: r.a_quote, subject: r.a_subject, attribute: r.a_attribute, scope: r.a_scope ?? "", value: r.a_value ?? "", unit: r.a_unit ?? "" },
+      b: { url: r.b_url, title: r.b_title, headingPath: r.b_path ?? [], tableHeader: r.b_header ?? undefined, quote: r.b_quote, subject: r.b_subject, attribute: r.b_attribute, scope: r.b_scope ?? "", value: r.b_value ?? "", unit: r.b_unit ?? "" },
+    },
+  }));
+}
+
+export async function saveVotes(db: Db, pairId: number, recs: { model: string; vote: Vote | null; ms: number; tokensIn: number; tokensOut: number }[]): Promise<void> {
+  for (const r of recs) {
+    if (!r.vote) continue;
+    await db.sql`
+      INSERT INTO votes (pair_id, model, same_fact, same_scope, conflict, reason, ms, tokens_in, tokens_out)
+      VALUES (${pairId}, ${r.model}, ${r.vote.same_fact}, ${r.vote.same_scope}, ${r.vote.conflict}, ${r.vote.reason}, ${r.ms}, ${r.tokensIn}, ${r.tokensOut})
+      ON CONFLICT (pair_id, model) DO UPDATE SET same_fact = EXCLUDED.same_fact, same_scope = EXCLUDED.same_scope, conflict = EXCLUDED.conflict,
+        reason = EXCLUDED.reason, ms = EXCLUDED.ms, tokens_in = EXCLUDED.tokens_in, tokens_out = EXCLUDED.tokens_out`;
+  }
+}
+
+/** Stores a verdict. hand_checked is never set here: only a person sets it. */
+export async function saveClash(
+  db: Db,
+  pairId: number,
+  v: { verdict: "red" | "grey"; strength: "3of3" | "2of3" | null; agreeing: number; voted: number },
+  fix: { sentence: string | null; side: "a" | "b"; tokensIn: number; tokensOut: number } | null,
+): Promise<void> {
+  await db.sql`
+    INSERT INTO clashes (pair_id, verdict, strength, agreeing, voted, fix_text, fix_side, fix_tokens_in, fix_tokens_out)
+    VALUES (${pairId}, ${v.verdict}, ${v.strength}, ${v.agreeing}, ${v.voted}, ${fix?.sentence ?? null}, ${fix?.side ?? null}, ${fix?.tokensIn ?? null}, ${fix?.tokensOut ?? null})
+    ON CONFLICT (pair_id) DO UPDATE SET verdict = EXCLUDED.verdict, strength = EXCLUDED.strength, agreeing = EXCLUDED.agreeing, voted = EXCLUDED.voted,
+      fix_text = EXCLUDED.fix_text, fix_side = EXCLUDED.fix_side, fix_tokens_in = EXCLUDED.fix_tokens_in, fix_tokens_out = EXCLUDED.fix_tokens_out, last_seen = NOW()`;
+}
+
+export async function juryCacheGet(db: Db, hash: string, key: string): Promise<string | null> {
+  return cacheGet(db, "jury", hash, key);
+}
+
+export async function juryCachePut(db: Db, hash: string, key: string, text: string): Promise<void> {
+  await cachePut(db, "jury", hash, key, text);
+}
+
+export interface ClashView {
+  id: number;
+  pairId: number;
+  verdict: "red" | "grey";
+  strength: string | null;
+  agreeing: number;
+  voted: number;
+  level: string;
+  handChecked: boolean;
+  fixText: string | null;
+  fixSide: string | null;
+  a: { url: string; title: string | null; quote: string; scope: string | null; value: string | null; unit: string | null };
+  b: { url: string; title: string | null; quote: string; scope: string | null; value: string | null; unit: string | null };
+  attribute: string;
+  subject: string;
+  votes: { model: string; sameFact: boolean; sameScope: boolean; conflict: boolean; reason: string | null }[];
+}
+
+export async function listClashes(db: Db, siteId: number): Promise<ClashView[]> {
+  const rows = await db.sql<{
+    id: number; pair_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null; hand_checked: boolean; fix_text: string | null; fix_side: string | null;
+    subject: string; attribute: string;
+    a_url: string; a_title: string | null; a_quote: string; a_scope: string | null; a_value: string | null; a_unit: string | null;
+    b_url: string; b_title: string | null; b_quote: string; b_scope: string | null; b_value: string | null; b_unit: string | null;
+  }>`
+    SELECT c.id, c.pair_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.fix_text, c.fix_side,
+           fa.subject, fa.attribute,
+           pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit,
+           pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit
+    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    WHERE pr.site_id = ${siteId}
+    ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id`;
+  const votes = await db.sql<{ pair_id: number; model: string; same_fact: boolean; same_scope: boolean; conflict: boolean; reason: string | null }>`
+    SELECT v.pair_id, v.model, v.same_fact, v.same_scope, v.conflict, v.reason FROM votes v JOIN pairs pr ON pr.id = v.pair_id WHERE pr.site_id = ${siteId} ORDER BY v.id`;
+  const byPair = new Map<number, ClashView["votes"]>();
+  for (const v of votes) {
+    const list = byPair.get(v.pair_id) ?? [];
+    list.push({ model: v.model, sameFact: v.same_fact, sameScope: v.same_scope, conflict: v.conflict, reason: v.reason });
+    byPair.set(v.pair_id, list);
+  }
+  return rows.map((r) => ({
+    id: r.id, pairId: r.pair_id, verdict: r.verdict, strength: r.strength, agreeing: r.agreeing ?? 0, voted: r.voted ?? 0, level: r.level ?? "strict",
+    handChecked: r.hand_checked, fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute,
+    a: { url: r.a_url, title: r.a_title, quote: r.a_quote, scope: r.a_scope, value: r.a_value, unit: r.a_unit },
+    b: { url: r.b_url, title: r.b_title, quote: r.b_quote, scope: r.b_scope, value: r.b_value, unit: r.b_unit },
+    votes: byPair.get(r.pair_id) ?? [],
+  }));
+}
+
+/** Dollars and tokens the jury and the fix wording used for a site, from the stored votes and fixes. */
+export async function juryUsage(db: Db, siteId: number): Promise<{ model: string; tokensIn: number; tokensOut: number }[]> {
+  const v = await db.sql<{ model: string; tin: number; tout: number }>`
+    SELECT v.model, coalesce(sum(v.tokens_in), 0)::int AS tin, coalesce(sum(v.tokens_out), 0)::int AS tout
+    FROM votes v JOIN pairs pr ON pr.id = v.pair_id WHERE pr.site_id = ${siteId} GROUP BY v.model`;
+  const [f] = await db.sql<{ tin: number; tout: number }>`
+    SELECT coalesce(sum(c.fix_tokens_in), 0)::int AS tin, coalesce(sum(c.fix_tokens_out), 0)::int AS tout
+    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${siteId}`;
+  const out = v.map((r) => ({ model: r.model, tokensIn: r.tin, tokensOut: r.tout }));
+  if (f && (f.tin > 0 || f.tout > 0)) out.push({ model: "claude-haiku-5-5", tokensIn: f.tin, tokensOut: f.tout });
+  return out;
+}
+
+export async function saveScan(db: Db, siteId: number, s: { pagesRead: number; pagesSkipped: number; facts: number; reds: number; greys: number; credits: number }): Promise<void> {
+  await db.sql`DELETE FROM scans WHERE site_id = ${siteId} AND kind = 'census'`;
+  await db.sql`
+    INSERT INTO scans (site_id, kind, ended, pages_read, pages_skipped, facts, reds, greys, credits_used)
+    VALUES (${siteId}, 'census', NOW(), ${s.pagesRead}, ${s.pagesSkipped}, ${s.facts}, ${s.reds}, ${s.greys}, ${s.credits})`;
+}
+
+export async function lastScan(db: Db, siteId: number): Promise<{ reds: number; greys: number; credits: number; ended: string | null } | null> {
+  const rows = await db.sql<{ reds: number; greys: number; credits_used: number; ended: Date | string | null }>`
+    SELECT reds, greys, credits_used, ended FROM scans WHERE site_id = ${siteId} ORDER BY id DESC LIMIT 1`;
+  const r = rows[0];
+  return r ? { reds: r.reds, greys: r.greys, credits: Number(r.credits_used), ended: r.ended ? new Date(r.ended).toISOString() : null } : null;
 }

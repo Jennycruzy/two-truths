@@ -1,6 +1,8 @@
 import type { Config } from "@netlify/functions";
 import { openDb } from "../../src/lib/db.ts";
-import { pageCapFrom, runCrawl, runExtract, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
+import { pageCapFrom, runCrawl, runExtract, runJury, runJuryRecord, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
+import { JURY_MEMBERS, buildJuryPrompt, JURY_SYSTEM, type JuryMember, type JuryPair } from "../../src/core/jury.ts";
+import { cacheDelete, cachePut } from "../../src/lib/store.ts";
 import { callModel } from "../../src/lib/gateway.ts";
 import { refreshLanding } from "../../src/lib/landing.ts";
 
@@ -22,6 +24,11 @@ export default async (req: Request) => {
     budgetUsd?: number;
     force?: boolean;
     pages?: RecordPage[];
+    limit?: number;
+    name?: string;
+    juryPairs?: JuryPair[];
+    gpt?: string;
+    members?: JuryMember[];
   };
   const domain = body.domain ?? "docs.netlify.com";
   const siteUrl = env.URL ?? "https://twotruths-docs.netlify.app";
@@ -59,6 +66,31 @@ export default async (req: Request) => {
       if (!site) throw new Error(`no crawled site ${domain}`);
       const r = await runPair(db, site.id, body.model ?? "claude-haiku-5-5");
       console.log("pair done", JSON.stringify(r));
+    } else if (body.stage === "jury" || body.stage === "jury-record" || body.stage === "jury-probe") {
+      const members = body.members ?? JURY_MEMBERS.map((m) => (m.id === "gpt" && body.gpt ? { ...m, model: body.gpt } : m));
+      const call = async (member: JuryMember, system: string, user: string, maxTokens: number) => {
+        const reply = await callModel(member.provider, member.model, user, maxTokens, env, { system, short: true });
+        return { ok: reply.ok, text: reply.text, tokensIn: reply.tokensIn, tokensOut: reply.tokensOut, ms: reply.ms, error: reply.error };
+      };
+      if (body.stage === "jury-probe") {
+        const sample: JuryPair = {
+          a: { url: "https://docs.example.test/backups", title: "Backups", headingPath: ["Limits"], quote: "Free | 3 days", subject: "Database", attribute: "backup retention", scope: "Free plan", value: "3", unit: "days" },
+          b: { url: "https://docs.example.test/plans", title: "Plans", headingPath: ["Plans"], quote: "7-day backup retention", subject: "Database", attribute: "backup retention", scope: "Free plan", value: "7", unit: "days" },
+        };
+        const out: Record<string, unknown> = {};
+        for (const m of members) out[m.id] = { model: m.model, ...(await call(m, JURY_SYSTEM, buildJuryPrompt(sample), 600)) };
+        await cacheDelete(db, "rec:jury-probe", "recording", "jury");
+        await cachePut(db, "rec:jury-probe", "recording", "jury", JSON.stringify(out));
+        console.log("jury probe done");
+      } else if (body.stage === "jury-record") {
+        const r = await runJuryRecord(db, body.name ?? "jury", body.juryPairs ?? [], { members, call, budgetUsd: body.budgetUsd ?? 0.3 });
+        console.log("jury record done", JSON.stringify(r));
+      } else {
+        const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
+        if (!site) throw new Error(`no crawled site ${domain}`);
+        const r = await runJury(db, site.id, body.model ?? "claude-haiku-5-5", { members, call, budgetUsd: body.budgetUsd ?? 0.3, limit: body.limit, deadline });
+        console.log("jury done", JSON.stringify(r));
+      }
     } else if (body.stage === "landing") {
       const r = await refreshLanding(db, { userAgent: userAgent(siteUrl), timeoutMs: 8000, maxBytes: 3_000_000, fetchImpl: fetch });
       console.log("landing done", JSON.stringify(r));

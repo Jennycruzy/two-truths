@@ -2,10 +2,12 @@
 // extract (model facts with a cache and a budget) and pair (code only).
 import { discoverSite, readPage, type FetchOptions } from "./fetcher.ts";
 import { runPool } from "./pool.ts";
+import { decide, JURY_PROMPT_VERSION, pairHash, type JuryMember, type JuryPair } from "../core/jury.ts";
+import { judgePair, writeFix, type JuryDeps } from "./jury.ts";
 import { MODEL_KEY, costUsd, creditsFor, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
 import type { Db } from "./db.ts";
 import * as store from "./store.ts";
-import { findPairs } from "../core/pair.ts";
+import { findPairs, minoritySide } from "../core/pair.ts";
 import type { ExtractedFact } from "../core/facts.ts";
 import type { Snippet } from "../core/snippets.ts";
 
@@ -198,19 +200,22 @@ export interface PairResult {
   pairs: number;
   strict: number;
   loose: number;
+  /** Pairs lined up only through the synonym map and page titles; the jury decides them. */
+  candidate: number;
   unitWording: number;
 }
 
 export async function runPair(db: Db, siteId: number, model: string): Promise<PairResult> {
   const runId = await store.startRun(db, siteId, "pair", false);
   const facts = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
-  const pairs = findPairs(facts);
+  const pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"] });
   await store.clearUnjudgedPairs(db, siteId);
   await store.savePairs(db, siteId, pairs);
   const result: PairResult = {
     runId, facts: facts.length, pairs: pairs.length,
     strict: pairs.filter((p) => p.level === "strict").length,
     loose: pairs.filter((p) => p.level === "loose").length,
+    candidate: pairs.filter((p) => p.level === "candidate").length,
     unitWording: pairs.filter((p) => p.kind === "unit_wording").length,
   };
   await store.finishRun(db, runId, result);
@@ -308,4 +313,197 @@ export async function runRecord(db: Db, pages: RecordPage[], opts: RecordOptions
     done++;
   }
   return { pages: done, tokensIn: tin, tokensOut: tout, spentUsdThisRun: costUsd(opts.model, tin, tout), spentUsdTotal: spent(), stoppedBecause };
+}
+
+
+// ---- The jury ---------------------------------------------------------------------------------
+
+export interface JuryOptions {
+  members: JuryMember[];
+  call(member: JuryMember, system: string, user: string, maxTokens: number): Promise<ModelCallResult>;
+  /** Stop starting pairs once this many dollars have been spent on votes and fix wording in this run. */
+  budgetUsd: number;
+  /** Judge at most this many pairs, strongest first. */
+  limit?: number;
+  concurrency?: number;
+  deadline?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface JuryResult {
+  runId: number;
+  pairsQueued: number;
+  pairsJudged: number;
+  /** Pairs still waiting for a verdict because the budget or the time ran out. */
+  pairsLeft: number;
+  reds: number;
+  strongReds: number;
+  greys: number;
+  calls: number;
+  cacheHits: number;
+  failedVotes: number;
+  byModel: { model: string; calls: number; tokensIn: number; tokensOut: number; usd: number }[];
+  fixes: number;
+  spentUsdThisRun: number;
+  creditsThisRun: number;
+  /** Jury and fix wording credits for the whole site, from the stored votes. */
+  creditsForSite: number;
+  stoppedBecause: "done" | "budget" | "deadline" | "limit";
+}
+
+/** The order pairs reach the jury: pairs lined up by wording first, then the candidates, with pairs on different pages ahead of pairs on one page. */
+export function juryOrder(q: store.QueuedPair[]): store.QueuedPair[] {
+  const rank = (p: store.QueuedPair) => (p.level === "strict" ? 0 : p.level === "candidate" ? 1 : 2) * 2 + (p.pair.a.url === p.pair.b.url ? 1 : 0);
+  return [...q].sort((x, y) => rank(x) - rank(y) || x.pairId - y.pairId);
+}
+
+export async function runJury(db: Db, siteId: number, model: string, opts: JuryOptions): Promise<JuryResult> {
+  const runId = await store.startRun(db, siteId, "jury", false);
+  const all = await store.loadPairFacts(db, siteId, MODEL_KEY(model));
+  const queue = juryOrder((await store.loadJuryQueue(db, siteId)).filter((p) => !p.judged));
+  const slice = opts.limit ? queue.slice(0, opts.limit) : queue;
+  const usage = new Map<string, { calls: number; tokensIn: number; tokensOut: number }>();
+  let usd = 0;
+  let calls = 0;
+  let cacheHits = 0;
+  let failed = 0;
+  let judged = 0;
+  let reds = 0;
+  let strong = 0;
+  let greys = 0;
+  let fixes = 0;
+  let stoppedBecause: JuryResult["stoppedBecause"] = "done";
+
+  const allow = () => {
+    if (usd >= opts.budgetUsd) {
+      stoppedBecause = "budget";
+      return false;
+    }
+    if (opts.deadline && Date.now() > opts.deadline) {
+      stoppedBecause = "deadline";
+      return false;
+    }
+    return true;
+  };
+  const deps: JuryDeps = {
+    call: async (member, system, user, maxTokens) => {
+      const r = await opts.call(member, system, user, maxTokens);
+      const u = usage.get(member.model) ?? { calls: 0, tokensIn: 0, tokensOut: 0 };
+      u.calls++;
+      u.tokensIn += r.tokensIn;
+      u.tokensOut += r.tokensOut;
+      usage.set(member.model, u);
+      usd += costUsd(member.model, r.tokensIn, r.tokensOut);
+      calls++;
+      return r;
+    },
+    cache: { get: (h, k) => store.juryCacheGet(db, h, k), put: (h, k, t) => store.juryCachePut(db, h, k, t) },
+    log: (e) => store.recordCall(db, runId, e.member.model, null, { purpose: e.purpose, snippets: 0, tokensIn: e.tokensIn, tokensOut: e.tokensOut, ms: e.ms, ok: e.ok, retry: e.retry }),
+    allowCall: allow,
+    sleep: opts.sleep,
+  };
+
+  await runPool(
+    slice,
+    async (item) => {
+      if (!allow()) return;
+      const recs = await judgePair(deps, opts.members, item.pair);
+      cacheHits += recs.filter((r) => r.cached).length;
+      failed += recs.filter((r) => !r.vote && !r.error?.includes("budget")).length;
+      // A pair with a missing vote because the budget closed is left for a later run.
+      if (recs.some((r) => !r.vote && r.error?.includes("budget"))) return;
+      await store.saveVotes(db, item.pairId, recs.map((r) => ({ model: r.member.model, vote: r.vote, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut })));
+      const verdict = decide(recs.map((r) => r.vote));
+      let fix: { sentence: string | null; side: "a" | "b"; tokensIn: number; tokensOut: number } | null = null;
+      if (verdict.verdict === "red") {
+        const fa = all.find((f) => f.id === item.factA);
+        const fb = all.find((f) => f.id === item.factB);
+        const side = fa && fb ? minoritySide(all, { a: fa, b: fb }) : "b";
+        const w = await writeFix(deps, opts.members[0], item.pair, side);
+        if (w.sentence) fixes++;
+        fix = { sentence: w.sentence, side, tokensIn: w.tokensIn, tokensOut: w.tokensOut };
+      }
+      await store.saveClash(db, item.pairId, verdict, fix);
+      judged++;
+      if (verdict.verdict === "red") {
+        reds++;
+        if (verdict.strength === "3of3") strong++;
+      } else greys++;
+    },
+    { concurrency: opts.concurrency ?? 3, delayMs: 0, shouldStop: () => !allow() },
+  );
+
+  const left = (await store.loadJuryQueue(db, siteId)).filter((p) => !p.judged).length;
+  const site = await store.crawlSummary(db, siteId);
+  const [fc] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${siteId} AND f.model <> 'code' AND f.page_sha = p.sha256`;
+  const [totals] = await db.sql<{ reds: number; greys: number }>`
+    SELECT (count(*) FILTER (WHERE c.verdict = 'red'))::int AS reds, (count(*) FILTER (WHERE c.verdict = 'grey'))::int AS greys
+    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${siteId}`;
+  const siteUsage = await store.juryUsage(db, siteId);
+  const siteUsd = siteUsage.reduce((n, u) => n + costUsd(u.model, u.tokensIn, u.tokensOut), 0);
+  await store.saveScan(db, siteId, { pagesRead: site.read, pagesSkipped: site.notRead, facts: fc.n, reds: totals.reds, greys: totals.greys, credits: creditsFor(siteUsd) });
+  const result: JuryResult = {
+    runId, pairsQueued: queue.length, pairsJudged: judged, pairsLeft: left, reds, strongReds: strong, greys, calls, cacheHits, failedVotes: failed,
+    byModel: [...usage.entries()].map(([m, u]) => ({ model: m, ...u, usd: costUsd(m, u.tokensIn, u.tokensOut) })),
+    fixes, spentUsdThisRun: usd, creditsThisRun: creditsFor(usd), creditsForSite: creditsFor(siteUsd),
+    stoppedBecause: left === 0 ? "done" : opts.limit && slice.length < queue.length && stoppedBecause === "done" ? "limit" : stoppedBecause,
+  };
+  await store.finishRun(db, runId, result);
+  return result;
+}
+
+export interface JuryRecordResult {
+  pairs: number;
+  spentUsd: number;
+  stoppedBecause: "done" | "budget";
+  votesAsked: number;
+}
+
+/**
+ * Asks the jury about pairs sent by the caller, keeping each pair's votes and fix sentence as a recording that can be
+ * replayed offline. Answers already in the cache cost nothing.
+ */
+export async function runJuryRecord(
+  db: Db,
+  name: string,
+  pairs: JuryPair[],
+  opts: { members: JuryMember[]; call: JuryOptions["call"]; budgetUsd: number; sleep?: (ms: number) => Promise<void> },
+): Promise<JuryRecordResult> {
+  let usd = 0;
+  let asked = 0;
+  let stopped: JuryRecordResult["stoppedBecause"] = "done";
+  const allow = () => {
+    if (usd >= opts.budgetUsd) {
+      stopped = "budget";
+      return false;
+    }
+    return true;
+  };
+  const deps: JuryDeps = {
+    call: async (member, system, user, maxTokens) => {
+      const r = await opts.call(member, system, user, maxTokens);
+      usd += costUsd(member.model, r.tokensIn, r.tokensOut);
+      asked++;
+      return r;
+    },
+    cache: { get: (h, k) => store.juryCacheGet(db, h, k), put: (h, k, t) => store.juryCachePut(db, h, k, t) },
+    log: (e) => store.recordCall(db, null, e.member.model, null, { purpose: e.purpose, snippets: 0, tokensIn: e.tokensIn, tokensOut: e.tokensOut, ms: e.ms, ok: e.ok, retry: e.retry, note: name }),
+    allowCall: allow,
+    sleep: opts.sleep,
+  };
+  const entries: Record<string, { votes: Record<string, unknown> }> = {};
+  await runPool(
+    pairs,
+    async (pair) => {
+      if (!allow()) return;
+      const recs = await judgePair(deps, opts.members, pair);
+      entries[pairHash(pair)] = {
+        votes: Object.fromEntries(recs.map((r) => [r.member.id, { vote: r.vote, error: r.error ?? null, tokensIn: r.tokensIn, tokensOut: r.tokensOut, ms: r.ms }])),
+      };
+    },
+    { concurrency: 3, delayMs: 0, shouldStop: () => !allow() },
+  );
+  await store.cacheDelete(db, `rec:${name}`, "recording", "jury");
+  await store.cachePut(db, `rec:${name}`, "recording", "jury", JSON.stringify({ name, model: JURY_PROMPT_VERSION, members: opts.members.map((m) => m.model), recordedAt: new Date().toISOString(), entries }));
+  return { pairs: Object.keys(entries).length, spentUsd: usd, stoppedBecause: stopped, votesAsked: asked };
 }

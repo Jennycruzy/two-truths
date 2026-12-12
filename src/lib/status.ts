@@ -16,7 +16,8 @@ export interface SiteStatus {
   charsAfter: number;
   reductionRatio: number;
   facts: number;
-  pairs: { total: number; strict: number; loose: number; unitWording: number };
+  pairs: { total: number; strict: number; loose: number; candidate: number; unitWording: number };
+  jury: { reds: number; strongReds: number; greys: number; waiting: number; credits: number } | null;
   lastCrawl: unknown;
   lastExtract: unknown;
 }
@@ -40,17 +41,27 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
     const summary = await store.crawlSummary(db, s.id);
     if (summary.listed === 0) continue;
     const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${s.id} AND f.model <> 'code' AND f.page_sha = p.sha256`;
-    const [p] = await db.sql<{ total: number; strict: number; loose: number; wording: number }>`
+    const [p] = await db.sql<{ total: number; strict: number; loose: number; candidate: number; wording: number }>`
       SELECT count(*)::int AS total,
              (count(*) FILTER (WHERE match_level = 'strict' AND kind = 'differs'))::int AS strict,
              (count(*) FILTER (WHERE match_level = 'loose' AND kind = 'differs'))::int AS loose,
+             (count(*) FILTER (WHERE match_level = 'candidate' AND kind = 'differs'))::int AS candidate,
              (count(*) FILTER (WHERE kind = 'unit_wording'))::int AS wording
       FROM pairs WHERE site_id = ${s.id}`;
     const crawl = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'crawl' ORDER BY id DESC LIMIT 1`;
     const extract = await db.sql<{ stats: unknown }>`SELECT stats FROM runs WHERE site_id = ${s.id} AND stage = 'extract' ORDER BY id DESC LIMIT 1`;
+    const [j] = await db.sql<{ reds: number; strong: number; greys: number; waiting: number }>`
+      SELECT (count(*) FILTER (WHERE c.verdict = 'red'))::int AS reds,
+             (count(*) FILTER (WHERE c.verdict = 'red' AND c.strength = '3of3'))::int AS strong,
+             (count(*) FILTER (WHERE c.verdict = 'grey'))::int AS greys,
+             (SELECT count(*) FROM pairs q WHERE q.site_id = ${s.id} AND q.kind = 'differs' AND NOT EXISTS (SELECT 1 FROM clashes c2 WHERE c2.pair_id = q.id))::int AS waiting
+      FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${s.id}`;
+    const usage = await store.juryUsage(db, s.id);
+    const juryUsd = usage.reduce((n, u) => n + costUsd(u.model, u.tokensIn, u.tokensOut), 0);
     out.push({
       domain: s.domain, source: s.source, ...summary, facts: f.n,
-      pairs: { total: p.total, strict: p.strict, loose: p.loose, unitWording: p.wording },
+      pairs: { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording },
+      jury: j.reds + j.greys > 0 ? { reds: j.reds, strongReds: j.strong, greys: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,
       lastCrawl: crawl[0]?.stats ?? null, lastExtract: extract[0]?.stats ?? null,
     });
   }

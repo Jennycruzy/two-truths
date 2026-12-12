@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
 import { engineStatus } from "../../../lib/status";
 import { MODEL_KEY } from "../../../lib/extract";
-import { cacheGet, listPairs } from "../../../lib/store";
+import { cacheGet, listClashes, listPairs } from "../../../lib/store";
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
 
@@ -19,9 +19,15 @@ export const GET: APIRoute = async ({ url }) => {
       const pairs = site ? await listPairs(db, site.id) : [];
       return new Response(JSON.stringify({ ...status, pairs }, null, 2), { headers });
     }
+    if (domain && url.searchParams.get("clashes")) {
+      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
+      const clashes = site ? await listClashes(db, site.id) : [];
+      return new Response(JSON.stringify({ ...status, clashes }, null, 2), { headers });
+    }
     const recording = url.searchParams.get("recording");
     if (recording) {
-      const raw = await cacheGet(db, `rec:${recording}`, "recording", MODEL_KEY(url.searchParams.get("model") ?? "claude-haiku-5-5"));
+      const modelKey = recording.startsWith("jury") ? "jury" : MODEL_KEY(url.searchParams.get("model") ?? "claude-haiku-5-5");
+      const raw = await cacheGet(db, `rec:${recording}`, "recording", modelKey);
       return new Response(raw ?? JSON.stringify({ error: "no such recording" }), { status: raw ? 200 : 404, headers });
     }
     const fragment = url.searchParams.get("facts");
