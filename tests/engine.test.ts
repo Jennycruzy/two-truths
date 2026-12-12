@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MODEL_KEY } from "../src/lib/extract.ts";
-import { pageCapFrom, runCrawl, runExtract, runPair, userAgent } from "../src/lib/engine.ts";
+import { pageCapFrom, runCrawl, runExtract, runPair, runRecord, userAgent } from "../src/lib/engine.ts";
 import * as store from "../src/lib/store.ts";
 import { testDb } from "./helpers/db.ts";
 
@@ -128,5 +128,43 @@ describe("extract and pair", () => {
     expect(r.stoppedBecause).toBe("budget");
     expect(r.pagesPending).toBe(3);
     await db2.close();
+  });
+});
+
+describe("record", () => {
+  const model = "claude-haiku-5-5";
+  const snippet = { idx: 0, text: "Free | 3 days", offset: 10, kind: "row" as const, headingPath: ["Backups"], tableHeader: "Plan | Retention", hash: "hh1" };
+  const page = { name: "x-backups", url: "https://x.test/docs/backups", title: "Backups", sha: "shaX", snippets: [snippet] };
+
+  it("keeps the answers for a page as a recording and logs the call", async () => {
+    const db3 = await testDb();
+    const r = await runRecord(db3, [page], { model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    expect(r).toMatchObject({ pages: 1, stoppedBecause: "done", tokensIn: 1000, tokensOut: 100 });
+    const raw = await store.cacheGet(db3, "rec:x-backups", "recording", MODEL_KEY(model));
+    const rec = JSON.parse(raw ?? "{}");
+    expect(rec.entries.hh1).toHaveLength(1);
+    expect(rec.entries.hh1[0]).toMatchObject({ value: "3", unit: "days" });
+    expect(rec.sha).toBe("shaX");
+    const [{ n }] = await db3.sql<{ n: number }>`SELECT count(*)::int AS n FROM model_calls WHERE note = 'x-backups'`;
+    expect(n).toBe(1);
+    await db3.close();
+  });
+
+  it("does not ask the model again for a snippet it has already answered", async () => {
+    const db3 = await testDb();
+    await runRecord(db3, [page], { model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    const before = modelCalls;
+    const again = await runRecord(db3, [page], { model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    expect(modelCalls).toBe(before);
+    expect(again.tokensIn).toBe(0);
+    await db3.close();
+  });
+
+  it("stops at the budget and says so", async () => {
+    const db3 = await testDb();
+    const r = await runRecord(db3, [page], { model, call: fakeModel, budgetUsd: 0, sleep: noSleep });
+    expect(r.stoppedBecause).toBe("budget");
+    expect(r.tokensIn).toBe(0);
+    await db3.close();
   });
 });

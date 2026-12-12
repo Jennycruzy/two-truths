@@ -7,6 +7,7 @@ import type { Db } from "./db.ts";
 import * as store from "./store.ts";
 import { findPairs } from "../core/pair.ts";
 import type { ExtractedFact } from "../core/facts.ts";
+import type { Snippet } from "../core/snippets.ts";
 
 export const DEFAULT_LIVE_PAGE_CAP = 60;
 
@@ -211,4 +212,97 @@ export async function runPair(db: Db, siteId: number, model: string): Promise<Pa
   };
   await store.finishRun(db, runId, result);
   return result;
+}
+
+export interface RecordPage {
+  /** A short id for the page, for example "cf-workers-limits". */
+  name: string;
+  url: string;
+  title: string | null;
+  sha: string;
+  snippets: Snippet[];
+}
+
+export interface RecordOptions {
+  model: string;
+  call(system: string, user: string, maxTokens: number): Promise<ModelCallResult>;
+  /** Stop starting model calls once the total spent on this model reaches this many dollars. */
+  budgetUsd: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export interface Recording {
+  name: string;
+  url: string;
+  sha: string;
+  model: string;
+  recordedAt: string;
+  /** The model's answer per snippet hash. A "<hash>:follow-up" key holds the second answer. */
+  entries: Record<string, ExtractedFact[]>;
+  stats: PageExtractionStats;
+}
+
+export interface RecordResult {
+  pages: number;
+  tokensIn: number;
+  tokensOut: number;
+  spentUsdThisRun: number;
+  spentUsdTotal: number;
+  stoppedBecause: "done" | "budget";
+}
+
+/**
+ * Asks the model about the given snippets, with the same cache and follow-up pass as a crawl, and
+ * keeps what it answered for each page as a recording. A recording can be replayed later with no
+ * model call. Snippets already in the cache cost nothing.
+ */
+export async function runRecord(db: Db, pages: RecordPage[], opts: RecordOptions): Promise<RecordResult> {
+  const modelKey = MODEL_KEY(opts.model);
+  const before = await store.callTotals(db, modelKey);
+  const spentBefore = costUsd(opts.model, before.tokensIn, before.tokensOut);
+  let tin = 0;
+  let tout = 0;
+  let stoppedBecause: RecordResult["stoppedBecause"] = "done";
+  const spent = () => spentBefore + costUsd(opts.model, tin, tout);
+  const allow = () => {
+    if (spent() >= opts.budgetUsd) {
+      stoppedBecause = "budget";
+      return false;
+    }
+    return true;
+  };
+  let done = 0;
+  for (const page of pages) {
+    const deps = {
+      call: async (system: string, user: string, maxTokens: number) => {
+        const r = await opts.call(system, user, maxTokens);
+        tin += r.tokensIn;
+        tout += r.tokensOut;
+        return r;
+      },
+      cache: {
+        get: async (sha: string, hash: string): Promise<ExtractedFact[] | null> => {
+          const raw = await store.cacheGet(db, sha, hash, modelKey);
+          return raw === null ? null : (JSON.parse(raw) as ExtractedFact[]);
+        },
+        put: (sha: string, hash: string, facts: ExtractedFact[]) => store.cachePut(db, sha, hash, modelKey, JSON.stringify(facts)),
+      },
+      log: (e: Parameters<typeof store.recordCall>[4]) => store.recordCall(db, null, modelKey, null, { ...e, note: e.note ?? page.name }),
+      allowCall: allow,
+      sleep: opts.sleep,
+    };
+    const r = await extractPage(deps, { url: page.url, title: page.title, sha: page.sha }, page.snippets);
+    const entries: Record<string, ExtractedFact[]> = {};
+    for (const s of page.snippets) {
+      for (const key of [s.hash, `${s.hash}:follow-up`]) {
+        const raw = await store.cacheGet(db, page.sha, key, modelKey);
+        if (raw !== null) entries[key] = JSON.parse(raw) as ExtractedFact[];
+      }
+    }
+    const recording: Recording = { name: page.name, url: page.url, sha: page.sha, model: modelKey, recordedAt: new Date().toISOString(), entries, stats: r.stats };
+    await store.cacheDelete(db, `rec:${page.name}`, "recording", modelKey);
+    await store.cachePut(db, `rec:${page.name}`, "recording", modelKey, JSON.stringify(recording));
+    done++;
+  }
+  return { pages: done, tokensIn: tin, tokensOut: tout, spentUsdThisRun: costUsd(opts.model, tin, tout), spentUsdTotal: spent(), stoppedBecause };
 }

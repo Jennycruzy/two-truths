@@ -1,7 +1,8 @@
 import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
 import { engineStatus } from "../../../lib/status";
-import { listPairs } from "../../../lib/store";
+import { MODEL_KEY } from "../../../lib/extract";
+import { cacheGet, listPairs } from "../../../lib/store";
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
 
@@ -17,6 +18,11 @@ export const GET: APIRoute = async ({ url }) => {
       const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
       const pairs = site ? await listPairs(db, site.id) : [];
       return new Response(JSON.stringify({ ...status, pairs }, null, 2), { headers });
+    }
+    const recording = url.searchParams.get("recording");
+    if (recording) {
+      const raw = await cacheGet(db, `rec:${recording}`, "recording", MODEL_KEY(url.searchParams.get("model") ?? "claude-haiku-5-5"));
+      return new Response(raw ?? JSON.stringify({ error: "no such recording" }), { status: raw ? 200 : 404, headers });
     }
     const fragment = url.searchParams.get("facts");
     if (domain && fragment) {

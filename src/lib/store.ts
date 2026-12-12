@@ -303,3 +303,7 @@ export async function listPairs(db: Db, siteId: number): Promise<StoredPair[]> {
     WHERE pr.site_id = ${siteId}
     ORDER BY pr.id`;
 }
+
+export async function cacheDelete(db: Db, pageSha: string, snippetHash: string, modelKey: string): Promise<void> {
+  await db.sql`DELETE FROM model_cache WHERE page_sha = ${pageSha} AND snippet_hash = ${snippetHash} AND model = ${modelKey}`;
+}
