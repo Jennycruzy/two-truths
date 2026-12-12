@@ -54,7 +54,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                   <td class="num" data-label="Read">{n(s.read)}</td>
                   <td class="num" data-label="Not read">{n(s.notRead)}</td>
                   <td class="num" data-label="Facts">{n(s.facts)}</td>
-                  <td class="num" data-label="Pairs with different values">{n(s.pairs.strict + s.pairs.loose)}</td>
+                  <td class="num" data-label="Pairs with different values">{n(s.pairs.total)}</td>
                 </tr>
               ))}
             </tbody>
