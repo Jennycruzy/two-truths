@@ -208,6 +208,8 @@ export interface FindPairsOptions {
   shouldStop?: () => boolean;
   /** Keep only candidates of these levels. Default: strict and loose. */
   levels?: MatchLevel[];
+  /** Compare every fact with every other instead of using the buckets. Slow; for checking the buckets lose nothing. */
+  compareAll?: boolean;
 }
 
 /** Words that name the same property in docs: how long data is kept, and what the data is. */
@@ -277,6 +279,67 @@ const CONTAINER_NOUNS = new Set(["namespace", "project", "account", "workspace",
 
 const TITLE_STOP = new Set([...STOPWORDS, "docs", "documentation", "reference", "guide", "overview", "limits", "pricing", "features"]);
 
+/** The smallest share of words two topics must have in common to count as similar (see `similar` in related). */
+const SIMILAR_TOPIC = 0.55;
+
+/**
+ * Which facts are worth comparing at all, found without comparing every fact with every other. Two facts can only line up when
+ * one topic holds the other, when they share most of their words, when they have the same subject and an attribute word, or when
+ * they name the same property through the synonym map. Facts are bucketed on those, so a word every fact has ("size") does not
+ * put the whole site in one bucket. Returns, for each fact, the later facts to compare it with.
+ */
+function candidatePairs(prepared: Prepared[], opts: FindPairsOptions): number[][] {
+  const n = prepared.length;
+  const later: number[][] = prepared.map(() => []);
+  if (opts.compareAll) {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) later[i].push(j);
+    return later;
+  }
+  const df = new Map<string, number>();
+  for (const P of prepared) for (const t of P.topic) df.set(t, (df.get(t) ?? 0) + 1);
+  const subjectKey = (P: Prepared) => [...P.subject].sort().join(" ");
+  const named = new Set(Object.values(SAME_PROPERTY));
+  const propertyKeys = (P: Prepared) => [...propertyWords(P.fact.attribute)].filter((w) => named.has(w) && w !== "metrics").map((w) => `p:${w}`);
+  const sideKeys = (P: Prepared): string[] => {
+    const keys = propertyKeys(P);
+    if (P.subject.size > 0) for (const t of P.attribute) keys.push(`sa:${subjectKey(P)}|${t}`);
+    return keys;
+  };
+  // Each fact is filed under its rarest words (enough of them that two topics sharing 55% of their words always meet),
+  // and looks itself up with all its words.
+  const filed = new Map<string, number[]>();
+  const file = (key: string, i: number) => {
+    const list = filed.get(key);
+    if (list) list.push(i);
+    else filed.set(key, [i]);
+  };
+  prepared.forEach((P, i) => {
+    const ordered = [...P.topic].sort((x, y) => (df.get(x)! - df.get(y)!) || (x < y ? -1 : 1));
+    const prefix = Math.max(1, ordered.length - Math.ceil(SIMILAR_TOPIC * ordered.length) + 1);
+    for (const t of ordered.slice(0, prefix)) file(`t:${t}`, i);
+    for (const k of sideKeys(P)) file(k, i);
+  });
+  const seen = new Set<number>();
+  for (let i = 0; i < n; i++) {
+    if (opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline");
+    const P = prepared[i];
+    const keys = [...[...P.topic].map((t) => `t:${t}`), ...sideKeys(P)];
+    for (const k of keys) {
+      for (const j of filed.get(k) ?? []) {
+        if (j === i) continue;
+        const [x, y] = i < j ? [i, j] : [j, i];
+        const code = x * n + y;
+        if (seen.has(code)) continue;
+        seen.add(code);
+        later[x].push(y);
+      }
+    }
+  }
+  for (const list of later) list.sort((x, y) => x - y);
+  return later;
+}
+
+
 /** Lines up facts about the same thing and returns the pairs whose values differ. */
 /** Thrown by findPairs when its shouldStop hook says the time is up. */
 export class PairingStopped extends Error {}
@@ -285,9 +348,10 @@ export function findPairs(facts: PairFact[], opts: FindPairsOptions = {}): PairC
   const prepared = facts.filter((f) => f.norm !== null).map(prepare);
   const out: PairCandidate[] = [];
   const levels = new Set(opts.levels ?? ["strict", "loose"]);
+  const later = candidatePairs(prepared, opts);
   for (let i = 0; i < prepared.length; i++) {
     if (opts.shouldStop?.()) throw new PairingStopped("pairing stopped at the deadline");
-    for (let j = i + 1; j < prepared.length; j++) {
+    for (const j of later[i]) {
       const A = prepared[i];
       const B = prepared[j];
       const fa = A.fact;

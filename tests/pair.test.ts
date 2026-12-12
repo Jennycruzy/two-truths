@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPairs, minoritySide, tokens, type PairFact } from "../src/core/pair.ts";
+import { findPairs, minoritySide, PairingStopped, tokens, type PairFact } from "../src/core/pair.ts";
 import { normaliseFactValue } from "../src/core/units.ts";
 
 let n = 0;
@@ -382,5 +382,38 @@ describe("scopeRange", () => {
   it("does not read two years as a span of amounts", () => {
     expect(scopeRange("2024-2025")).toBeNull();
     expect(scopeRange("plans from 2023 to 2025")).toBeNull();
+  });
+});
+
+describe("pairing a large site", () => {
+  const mk = (i: number, subject: string, attribute: string, value: number, page: string): PairFact => ({
+    id: i, pageKey: page, quoteOffset: i * 2000, subject, attribute, scope: "", valueText: String(value), unit: "MB",
+    quote: `${subject} ${attribute} is ${value} MB (${i})`, norm: normaliseFactValue(String(value), "MB"), snippet: `s${i}`,
+  });
+  it("finds the same pairs through the buckets as by comparing every fact with every other", () => {
+    const facts: PairFact[] = [];
+    let n = 0;
+    for (const subject of ["Queues", "Workers", "Storage", "Streams"]) {
+      for (const attribute of ["message size", "retention period", "batch size"]) {
+        for (const page of ["a", "b", "c"]) facts.push(mk(n++, subject, attribute, 10 + (page === "c" ? 5 : 0) + n % 2, page + subject));
+      }
+    }
+    const fast = findPairs(facts, { levels: ["strict", "loose", "candidate"] });
+    const all = findPairs(facts, { levels: ["strict", "loose", "candidate"], compareAll: true });
+    expect(fast.length).toBeGreaterThan(0);
+    expect(fast.map((p) => [p.a.id, p.b.id, p.level])).toEqual(all.map((p) => [p.a.id, p.b.id, p.level]));
+  });
+  it("pairs a 20,000-fact site within a few seconds", () => {
+    const facts: PairFact[] = [];
+    for (let i = 0; i < 20_000; i++) facts.push(mk(i, `Product${i >> 1}`, `feature${i >> 1} size`, 10 + (i % 2), `page${i}`));
+    const t0 = Date.now();
+    const pairs = findPairs(facts, { levels: ["strict", "loose", "candidate"] });
+    const took = Date.now() - t0;
+    expect(pairs.length).toBe(10_000);
+    expect(took).toBeLessThan(8000);
+  }, 30000);
+  it("stops at the deadline", () => {
+    const facts = Array.from({ length: 50 }, (_, i) => mk(i, "Queues", "message size", 10 + i, `p${i}`));
+    expect(() => findPairs(facts, { shouldStop: () => true })).toThrow(PairingStopped);
   });
 });

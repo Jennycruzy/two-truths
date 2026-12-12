@@ -67,7 +67,7 @@ export default async (req: Request) => {
     } else if (body.stage === "pair") {
       const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
       if (!site) throw new Error(`no crawled site ${domain}`);
-      const r = await runPair(db, site.id, body.model ?? "claude-haiku-5-5");
+      const r = await runPair(db, site.id, body.model ?? "claude-haiku-5-5", { deadline });
       console.log("pair done", JSON.stringify(r));
     } else if (body.stage === "jury" || body.stage === "jury-record" || body.stage === "jury-probe") {
       const members = body.members ?? JURY_MEMBERS.map((m) => (m.id === "gpt" && body.gpt ? { ...m, model: body.gpt } : m));

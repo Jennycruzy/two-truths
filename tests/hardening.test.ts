@@ -136,3 +136,12 @@ describe("saveClash and clearUnjudgedPairs", () => {
     await d.close();
   }, 30000);
 });
+
+describe("the background function gives pairing its deadline", () => {
+  it("passes the 13-minute deadline to runPair", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("netlify/functions/engine-run-background.mts", "utf8");
+    expect(src).toMatch(/runPair\(db, site\.id, [^)]*\{ deadline \}\)/);
+    expect(src).toContain("13 * 60 * 1000");
+  });
+});
