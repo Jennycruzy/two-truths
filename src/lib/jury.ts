@@ -72,7 +72,7 @@ async function askOne(deps: JuryDeps, member: JuryMember, hash: string, user: st
       await deps.cache.put(hash, key, JSON.stringify({ vote: parsed.vote, tokensIn, tokensOut, ms }));
       return { member, vote: parsed.vote, tokensIn, tokensOut, ms, cached: false };
     }
-    error = parsed.error;
+    error = parsed.ok ? "" : `${parsed.error}: ${r.ok ? r.text.slice(0, 160) : ""}`;
     if (attempt === 0) await sleep(800);
   }
   return { member, vote: null, error, tokensIn, tokensOut, ms, cached: false };
