@@ -4,6 +4,7 @@ import { juryOrder, pageCapFrom, runCrawl, runExtract, runJury, runPair, runReco
 import { JURY_MEMBERS, STRONG_MEMBERS } from "../src/core/jury.ts";
 import * as store from "../src/lib/store.ts";
 import { testDb } from "./helpers/db.ts";
+import { exportRows, importRows, manifest, TABLES } from "../src/lib/transfer.ts";
 
 const pages: Record<string, { body: string; type: string; status?: number }> = {
   "https://x.test/robots.txt": { body: "User-agent: *\nDisallow: /private/\n", type: "text/plain" },
@@ -345,5 +346,111 @@ describe("hand check gate and escalation", () => {
     const [c] = await store.listClashes(d, sid);
     expect(c).toMatchObject({ verdict: "grey", greyNote: "one side is a list of options" });
     await d.close();
+  });
+});
+
+describe("moving an edition between databases", { timeout: 30000 }, () => {
+  const yes = JSON.stringify({ same_fact: true, same_scope: true, conflict: true, reason: "Same plan and same retention, different days." });
+  const call = async (_m: unknown, system: string) => ({ ok: true, text: system.startsWith("You compare") ? yes : '{"sentence":"The Free plan keeps database backups for 3 days."}', tokensIn: 400, tokensOut: 50, ms: 5 });
+  const model = "claude-haiku-5-5";
+  const filled = async () => {
+    const d = await testDb();
+    const crawl = await runCrawl(d, { baseUrl: "https://x.test", census: true, cap: 60, userAgent: "ua", fetchImpl: fakeFetch, sleep: noSleep, delayMs: 0 });
+    await runExtract(d, { siteId: crawl.siteId, model, call: fakeModel, budgetUsd: 1, sleep: noSleep });
+    await runPair(d, crawl.siteId, model);
+    await runJury(d, crawl.siteId, model, { members: JURY_MEMBERS, call, budgetUsd: 1, sleep: noSleep });
+    const [c] = await store.listClashes(d, crawl.siteId);
+    await store.handCheck(d, c.id, { action: "confirm" });
+    await store.saveScan(d, crawl.siteId, { pagesRead: 3, pagesSkipped: 3, facts: 4, reds: 1, greys: 0, credits: 1 });
+    return d;
+  };
+  const pull = async (d: Awaited<ReturnType<typeof testDb>>) => {
+    const tables: Record<string, Record<string, unknown>[]> = {};
+    for (const t of TABLES) {
+      tables[t.name] = [];
+      for (let o = 0; ; o += 3) {
+        const rows = await exportRows(d, t.name, o, 3);
+        tables[t.name].push(...rows);
+        if (rows.length < 3) break;
+      }
+    }
+    return { newestScan: (await manifest(d)).newestScan, tables };
+  };
+
+  it("copies every engine table into an empty database, ids kept, so the round trip equals the source", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const payload = await pull(src);
+    const r = await importRows(dst, payload);
+    expect(r.inserted.clashes).toBe(1);
+    expect((await manifest(dst)).tables).toEqual((await manifest(src)).tables);
+    expect(await pull(dst)).toEqual(payload);
+    expect(JSON.stringify(await store.listClashes(dst, 1))).toBe(JSON.stringify(await store.listClashes(src, 1)));
+    const [c] = await store.listClashes(dst, 1);
+    expect(c).toMatchObject({ handChecked: true });
+    await src.close();
+    await dst.close();
+  });
+
+  it("changes nothing on a second import", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const payload = await pull(src);
+    await importRows(dst, payload);
+    const before = await pull(dst);
+    const again = await importRows(dst, payload);
+    expect(Object.values(again.inserted).every((n) => n === 0)).toBe(true);
+    expect(Object.values(again.updated).every((n) => n === 0)).toBe(true);
+    expect(await pull(dst)).toEqual(before);
+    await src.close();
+    await dst.close();
+  });
+
+  it("lets new rows get ids past the copied ones", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    await importRows(dst, await pull(src));
+    const [s] = await dst.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('later.test', 'llms', 'https://later.test') RETURNING id`;
+    const [max] = await src.sql<{ m: number }>`SELECT max(id)::int AS m FROM sites`;
+    expect(s.id).toBeGreaterThan(max.m);
+    await src.close();
+    await dst.close();
+  });
+
+  it("refuses when the target already holds a scan newer than the export, and changes nothing", async () => {
+    const src = await filled();
+    const dst = await filled();
+    await dst.sql`UPDATE scans SET started = NOW() + INTERVAL '1 day'`;
+    const before = await manifest(dst);
+    await expect(importRows(dst, await pull(src))).rejects.toMatchObject({ status: 409 });
+    expect(await manifest(dst)).toEqual(before);
+    await src.close();
+    await dst.close();
+  });
+
+  it("refuses when an id in the target belongs to a different site", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    await dst.sql`INSERT INTO sites (domain, source, base_url) VALUES ('other.test', 'llms', 'https://other.test')`;
+    await expect(importRows(dst, await pull(src))).rejects.toMatchObject({ status: 409 });
+    await src.close();
+    await dst.close();
+  });
+
+  it("rolls back the whole request when one row is refused", async () => {
+    const src = await filled();
+    const dst = await testDb();
+    const payload = await pull(src);
+    payload.tables.pairs = [{ ...payload.tables.pairs[0], fact_a: 99999 }];
+    await expect(importRows(dst, payload)).rejects.toMatchObject({ status: 422 });
+    expect((await manifest(dst)).tables.sites).toBe(0);
+    await src.close();
+    await dst.close();
+  });
+
+  it("does not move visitor data", () => {
+    expect(TABLES.map((t) => t.name)).not.toContain("plays");
+    expect(TABLES.map((t) => t.name)).not.toContain("flags");
+    expect(TABLES.map((t) => t.name)).not.toContain("budget");
   });
 });
