@@ -1,0 +1,97 @@
+---
+import "@fontsource/instrument-sans/latin-400.css";
+import "@fontsource/instrument-sans/latin-500.css";
+import "@fontsource/instrument-sans/latin-600.css";
+import "@fontsource/instrument-serif/latin-400.css";
+import "@fontsource/instrument-serif/latin-400-italic.css";
+import "@fontsource/jetbrains-mono/latin-400.css";
+import "@fontsource/jetbrains-mono/latin-500.css";
+import "../styles/tokens.css";
+import "../styles/base.css";
+import "../styles/ui.css";
+
+interface Props {
+  title?: string;
+  description?: string;
+  current?: "play" | "check" | "census" | "";
+}
+
+const { title, description, current = "" } = Astro.props;
+const pageTitle = title ? `${title} · Two Truths` : "Two Truths";
+const metaDescription =
+  description ??
+  "Two Truths finds the places where your docs give two different answers to the same question, so your readers and the AI agents reading your docs stop getting the wrong one.";
+const nav = [
+  { key: "play", href: "/app/play", label: "Play" },
+  { key: "check", href: "/app/check", label: "Check your docs" },
+  { key: "census", href: "/app/census", label: "Census" },
+];
+const themes = [
+  { key: "midnight", label: "Midnight" },
+  { key: "paper", label: "Paper" },
+  { key: "terminal", label: "Terminal" },
+];
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={metaDescription} />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0b0f'/%3E%3Crect x='8' y='9' width='6' height='14' rx='2' fill='%23ffb224'/%3E%3Crect x='18' y='9' width='6' height='14' rx='2' fill='%23ededf0' opacity='.55'/%3E%3C/svg%3E" />
+    <script is:inline>
+      (function () {
+        var d = document.documentElement;
+        try {
+          var t = localStorage.getItem("tt-theme");
+          if (t === "paper" || t === "terminal" || t === "midnight") d.setAttribute("data-theme", t);
+        } catch (e) {}
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          d.classList.add("js");
+          setTimeout(function () { d.classList.remove("js"); }, 4000);
+        }
+      })();
+    </script>
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap">
+        <a class="wordmark" href="/" aria-label="Two Truths, home">
+          <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+            <rect x="3" y="4" width="6" height="14" rx="2" fill="var(--accent)" />
+            <rect x="13" y="4" width="6" height="14" rx="2" fill="var(--text)" opacity="0.55" />
+          </svg>
+          Two Truths
+        </a>
+        <nav class="main-nav" aria-label="Main">
+          {nav.map((n) => (
+            <a href={n.href} aria-current={current === n.key ? "page" : undefined}>{n.label}</a>
+          ))}
+        </nav>
+        <div class="theme-switch" role="group" aria-label="Colour theme">
+          {themes.map((t) => (
+            <button type="button" data-theme-set={t.key} aria-pressed={t.key === "midnight" ? "true" : "false"} title={t.label}>
+              <span class="swatch" data-for={t.key}></span><span class="label">{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </header>
+    <main id="main">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <p class="privacy"><strong>Privacy.</strong> No account and no personal data. We store the docs pages we read, the facts pulled from them, and anonymous game results (the card and the pick, nothing else).</p>
+        <p>Company names appear as text only. Quotes are short, word for word, and link to the live page.</p>
+      </div>
+    </footer>
+    <script>
+      import "../scripts/ui";
+    </script>
+  </body>
+</html>
