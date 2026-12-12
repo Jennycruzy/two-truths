@@ -1,0 +1,48 @@
+{
+ "name": "posthog-start",
+ "url": "https://posthog.com/docs/product-analytics/start-here",
+ "sha": "a66582e549290be4872d92101d2db46652499db23f4a341e414b4e36edd05490",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:07.236Z",
+ "entries": {
+  "f5325564d0ced117804e736da30c8ec8": [],
+  "f5325564d0ced117804e736da30c8ec8:follow-up": [],
+  "e1d11bc70c39e9b2021a86039c876b90": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "free event allowance",
+    "scope": "",
+    "value": "1 million",
+    "unit": "events per month",
+    "quote": "First 1 million events per month are free"
+   }
+  ],
+  "b46758c5ec3e6e9b934e9f745eb8ec50": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "usage-based price",
+    "scope": "events above 1 million per month",
+    "value": "$0.000015",
+    "unit": "per event",
+    "quote": "Above 1 million we have usage-based pricing at $0.000015/event with discounts"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 3,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2086,
+  "tokensOut": 721,
+  "factsReturned": 2,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 1,
+  "followUpFacts": 0
+ }
+}

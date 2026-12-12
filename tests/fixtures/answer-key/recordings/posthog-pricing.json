@@ -1,0 +1,98 @@
+{
+ "name": "posthog-pricing",
+ "url": "https://posthog.com/docs/product-analytics/pricing",
+ "sha": "e0ef1986049e19b3c6f748b1ca287a7609a93ebabfc7a901ad0ecbc660d883c0",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:14.250Z",
+ "entries": {
+  "1ba204d7bfaebbb9189048cde24b460a": [],
+  "1ba204d7bfaebbb9189048cde24b460a:follow-up": [],
+  "ea39ca1a75589fc1e2984ff81d331049": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "free events included",
+    "scope": "",
+    "value": "1,000,000",
+    "unit": "events per month",
+    "quote": "The first 1,000,000 events each month are free."
+   }
+  ],
+  "c5bc73b5668a0bd7ff5bd1c80ea4f4d5": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "price per event",
+    "scope": "monthly volume 1,000,001 – 2,000,000",
+    "value": "$0.00005",
+    "unit": "per event",
+    "quote": "1,000,001 – 2,000,000 | $0.00005"
+   }
+  ],
+  "817d5f20d45f20e9d008fa32974e846a": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "price per event",
+    "scope": "monthly volume 2,000,001 – 15,000,000",
+    "value": "$0.0000343",
+    "unit": "per event",
+    "quote": "2,000,001 – 15,000,000 | $0.0000343"
+   }
+  ],
+  "e52c2c68b47ff305e2e6c56dd6eaba19": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "price per event",
+    "scope": "monthly volume 15,000,001 – 50,000,000",
+    "value": "$0.0000295",
+    "unit": "per event",
+    "quote": "15,000,001 – 50,000,000 | $0.0000295"
+   }
+  ],
+  "3371bbc43b318cd490e917e667f7ecb4": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "price per event",
+    "scope": "monthly volume 50,000,001 – 100,000,000",
+    "value": "$0.0000218",
+    "unit": "per event",
+    "quote": "50,000,001 – 100,000,000 | $0.0000218"
+   }
+  ],
+  "d00ce324c281842705bad231ee9b8786": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "price per event",
+    "scope": "monthly volume 100,000,001 – 250,000,000",
+    "value": "$0.000015",
+    "unit": "per event",
+    "quote": "100,000,001 – 250,000,000 | $0.000015"
+   }
+  ],
+  "c0f69ed1937b278658295fe338394046": [
+   {
+    "subject": "Product Analytics",
+    "attribute": "price per event",
+    "scope": "monthly volume above 250,000,000",
+    "value": "$0.000009",
+    "unit": "per event",
+    "quote": "Above 250,000,000 | $0.000009"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 8,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2344,
+  "tokensOut": 1497,
+  "factsReturned": 7,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 1,
+  "followUpFacts": 0
+ }
+}

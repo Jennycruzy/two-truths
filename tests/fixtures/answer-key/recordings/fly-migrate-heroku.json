@@ -1,0 +1,306 @@
+{
+ "name": "fly-migrate-heroku",
+ "url": "https://fly.io/docs/elixir/getting-started/migrate-from-heroku/",
+ "sha": "6861f95b5fdc31cd83cd41001a06a8d3858d3a679b26c86337f324769f2ec44c",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:58:13.929Z",
+ "entries": {
+  "d94345031172e17e178e20d90b187d1d": [
+   {
+    "subject": "Heroku App Dyno",
+    "attribute": "memory",
+    "scope": "Small Elixir apps, Heroku",
+    "value": "512",
+    "unit": "MB",
+    "quote": "App Dyno | 512MB RAM | $7/mo"
+   },
+   {
+    "subject": "Heroku App Dyno",
+    "attribute": "price",
+    "scope": "Small Elixir apps, Heroku",
+    "value": "$7",
+    "unit": "per month",
+    "quote": "App Dyno | 512MB RAM | $7/mo"
+   }
+  ],
+  "b78d19dcf7946ebffd3e19d6ff4c95be": [
+   {
+    "subject": "Heroku Database",
+    "attribute": "row capacity",
+    "scope": "Small Elixir apps, Heroku",
+    "value": "10,000,000",
+    "unit": "rows",
+    "quote": "Database | 10,000,000 rows | $9/mo"
+   },
+   {
+    "subject": "Heroku Database",
+    "attribute": "price",
+    "scope": "Small Elixir apps, Heroku",
+    "value": "$9",
+    "unit": "per month",
+    "quote": "Database | 10,000,000 rows | $9/mo"
+   }
+  ],
+  "e740ec97a6291630448c82a3e46bd141": [
+   {
+    "subject": "Heroku small Elixir app setup",
+    "attribute": "estimated monthly cost",
+    "scope": "Small Elixir apps, Heroku",
+    "value": "$16",
+    "unit": "per month",
+    "quote": "Estimated cost |  | $16/mo"
+   }
+  ],
+  "8167df0a13c9a9403ce003304094a7bf": [
+   {
+    "subject": "Fly.io App Server",
+    "attribute": "memory",
+    "scope": "Small Elixir apps, Fly.io",
+    "value": "1",
+    "unit": "GB",
+    "quote": "App Server | 1GB RAM | ~$6.70/mo"
+   },
+   {
+    "subject": "Fly.io App Server",
+    "attribute": "price",
+    "scope": "Small Elixir apps, Fly.io",
+    "value": "~$6.70",
+    "unit": "per month",
+    "quote": "App Server | 1GB RAM | ~$6.70/mo"
+   }
+  ],
+  "9e355df238f23040cbebc4437421bf45": [
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "memory",
+    "scope": "Small Elixir apps, Fly.io",
+    "value": "256",
+    "unit": "MB",
+    "quote": "Database Server | 256MB RAM / 10Gb disk | ~$3.44/mo"
+   },
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "disk size",
+    "scope": "Small Elixir apps, Fly.io",
+    "value": "10",
+    "unit": "Gb",
+    "quote": "Database Server | 256MB RAM / 10Gb disk | ~$3.44/mo"
+   },
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "price",
+    "scope": "Small Elixir apps, Fly.io",
+    "value": "~$3.44",
+    "unit": "per month",
+    "quote": "Database Server | 256MB RAM / 10Gb disk | ~$3.44/mo"
+   }
+  ],
+  "44709734eacf5fa1fb1e7451ade727d6": [
+   {
+    "subject": "Fly.io small Elixir app setup",
+    "attribute": "estimated monthly cost",
+    "scope": "Small Elixir apps, Fly.io",
+    "value": "~$9.14",
+    "unit": "per month",
+    "quote": "Estimated cost |  | ~$9.14/mo"
+   }
+  ],
+  "532bda095daf70ad1951cd22498ca4f4": [
+   {
+    "subject": "Heroku App Dyno",
+    "attribute": "memory",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "2.5",
+    "unit": "GB",
+    "quote": "App Dyno | 2.5GB RAM | $250/mo | 8 | $2,000/mo"
+   },
+   {
+    "subject": "Heroku App Dyno",
+    "attribute": "price",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "$250",
+    "unit": "per month",
+    "quote": "App Dyno | 2.5GB RAM | $250/mo | 8 | $2,000/mo"
+   },
+   {
+    "subject": "Heroku App Dyno",
+    "attribute": "quantity",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "8",
+    "unit": "dynos",
+    "quote": "App Dyno | 2.5GB RAM | $250/mo | 8 | $2,000/mo"
+   },
+   {
+    "subject": "Heroku App Dyno",
+    "attribute": "total price",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "$2,000",
+    "unit": "per month",
+    "quote": "App Dyno | 2.5GB RAM | $250/mo | 8 | $2,000/mo"
+   }
+  ],
+  "d64512728e37a0d75d9722b108dffa1b": [
+   {
+    "subject": "Heroku Database",
+    "attribute": "memory",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "61",
+    "unit": "GB",
+    "quote": "Database | 61GB RAM / 1TB disk | $2,500/mo | 1 | $2,500/mo"
+   },
+   {
+    "subject": "Heroku Database",
+    "attribute": "disk size",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "1",
+    "unit": "TB",
+    "quote": "Database | 61GB RAM / 1TB disk | $2,500/mo | 1 | $2,500/mo"
+   },
+   {
+    "subject": "Heroku Database",
+    "attribute": "price",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "$2,500",
+    "unit": "per month",
+    "quote": "Database | 61GB RAM / 1TB disk | $2,500/mo | 1 | $2,500/mo"
+   },
+   {
+    "subject": "Heroku Database",
+    "attribute": "quantity",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "1",
+    "unit": "databases",
+    "quote": "Database | 61GB RAM / 1TB disk | $2,500/mo | 1 | $2,500/mo"
+   },
+   {
+    "subject": "Heroku Database",
+    "attribute": "total price",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "$2,500",
+    "unit": "per month",
+    "quote": "Database | 61GB RAM / 1TB disk | $2,500/mo | 1 | $2,500/mo"
+   }
+  ],
+  "6829d574ca54c0fa3ffdd739cd2a9202": [
+   {
+    "subject": "Heroku medium Elixir app setup",
+    "attribute": "estimated monthly cost",
+    "scope": "Medium Elixir apps, Heroku",
+    "value": "$4,500",
+    "unit": "per month",
+    "quote": "Estimated cost |  |  |  | $4,500/mo"
+   }
+  ],
+  "5db5cee05351dbd7532744da1dc15939": [
+   {
+    "subject": "Fly.io App Server",
+    "attribute": "memory",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "4",
+    "unit": "GB",
+    "quote": "App Server | 4GB RAM / 2X CPU | ~$66.00/mo | 8 | ~$528/mo"
+   },
+   {
+    "subject": "Fly.io App Server",
+    "attribute": "cpu",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "2X",
+    "unit": "CPU",
+    "quote": "App Server | 4GB RAM / 2X CPU | ~$66.00/mo | 8 | ~$528/mo"
+   },
+   {
+    "subject": "Fly.io App Server",
+    "attribute": "price",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "~$66.00",
+    "unit": "per month",
+    "quote": "App Server | 4GB RAM / 2X CPU | ~$66.00/mo | 8 | ~$528/mo"
+   },
+   {
+    "subject": "Fly.io App Server",
+    "attribute": "quantity",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "8",
+    "unit": "servers",
+    "quote": "App Server | 4GB RAM / 2X CPU | ~$66.00/mo | 8 | ~$528/mo"
+   },
+   {
+    "subject": "Fly.io App Server",
+    "attribute": "total price",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "~$528",
+    "unit": "per month",
+    "quote": "App Server | 4GB RAM / 2X CPU | ~$66.00/mo | 8 | ~$528/mo"
+   }
+  ],
+  "02e05c1d29db2690da3bc6f7a32dfd81": [
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "memory",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "64",
+    "unit": "GB",
+    "quote": "Database Server | 64GB RAM / 500GB disk | ~$633/mo | 2 | ~$1,266/mo"
+   },
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "disk size",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "500",
+    "unit": "GB",
+    "quote": "Database Server | 64GB RAM / 500GB disk | ~$633/mo | 2 | ~$1,266/mo"
+   },
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "price",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "~$633",
+    "unit": "per month",
+    "quote": "Database Server | 64GB RAM / 500GB disk | ~$633/mo | 2 | ~$1,266/mo"
+   },
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "quantity",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "2",
+    "unit": "servers",
+    "quote": "Database Server | 64GB RAM / 500GB disk | ~$633/mo | 2 | ~$1,266/mo"
+   },
+   {
+    "subject": "Fly.io Database Server",
+    "attribute": "total price",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "~$1,266",
+    "unit": "per month",
+    "quote": "Database Server | 64GB RAM / 500GB disk | ~$633/mo | 2 | ~$1,266/mo"
+   }
+  ],
+  "ca0ec7ddd2dc1ee51fa9e8aeda90f3c4": [
+   {
+    "subject": "Fly.io medium Elixir app setup",
+    "attribute": "estimated monthly cost",
+    "scope": "Medium Elixir apps, Fly.io",
+    "value": "~$1,762",
+    "unit": "per month",
+    "quote": "Estimated cost |  |  |  | ~$1,762/mo"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 12,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1983,
+  "tokensOut": 4702,
+  "factsReturned": 32,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

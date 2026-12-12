@@ -1,0 +1,214 @@
+{
+ "name": "rw-pricing",
+ "url": "https://railway.com/pricing",
+ "sha": "373de23b99f8953b9dad050ea5d78f3f68193ba4c9870c103a897dcbe574f49b",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:57:45.223Z",
+ "entries": {
+  "41f5803e622d03f7d6f4d253eebe7202": [
+   {
+    "subject": "replicas",
+    "attribute": "maximum replicas per service",
+    "scope": "",
+    "value": "5",
+    "unit": "replicas",
+    "quote": "Up to 5 replicas, at 8 vCPU / 8 GB RAM per replica"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "vCPU per replica",
+    "scope": "",
+    "value": "8",
+    "unit": "vCPU",
+    "quote": "Up to 5 replicas, at 8 vCPU / 8 GB RAM per replica"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "RAM per replica",
+    "scope": "",
+    "value": "8",
+    "unit": "GB",
+    "quote": "Up to 5 replicas, at 8 vCPU / 8 GB RAM per replica"
+   }
+  ],
+  "d1fec7b82b3f3b645e4101ca8c72eac4": [
+   {
+    "subject": "logs",
+    "attribute": "log history retention",
+    "scope": "",
+    "value": "7",
+    "unit": "days",
+    "quote": "7-Day Log History"
+   }
+  ],
+  "403a21d38c10328a1e73f9275cd1dce5": [
+   {
+    "subject": "replicas",
+    "attribute": "maximum replicas per service",
+    "scope": "",
+    "value": "42",
+    "unit": "replicas",
+    "quote": "Up to 42 replicas, at 24 vCPU / 24 GB RAM per replica"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "vCPU per replica",
+    "scope": "",
+    "value": "24",
+    "unit": "vCPU",
+    "quote": "Up to 42 replicas, at 24 vCPU / 24 GB RAM per replica"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "RAM per replica",
+    "scope": "",
+    "value": "24",
+    "unit": "GB",
+    "quote": "Up to 42 replicas, at 24 vCPU / 24 GB RAM per replica"
+   }
+  ],
+  "096e702eb2f16d564ac16d940bb55ff7": [
+   {
+    "subject": "logs",
+    "attribute": "log history retention",
+    "scope": "",
+    "value": "30",
+    "unit": "days",
+    "quote": "30-Day Log History"
+   }
+  ],
+  "9bcd21bdac4b7941977cdfa20d16ff68": [
+   {
+    "subject": "logs",
+    "attribute": "log history retention",
+    "scope": "",
+    "value": "90",
+    "unit": "days",
+    "quote": "90-Day Log History"
+   }
+  ],
+  "9845b1008df8493707fc707dcd821bde": [
+   {
+    "subject": "audit logs",
+    "attribute": "audit log retention",
+    "scope": "",
+    "value": "18",
+    "unit": "months",
+    "quote": "18-Month Audit Log Retention"
+   }
+  ],
+  "5fb81f079176cf8e4256e09e380d8db3": [
+   {
+    "subject": "replicas",
+    "attribute": "maximum replicas per service",
+    "scope": "",
+    "value": "50",
+    "unit": "replicas",
+    "quote": "Up to 50 replicas, at 48 vCPU / 48 GB RAM per service"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "vCPU per service",
+    "scope": "",
+    "value": "48",
+    "unit": "vCPU",
+    "quote": "Up to 50 replicas, at 48 vCPU / 48 GB RAM per service"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "RAM per service",
+    "scope": "",
+    "value": "48",
+    "unit": "GB",
+    "quote": "Up to 50 replicas, at 48 vCPU / 48 GB RAM per service"
+   }
+  ],
+  "78babf6e699999cc46ac9d8a6b87c697": [
+   {
+    "subject": "replicas",
+    "attribute": "replicas per service",
+    "scope": "column 1",
+    "value": "6",
+    "unit": "replicas",
+    "quote": "Replicas per service1Up to 6Up to 42Highest compute limits"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "replicas per service",
+    "scope": "column 2",
+    "value": "42",
+    "unit": "replicas",
+    "quote": "Replicas per service1Up to 6Up to 42Highest compute limits"
+   }
+  ],
+  "3a1802382e121a3cb3a364dffaad5843": [
+   {
+    "subject": "logs",
+    "attribute": "log retention",
+    "scope": "column 1",
+    "value": "3",
+    "unit": "days",
+    "quote": "Log retention3 days7 days30 days90 days"
+   },
+   {
+    "subject": "logs",
+    "attribute": "log retention",
+    "scope": "column 2",
+    "value": "7",
+    "unit": "days",
+    "quote": "Log retention3 days7 days30 days90 days"
+   },
+   {
+    "subject": "logs",
+    "attribute": "log retention",
+    "scope": "column 3",
+    "value": "30",
+    "unit": "days",
+    "quote": "Log retention3 days7 days30 days90 days"
+   },
+   {
+    "subject": "logs",
+    "attribute": "log retention",
+    "scope": "column 4",
+    "value": "90",
+    "unit": "days",
+    "quote": "Log retention3 days7 days30 days90 days"
+   }
+  ],
+  "8a4beb833454c34b0f9de44ca847aeb2": [
+   {
+    "subject": "replicas",
+    "attribute": "vCPU per replica",
+    "scope": "",
+    "value": "48",
+    "unit": "vCPU",
+    "quote": "services with 48vCPU/48GB RAM per replica"
+   },
+   {
+    "subject": "replicas",
+    "attribute": "RAM per replica",
+    "scope": "",
+    "value": "48",
+    "unit": "GB",
+    "quote": "services with 48vCPU/48GB RAM per replica"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 10,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1750,
+  "tokensOut": 2346,
+  "factsReturned": 21,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

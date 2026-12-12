@@ -1,0 +1,76 @@
+{
+ "name": "gh-search",
+ "url": "https://docs.github.com/en/rest/search/search",
+ "sha": "7070e10f98fb03cf7374406be4bbf2cd72b3c306993aa5ce34500aa85e9cc7ff",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:28.706Z",
+ "entries": {
+  "6f7071c23f81cfa9ab7b42a87e6ea6c2": [
+   {
+    "subject": "search endpoints",
+    "attribute": "rate limit",
+    "scope": "Authenticated requests",
+    "value": "30",
+    "unit": "requests per minute",
+    "quote": "you can make up to 30 requests per minute for all search endpoints except for the Search code endpoint"
+   }
+  ],
+  "0531bb7c4a1cece0b44f34c5eee1549a": [
+   {
+    "subject": "Search code endpoint",
+    "attribute": "rate limit",
+    "scope": "Authenticated requests",
+    "value": "9",
+    "unit": "requests per minute",
+    "quote": "limits you to 9 requests per minute"
+   }
+  ],
+  "2fad13bf5cd52d7e7606e40f61859bc6": [
+   {
+    "subject": "search endpoints",
+    "attribute": "rate limit",
+    "scope": "Unauthenticated requests",
+    "value": "10",
+    "unit": "requests per minute",
+    "quote": "the rate limit allows you to make up to 10 requests per minute"
+   }
+  ],
+  "c31dd10ca9458348a34c333740c67126": [
+   {
+    "subject": "Search code endpoint",
+    "attribute": "rate limit",
+    "scope": "Authenticated requests",
+    "value": "10",
+    "unit": "requests per minute",
+    "quote": "limits you to 10 requests per minute"
+   }
+  ],
+  "4a351ab4694efcbb4d523928e488a138": [
+   {
+    "subject": "semantic and hybrid issue search",
+    "attribute": "rate limit",
+    "scope": "Authenticated requests",
+    "value": "10",
+    "unit": "requests per minute",
+    "quote": "Semantic and hybrid search require authentication and are rate limited to 10 requests per minute"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 5,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1328,
+  "tokensOut": 900,
+  "factsReturned": 5,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

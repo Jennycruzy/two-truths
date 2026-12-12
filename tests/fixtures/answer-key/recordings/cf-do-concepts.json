@@ -1,0 +1,54 @@
+{
+ "name": "cf-do-concepts",
+ "url": "https://developers.cloudflare.com/durable-objects/concepts/what-are-durable-objects/",
+ "sha": "976beb9bd094442554a20edf673d0740e89926743789f42a11731f3548b6afca",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:56:21.163Z",
+ "entries": {
+  "ce044da594493618f37b747b279b21c4": [
+   {
+    "subject": "Durable Objects",
+    "attribute": "storage per Durable Object",
+    "scope": "",
+    "value": "10",
+    "unit": "GB",
+    "quote": "storage (up to 10 GB 1 )"
+   }
+  ],
+  "7028b93bb6b516bce8ce3e5201c39ed5": [
+   {
+    "subject": "Durable Objects",
+    "attribute": "storage per Durable Object",
+    "scope": "with SQLite",
+    "value": "1",
+    "unit": "GB",
+    "quote": "Storage per Durable Object with SQLite is currently 1 GB."
+   },
+   {
+    "subject": "Durable Objects",
+    "attribute": "storage per Durable Object",
+    "scope": "general availability, with SQLite",
+    "value": "10",
+    "unit": "GB",
+    "quote": "This will be raised to 10 GB for general availability."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 2,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1061,
+  "tokensOut": 679,
+  "factsReturned": 3,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

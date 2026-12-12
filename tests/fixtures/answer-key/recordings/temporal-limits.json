@@ -1,0 +1,76 @@
+{
+ "name": "temporal-limits",
+ "url": "https://docs.temporal.io/evaluate/cloud/limits",
+ "sha": "41614c73339869a780ab47d40db048190158f8e51361e0ecc5910f26018a95c4",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:23.804Z",
+ "entries": {
+  "b4cd9f017526365d62b6f522ce422191": [
+   {
+    "subject": "Namespaces",
+    "attribute": "default namespace limit",
+    "scope": "account level",
+    "value": "10",
+    "unit": "Namespaces",
+    "quote": "Default limit: 10 Namespaces"
+   }
+  ],
+  "08fcc5bf1ca0f355b19fb665d30a5a74": [
+   {
+    "subject": "Namespaces and Project-scoped Service accounts",
+    "attribute": "default limit",
+    "scope": "project level",
+    "value": "10",
+    "unit": "",
+    "quote": "Default: 10"
+   }
+  ],
+  "d6a0472d200ccde4911d81681973897a": [
+   {
+    "subject": "Namespace",
+    "attribute": "default retention period",
+    "scope": "",
+    "value": "30",
+    "unit": "days",
+    "quote": "Temporal Cloud sets the default Retention Period to 30 days."
+   }
+  ],
+  "c98cff7a4f2558b15396c8a0dfe66ee6": [
+   {
+    "subject": "Namespace",
+    "attribute": "retention period range",
+    "scope": "",
+    "value": "1-90",
+    "unit": "days",
+    "quote": "You can set the Retention Period between 1 and 90 days."
+   }
+  ],
+  "bb118ea701bc7614d23a8f253019ae64": [
+   {
+    "subject": "Nexus Endpoint",
+    "attribute": "maximum caller Namespaces in Access Policy",
+    "scope": "default",
+    "value": "1,000",
+    "unit": "caller Namespaces",
+    "quote": "By default, a single Nexus Endpoint can have a maximum of 1,000 caller Namespaces in its Access Policy"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 5,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1172,
+  "tokensOut": 777,
+  "factsReturned": 5,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

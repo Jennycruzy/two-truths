@@ -1,0 +1,114 @@
+{
+ "name": "prisma-vercel",
+ "url": "https://www.prisma.io/docs/guides/integrations/vercel-deployment",
+ "sha": "9f9f2c473e67daf60e93e403d9c2ad4c5f4af6f9cd0b64b4e95d39ae8a7d8a4e",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:58:30.924Z",
+ "entries": {
+  "4fe7c1dcce2689943870695c4e91d768": [
+   {
+    "subject": "databases",
+    "attribute": "database creation limit per account",
+    "scope": "Free plan",
+    "value": "5",
+    "unit": "databases per account",
+    "quote": "every new partner is on our free plan which limited to 5 dbs per account"
+   }
+  ],
+  "102226730330ea2e4baa1f1eb99ae8e6": [
+   {
+    "subject": "databases",
+    "attribute": "databases included",
+    "scope": "Free plan",
+    "value": "50",
+    "unit": "databases",
+    "quote": "The Free plan now includes 50 databases, and paid plans (Starter, Pro, Business) each include 1,000 databases."
+   },
+   {
+    "subject": "databases",
+    "attribute": "databases included",
+    "scope": "Paid plans (Starter, Pro, Business)",
+    "value": "1,000",
+    "unit": "databases",
+    "quote": "The Free plan now includes 50 databases, and paid plans (Starter, Pro, Business) each include 1,000 databases."
+   }
+  ],
+  "baa395c48254b4a7cf5a1746d70b711d": [
+   {
+    "subject": "databases",
+    "attribute": "database limit",
+    "scope": "free",
+    "value": "50",
+    "unit": "databases",
+    "quote": "free - Limited to 50 databases, suitable for development"
+   }
+  ],
+  "8479e79034a94adda8ebf4d47200def4": [],
+  "8479e79034a94adda8ebf4d47200def4:follow-up": [],
+  "711a8dde449d88cd3d2286f6b4eb40ba": [
+   {
+    "subject": "transfer codes",
+    "attribute": "validity period",
+    "scope": "",
+    "value": "24",
+    "unit": "hours",
+    "quote": "Transfer codes are valid for 24 hours"
+   }
+  ],
+  "b4f5b85f186fcc7347e4c550186ad533": [
+   {
+    "subject": "transfer code",
+    "attribute": "validity period",
+    "scope": "",
+    "value": "24",
+    "unit": "hours",
+    "quote": "code: The transfer code from Step 6 (valid 24 hours)"
+   }
+  ],
+  "0021dbe43891e19d930ed6aa77d66440": [
+   {
+    "subject": "databases",
+    "attribute": "databases included",
+    "scope": "Prisma Postgres Free plan",
+    "value": "50",
+    "unit": "databases per account",
+    "quote": "The Prisma Postgres Free plan includes 50 databases per account, and paid plans (Starter, Pro, Business) each include 1,000."
+   },
+   {
+    "subject": "databases",
+    "attribute": "databases included",
+    "scope": "Paid plans (Starter, Pro, Business)",
+    "value": "1,000",
+    "unit": "databases",
+    "quote": "The Prisma Postgres Free plan includes 50 databases per account, and paid plans (Starter, Pro, Business) each include 1,000."
+   }
+  ],
+  "bbd596fe2c9003d5a3c7aeaeffe7dc0c": [
+   {
+    "subject": "claim codes",
+    "attribute": "validity period",
+    "scope": "",
+    "value": "24",
+    "unit": "hours",
+    "quote": "Claim codes are valid for 24 hours."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 8,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2921,
+  "tokensOut": 1556,
+  "factsReturned": 9,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 1,
+  "followUpFacts": 0
+ }
+}

@@ -1,0 +1,114 @@
+{
+ "name": "cf-r2-limits",
+ "url": "https://developers.cloudflare.com/r2/platform/limits/",
+ "sha": "a9fdbb73a012a26788a378436e1388967820558add15ac8033687de08978d6ba",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:57:00.194Z",
+ "entries": {
+  "552f08fc5c895bc9a6f751c811a701fa": [
+   {
+    "subject": "R2 buckets",
+    "attribute": "data storage per bucket",
+    "scope": "",
+    "value": "Unlimited",
+    "unit": "",
+    "quote": "Data storage per bucket | Unlimited"
+   }
+  ],
+  "72e20b86db96bc19a61ffb230e04cbfa": [
+   {
+    "subject": "R2 buckets",
+    "attribute": "objects per bucket",
+    "scope": "",
+    "value": "Unlimited",
+    "unit": "",
+    "quote": "Number of objects per bucket | Unlimited"
+   }
+  ],
+  "bd1be4b41cf6d50582186e048515340f": [
+   {
+    "subject": "R2 buckets",
+    "attribute": "maximum number of buckets per account",
+    "scope": "",
+    "value": "Unlimited",
+    "unit": "",
+    "quote": "Unlimited, with a default limit of 100,000. Each bucket above 100,000 costs $0.10 per month."
+   },
+   {
+    "subject": "R2 buckets",
+    "attribute": "default bucket limit per account",
+    "scope": "",
+    "value": "100,000",
+    "unit": "buckets",
+    "quote": "Unlimited, with a default limit of 100,000. Each bucket above 100,000 costs $0.10 per month."
+   },
+   {
+    "subject": "R2 buckets",
+    "attribute": "price per bucket above the default limit",
+    "scope": "",
+    "value": "$0.10",
+    "unit": "per month",
+    "quote": "Unlimited, with a default limit of 100,000. Each bucket above 100,000 costs $0.10 per month."
+   }
+  ],
+  "395f9ab0bd236880bcc4cdcdc0a9a414": [
+   {
+    "subject": "R2 buckets",
+    "attribute": "maximum rate of bucket management operations per bucket",
+    "scope": "",
+    "value": "50",
+    "unit": "per second",
+    "quote": "Maximum rate of bucket management operations per bucket 1 | 50 per second"
+   }
+  ],
+  "9f55f45f0b8b15dc938afc97a8d221bf": [
+   {
+    "subject": "R2 objects",
+    "attribute": "object size",
+    "scope": "",
+    "value": "5",
+    "unit": "TiB per object",
+    "quote": "Object size | 5 TiB per object 2"
+   }
+  ],
+  "357aa52cc80acf284af56601a680e2ad": [],
+  "7dd190939be757220bfcd04ad25142be": [],
+  "6f615965562780d0e15c66d6f368d092": [
+   {
+    "subject": "R2 objects",
+    "attribute": "object size limit",
+    "scope": "",
+    "value": "4.995",
+    "unit": "TiB",
+    "quote": "The object size limit is 5 GiB less than 5 TiB, so 4.995 TiB."
+   }
+  ],
+  "6f615965562780d0e15c66d6f368d092:follow-up": [
+   {
+    "subject": "R2 objects",
+    "attribute": "maximum object size",
+    "scope": "",
+    "value": "4.995",
+    "unit": "TiB",
+    "quote": "The object size limit is 5 GiB less than 5 TiB, so 4.995 TiB."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 8,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2421,
+  "tokensOut": 2603,
+  "factsReturned": 9,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 1,
+  "followUpFacts": 1
+ }
+}

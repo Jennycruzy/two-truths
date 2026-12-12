@@ -1,0 +1,114 @@
+{
+ "name": "cf-agents-limits",
+ "url": "https://developers.cloudflare.com/agents/platform/limits/",
+ "sha": "f389a67c2bad67e9d41becf514c19df3250496776d9290ca8a5378ebce7317a9",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:56:03.842Z",
+ "entries": {
+  "7471e7325c8e18e9a14f9a2b3c87c8de": [
+   {
+    "subject": "Agents",
+    "attribute": "maximum concurrent running Agents per account",
+    "scope": "",
+    "value": "Tens of millions+",
+    "unit": "",
+    "quote": "Max concurrent (running) Agents per account | Tens of millions+ 1"
+   }
+  ],
+  "078cbb5665b07a3af4f2f5308ea16bb8": [
+   {
+    "subject": "Agents",
+    "attribute": "maximum definitions per account",
+    "scope": "",
+    "value": "~250,000+",
+    "unit": "",
+    "quote": "Max definitions per account | \\~250,000+ 2"
+   }
+  ],
+  "20ba2f362fb19b7409d2e12979b22f70": [
+   {
+    "subject": "Agents",
+    "attribute": "maximum state stored per Agent",
+    "scope": "Workers Paid",
+    "value": "10",
+    "unit": "GB",
+    "quote": "Max state stored per unique Agent | 10 GB on Workers Paid. Refer to Durable Objects limits"
+   }
+  ],
+  "4905bca6ce57662a75cc0a61a47346e2": [
+   {
+    "subject": "Agents",
+    "attribute": "maximum size of one SQLite row or stored value",
+    "scope": "",
+    "value": "8",
+    "unit": "MB",
+    "quote": "Max size of one SQLite row or stored value | 8 MB"
+   }
+  ],
+  "0b7eae8af411292ec1b8a1c9cfd07f1f": [
+   {
+    "subject": "Agents",
+    "attribute": "maximum compute time per Agent",
+    "scope": "",
+    "value": "30",
+    "unit": "seconds",
+    "quote": "Max compute time per Agent | 30 seconds (refreshed per HTTP request / incoming WebSocket message) 3"
+   }
+  ],
+  "bff5863086804c25db877a3b131625e3": [
+   {
+    "subject": "Agents",
+    "attribute": "wall clock duration per step",
+    "scope": "",
+    "value": "Unlimited",
+    "unit": "",
+    "quote": "Duration (wall clock) per step 3 | Unlimited (for example, waiting on a database call or an LLM response)"
+   }
+  ],
+  "6705c92ffc135b502ede8abd3d0e314f": [
+   {
+    "subject": "scripts",
+    "attribute": "maximum scripts per account",
+    "scope": "",
+    "value": "500",
+    "unit": "scripts",
+    "quote": "You can deploy up to 500 scripts per account"
+   },
+   {
+    "subject": "scripts",
+    "attribute": "maximum script size",
+    "scope": "Workers Paid Plan",
+    "value": "10",
+    "unit": "MB",
+    "quote": "Each deployed script can be up to 10 MB on the Workers Paid Plan"
+   }
+  ],
+  "b8a0f2d4f045fc86c72de6fd00b6b5af": [
+   {
+    "subject": "Agents",
+    "attribute": "maximum compute time per Agent",
+    "scope": "",
+    "value": "30",
+    "unit": "seconds",
+    "quote": "Compute (CPU) time per Agent is limited to 30 seconds"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 8,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1407,
+  "tokensOut": 1847,
+  "factsReturned": 9,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

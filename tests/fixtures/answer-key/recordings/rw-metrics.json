@@ -1,0 +1,38 @@
+{
+ "name": "rw-metrics",
+ "url": "https://docs.railway.com/reference/metrics",
+ "sha": "37dc2f566aeb5478bb2e493e55062a676d37b5fba8c38bea506131ad4e2006e0",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:57:57.126Z",
+ "entries": {
+  "adc0071b5d3187fd833b731d2d30af79": [
+   {
+    "subject": "Metrics",
+    "attribute": "metrics data available",
+    "scope": "each project",
+    "value": "30",
+    "unit": "days",
+    "quote": "Up to 30 days of data is available for each project."
+   }
+  ],
+  "682d169ab385c95b315a11af986a5dea": [],
+  "682d169ab385c95b315a11af986a5dea:follow-up": []
+ },
+ "stats": {
+  "snippets": 2,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2046,
+  "tokensOut": 531,
+  "factsReturned": 1,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 1,
+  "followUpFacts": 0
+ }
+}

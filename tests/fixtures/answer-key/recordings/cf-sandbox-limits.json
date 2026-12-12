@@ -1,0 +1,46 @@
+{
+ "name": "cf-sandbox-limits",
+ "url": "https://developers.cloudflare.com/sandbox/sdk/platform/limits/",
+ "sha": "a7a71d4da3900f8909a131e535e9def1af155a61c567a3d4b4c06c7772d899fb",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:56:13.839Z",
+ "entries": {
+  "c1efd2a507965ea783c97bb111b8eea7": [
+   {
+    "subject": "Workers",
+    "attribute": "subrequests per request",
+    "scope": "Workers Free",
+    "value": "50",
+    "unit": "subrequests per request",
+    "quote": "Workers Free: 50 subrequests per request"
+   }
+  ],
+  "b8557f2363bde82d7908c469f03092c6": [
+   {
+    "subject": "Workers",
+    "attribute": "subrequests per request",
+    "scope": "Workers Paid",
+    "value": "1,000",
+    "unit": "subrequests per request",
+    "quote": "Workers Paid: 1,000 subrequests per request"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 2,
+  "cacheHits": 2,
+  "calls": 0,
+  "retries": 0,
+  "tokensIn": 0,
+  "tokensOut": 0,
+  "factsReturned": 2,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

@@ -1,0 +1,140 @@
+{
+ "name": "cf-vectorize-pricing",
+ "url": "https://developers.cloudflare.com/vectorize/platform/pricing/",
+ "sha": "f58d91e09638996f7915499a682b54d849550fffb2b6e43f351dec878f11bb0c",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:57:26.949Z",
+ "entries": {
+  "b609436532c85f51634f00dfd3acab3f": [
+   {
+    "subject": "Vectorize",
+    "attribute": "included indexes",
+    "scope": "Workers Paid plan",
+    "value": "50,000",
+    "unit": "indexes per account",
+    "quote": "The Workers Paid plan includes 50,000 indexes per account."
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price per additional index",
+    "scope": "Workers Paid plan",
+    "value": "$0.10",
+    "unit": "per month",
+    "quote": "Each additional index costs $0.10 per month."
+   }
+  ],
+  "7b880c94b1d6e08abcdf6a157e615bac": [
+   {
+    "subject": "Vectorize",
+    "attribute": "queried vector dimensions",
+    "scope": "Workers Free",
+    "value": "30 million",
+    "unit": "queried vector dimensions / month",
+    "quote": "Total queried vector dimensions | 30 million queried vector dimensions / month | First 50 million queried vector dimensions / month included + $0.01 per million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "included queried vector dimensions",
+    "scope": "Workers Paid",
+    "value": "50 million",
+    "unit": "queried vector dimensions / month",
+    "quote": "Total queried vector dimensions | 30 million queried vector dimensions / month | First 50 million queried vector dimensions / month included + $0.01 per million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price for queried vector dimensions above allocation",
+    "scope": "Workers Paid",
+    "value": "$0.01",
+    "unit": "per million queried vector dimensions",
+    "quote": "Total queried vector dimensions | 30 million queried vector dimensions / month | First 50 million queried vector dimensions / month included + $0.01 per million"
+   }
+  ],
+  "91e4104501d51db165351551a7b23832": [
+   {
+    "subject": "Vectorize",
+    "attribute": "stored vector dimensions",
+    "scope": "Workers Free",
+    "value": "5 million",
+    "unit": "stored vector dimensions",
+    "quote": "Total stored vector dimensions | 5 million stored vector dimensions | First 10 million stored vector dimensions + $0.05 per 100 million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "included stored vector dimensions",
+    "scope": "Workers Paid",
+    "value": "10 million",
+    "unit": "stored vector dimensions",
+    "quote": "Total stored vector dimensions | 5 million stored vector dimensions | First 10 million stored vector dimensions + $0.05 per 100 million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price for stored vector dimensions above allocation",
+    "scope": "Workers Paid",
+    "value": "$0.05",
+    "unit": "per 100 million stored vector dimensions",
+    "quote": "Total stored vector dimensions | 5 million stored vector dimensions | First 10 million stored vector dimensions + $0.05 per 100 million"
+   }
+  ],
+  "7fe9f878b07119282629c683f24dac87": [
+   {
+    "subject": "Vectorize",
+    "attribute": "indexes",
+    "scope": "Workers Free",
+    "value": "100",
+    "unit": "indexes",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "default index limit",
+    "scope": "Workers Paid",
+    "value": "50,000",
+    "unit": "indexes",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "included indexes",
+    "scope": "Workers Paid",
+    "value": "50,000",
+    "unit": "indexes",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price per additional index",
+    "scope": "Workers Paid",
+    "value": "$0.10",
+    "unit": "per additional index per month",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   }
+  ],
+  "0e5b498b8add247d06f91bd1315eceea": [
+   {
+    "subject": "Vectorize",
+    "attribute": "price per index above allocation",
+    "scope": "Workers Paid plan",
+    "value": "$0.10",
+    "unit": "per month",
+    "quote": "Each index above the Workers Paid allocation costs $0.10 per month."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 5,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1272,
+  "tokensOut": 2252,
+  "factsReturned": 13,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

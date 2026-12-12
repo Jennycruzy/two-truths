@@ -1,0 +1,62 @@
+{
+ "name": "temporal-features",
+ "url": "https://docs.temporal.io/evaluate/features/cloud-vs-self-hosted-features",
+ "sha": "f8c558656004647aa40e36ad1f0dae2e7b8d2fe15d47c307fdf2d2618741cd7b",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:19.308Z",
+ "entries": {
+  "5ae460215a103b20e41fd34f13819714": [
+   {
+    "subject": "Temporal",
+    "attribute": "namespaces per deployment",
+    "scope": "Temporal Cloud",
+    "value": "up to 100",
+    "unit": "Namespaces",
+    "quote": "Multi-tenant | ✅ Up to 100 Namespaces | ✅ Unlimited Namespaces"
+   },
+   {
+    "subject": "Temporal",
+    "attribute": "namespaces per deployment",
+    "scope": "Self-hosted",
+    "value": "unlimited",
+    "unit": "Namespaces",
+    "quote": "Multi-tenant | ✅ Up to 100 Namespaces | ✅ Unlimited Namespaces"
+   }
+  ],
+  "69b48c528235cbb64d014a2aa12ef4fe": [
+   {
+    "subject": "Temporal",
+    "attribute": "application state retention",
+    "scope": "Temporal Cloud",
+    "value": "30-90",
+    "unit": "days",
+    "quote": "Application state persistence | ✅ 30-90 day Retention | ✅ Unlimited"
+   },
+   {
+    "subject": "Temporal",
+    "attribute": "application state retention",
+    "scope": "Self-hosted",
+    "value": "unlimited",
+    "unit": "",
+    "quote": "Application state persistence | ✅ 30-90 day Retention | ✅ Unlimited"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 2,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1066,
+  "tokensOut": 732,
+  "factsReturned": 4,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

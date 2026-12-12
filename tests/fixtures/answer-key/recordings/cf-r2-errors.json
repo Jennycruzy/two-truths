@@ -1,0 +1,47 @@
+{
+ "name": "cf-r2-errors",
+ "url": "https://developers.cloudflare.com/r2/api/error-codes/",
+ "sha": "f130903c82965bf25071f6dd73d7288e61ba10ae3519c1258b75e5da12afb556",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:56:46.619Z",
+ "entries": {
+  "dc4b6c2809c1f2548b92ac0ca0c86c45": [
+   {
+    "subject": "R2 buckets",
+    "attribute": "bucket name length",
+    "scope": "",
+    "value": "3-63",
+    "unit": "characters",
+    "quote": "Bucket names must be 3-63 chars"
+   }
+  ],
+  "143b3854bc2838f8e3c728ae42581de3": [
+   {
+    "subject": "R2 buckets",
+    "attribute": "bucket limit per account",
+    "scope": "default",
+    "value": "1,000,000",
+    "unit": "buckets",
+    "quote": "Account bucket limit exceeded (default: 1,000,000 buckets)."
+   }
+  ],
+  "78b69bfc2c46a21864f08ba6f4c4d2f6": []
+ },
+ "stats": {
+  "snippets": 3,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1416,
+  "tokensOut": 504,
+  "factsReturned": 2,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

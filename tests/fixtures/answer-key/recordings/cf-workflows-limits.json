@@ -1,0 +1,80 @@
+{
+ "name": "cf-workflows-limits",
+ "url": "https://developers.cloudflare.com/workflows/reference/limits/",
+ "sha": "822b3588d0240894b44153e925763f9d714000caf9a56677c3d229c289aa5e1c",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:55:54.500Z",
+ "entries": {
+  "6c697a6a08e80f4a63e5e6d4a4cbc2e1": [
+   {
+    "subject": "Workers",
+    "attribute": "maximum script size",
+    "scope": "Workers Free",
+    "value": "3",
+    "unit": "MB",
+    "quote": "Workflow class definitions per script | 3MB max script size per Worker size limits | 10MB max script size per Worker size limits"
+   },
+   {
+    "subject": "Workers",
+    "attribute": "maximum script size",
+    "scope": "Workers Paid",
+    "value": "10",
+    "unit": "MB",
+    "quote": "Workflow class definitions per script | 3MB max script size per Worker size limits | 10MB max script size per Worker size limits"
+   }
+  ],
+  "c241ef5fe47776e2dd455c081606d6e8": [
+   {
+    "subject": "Workflows",
+    "attribute": "maximum event payload size",
+    "scope": "Workers Free",
+    "value": "1",
+    "unit": "MiB",
+    "quote": "Maximum event payload size | 1MiB (2^20 bytes) | 1MiB (2^20 bytes)"
+   },
+   {
+    "subject": "Workflows",
+    "attribute": "maximum event payload size",
+    "scope": "Workers Paid",
+    "value": "1",
+    "unit": "MiB",
+    "quote": "Maximum event payload size | 1MiB (2^20 bytes) | 1MiB (2^20 bytes)"
+   }
+  ],
+  "c241ef5fe47776e2dd455c081606d6e8:follow-up": [
+   {
+    "subject": "Workflows",
+    "attribute": "maximum event payload size",
+    "scope": "Workers Free",
+    "value": "1",
+    "unit": "MiB",
+    "quote": "Maximum event payload size | 1MiB (2^20 bytes) | 1MiB (2^20 bytes)"
+   },
+   {
+    "subject": "Workflows",
+    "attribute": "maximum event payload size",
+    "scope": "Workers Paid",
+    "value": "1",
+    "unit": "MiB",
+    "quote": "Maximum event payload size | 1MiB (2^20 bytes) | 1MiB (2^20 bytes)"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 2,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2104,
+  "tokensOut": 1586,
+  "factsReturned": 6,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 1,
+  "followUpFacts": 2
+ }
+}

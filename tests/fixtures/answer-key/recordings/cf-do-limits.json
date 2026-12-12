@@ -1,0 +1,328 @@
+{
+ "name": "cf-do-limits",
+ "url": "https://developers.cloudflare.com/durable-objects/platform/limits/",
+ "sha": "7033c69850460f88e84bfd4de9d1d528ca40a9c0c7de0082b38746bc1accc719",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:56:43.448Z",
+ "entries": {
+  "95fb814db9c3420f6357c8cb9d648022": [
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "storage per account",
+    "scope": "Workers Paid",
+    "value": "Unlimited",
+    "unit": "",
+    "quote": "Storage per account | Unlimited (Workers Paid) / 5GB (Free) 2"
+   },
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "storage per account",
+    "scope": "Free",
+    "value": "5",
+    "unit": "GB",
+    "quote": "Storage per account | Unlimited (Workers Paid) / 5GB (Free) 2"
+   }
+  ],
+  "0ea10aa148b4bd09fc5eef2445226145": [
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "storage per class",
+    "scope": "",
+    "value": "unlimited",
+    "unit": "",
+    "quote": "Storage per class | Unlimited 3"
+   }
+  ],
+  "b1c5b4dcf4729d9b16a75893f7d051a6": [
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "storage per Durable Object",
+    "scope": "",
+    "value": "10",
+    "unit": "GB",
+    "quote": "Storage per Durable Object | 10 GB 3"
+   }
+  ],
+  "f2069a5911d6dbc9ff69a56809da8aa1": [
+   {
+    "subject": "SQLite-backed Durable Objects SQL storage",
+    "attribute": "maximum number of columns per table",
+    "scope": "",
+    "value": "100",
+    "unit": "columns",
+    "quote": "Maximum number of columns per table | 100"
+   }
+  ],
+  "7329a422537bcc2eef70ab298c97ae14": [
+   {
+    "subject": "SQLite-backed Durable Objects SQL storage",
+    "attribute": "maximum number of rows per table",
+    "scope": "",
+    "value": "unlimited",
+    "unit": "",
+    "quote": "Maximum number of rows per table | Unlimited (excluding per-object storage limits)"
+   }
+  ],
+  "3df90fed75ae452999dae1a6c3e1b511": [
+   {
+    "subject": "SQLite-backed Durable Objects SQL storage",
+    "attribute": "maximum string, BLOB or table row size",
+    "scope": "",
+    "value": "8",
+    "unit": "MB",
+    "quote": "Maximum string, BLOB or table row size | 8 MB"
+   }
+  ],
+  "4b1aee43238e7fa2f2674cfc666a5e8d": [
+   {
+    "subject": "SQLite-backed Durable Objects SQL storage",
+    "attribute": "maximum SQL statement length",
+    "scope": "",
+    "value": "100",
+    "unit": "KB",
+    "quote": "Maximum SQL statement length | 100 KB"
+   }
+  ],
+  "5850a7b060502fcf23f5d62ccdeb183e": [
+   {
+    "subject": "SQLite-backed Durable Objects SQL storage",
+    "attribute": "maximum bound parameters per query",
+    "scope": "",
+    "value": "100",
+    "unit": "parameters per query",
+    "quote": "Maximum bound parameters per query | 100"
+   }
+  ],
+  "52a3698d71cee289f999f8a839a3eff7": [
+   {
+    "subject": "SQLite-backed Durable Objects SQL storage",
+    "attribute": "maximum arguments per SQL function",
+    "scope": "",
+    "value": "32",
+    "unit": "arguments",
+    "quote": "Maximum arguments per SQL function | 32"
+   }
+  ],
+  "638574086d4fc2706e6c0fdc4a0d760c": [
+   {
+    "subject": "SQLite-backed Durable Objects SQL storage",
+    "attribute": "maximum LIKE or GLOB pattern length",
+    "scope": "",
+    "value": "50",
+    "unit": "bytes",
+    "quote": "Maximum characters (bytes) in a LIKE or GLOB pattern | 50 bytes"
+   }
+  ],
+  "c2f3ff5ae0e2c542b8965b1da452f146": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "number of objects",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "unlimited",
+    "unit": "",
+    "quote": "Number of Objects | Unlimited (within an account or of a given class)"
+   }
+  ],
+  "3352950fbbdcddd44040e63bcd095ea6": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "maximum Durable Object classes per account",
+    "scope": "Workers Paid",
+    "value": "500",
+    "unit": "classes",
+    "quote": "Maximum Durable Object classes (per account) | 500 (Workers Paid) / 100 (Free) 5"
+   },
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "maximum Durable Object classes per account",
+    "scope": "Free",
+    "value": "100",
+    "unit": "classes",
+    "quote": "Maximum Durable Object classes (per account) | 500 (Workers Paid) / 100 (Free) 5"
+   }
+  ],
+  "aca3d78f17c0093b97d0bad1969bf96c": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "storage per account",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "50",
+    "unit": "GB",
+    "quote": "Storage per account | 50 GB (can be raised by contacting Cloudflare) 6"
+   }
+  ],
+  "51d568bc15d683d31895b2aaa47e3f92": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "storage per class",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "unlimited",
+    "unit": "",
+    "quote": "Storage per class | Unlimited"
+   }
+  ],
+  "8033c12d0722f8c718ac1ac03b4c400c": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "storage per Durable Object",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "unlimited",
+    "unit": "",
+    "quote": "Storage per Durable Object | Unlimited"
+   }
+  ],
+  "09d05ffed7aa8906439280ef310996ef": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "key size",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "2",
+    "unit": "KiB",
+    "quote": "Key size | 2 KiB (2048 bytes)"
+   }
+  ],
+  "09d05ffed7aa8906439280ef310996ef:follow-up": [
+   {
+    "subject": "Durable Objects",
+    "attribute": "key size",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "2",
+    "unit": "KiB",
+    "quote": "Key size | 2 KiB (2048 bytes)"
+   },
+   {
+    "subject": "Durable Objects",
+    "attribute": "key size",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "2048",
+    "unit": "bytes",
+    "quote": "Key size | 2 KiB (2048 bytes)"
+   }
+  ],
+  "efc01621aab02b063e1f80c1a2566e34": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "value size",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "128",
+    "unit": "KiB",
+    "quote": "Value size | 128 KiB (131072 bytes)"
+   }
+  ],
+  "efc01621aab02b063e1f80c1a2566e34:follow-up": [
+   {
+    "subject": "Durable Objects",
+    "attribute": "value size",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "128",
+    "unit": "KiB",
+    "quote": "Value size | 128 KiB (131072 bytes)"
+   },
+   {
+    "subject": "Durable Objects",
+    "attribute": "value size",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "131072",
+    "unit": "bytes",
+    "quote": "Value size | 128 KiB (131072 bytes)"
+   }
+  ],
+  "974c1aa2beaf5dd07018e72c5fff45b0": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "WebSocket message size",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "32",
+    "unit": "MiB",
+    "quote": "WebSocket message size | 32 MiB (only for received messages)"
+   }
+  ],
+  "c0b509b237a62b0569bd10c96f45ba40": [
+   {
+    "subject": "key-value backed Durable Objects",
+    "attribute": "CPU per request",
+    "scope": "Limit for class with key-value storage backend",
+    "value": "30",
+    "unit": "seconds",
+    "quote": "CPU per request | 30s (including WebSocket messages) 7"
+   }
+  ],
+  "a5189e7db40bb5ee9e3e6d1f38027150": [],
+  "a5189e7db40bb5ee9e3e6d1f38027150:follow-up": [
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "storage per account",
+    "scope": "Workers Paid plan",
+    "value": "unlimited",
+    "unit": "",
+    "quote": "There are no limits for storage per account when using SQLite-backed Durable Objects on a Workers Paid plan."
+   }
+  ],
+  "35354c46db7238bc709243cb63446bb9": [
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "storage limit per Durable Object",
+    "scope": "Workers Paid",
+    "value": "10",
+    "unit": "GB",
+    "quote": "Each SQLite-backed Durable Object has a storage limit of 10 GB on a Workers Paid plan."
+   }
+  ],
+  "898595afebd835f5ff8d9dfaafe74e0e": [
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "maximum storage limit per Durable Object",
+    "scope": "Workers Paid",
+    "value": "10",
+    "unit": "GB",
+    "quote": "(10 GB on Workers Paid, or 1 GB on the Free plan)"
+   },
+   {
+    "subject": "SQLite-backed Durable Objects",
+    "attribute": "maximum storage limit per Durable Object",
+    "scope": "Free",
+    "value": "1",
+    "unit": "GB",
+    "quote": "(10 GB on Workers Paid, or 1 GB on the Free plan)"
+   }
+  ],
+  "f735c88ae5a32fba958f67506c68f8c9": [
+   {
+    "subject": "Durable Objects storage",
+    "attribute": "gigabyte definition",
+    "scope": "",
+    "value": "1,000,000,000",
+    "unit": "bytes",
+    "quote": "1 GB = 1,000,000,000 bytes"
+   }
+  ],
+  "f735c88ae5a32fba958f67506c68f8c9:follow-up": [],
+  "0de2aaf3d8e690ed1eeba8e3e9f25744": [
+   {
+    "subject": "Durable Objects storage",
+    "attribute": "total storage per account",
+    "scope": "Workers Free plan",
+    "value": "5",
+    "unit": "GB",
+    "quote": "Accounts on the Workers Free plan are limited to 5 GB total Durable Objects storage."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 25,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 4187,
+  "tokensOut": 5522,
+  "factsReturned": 32,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 5,
+  "followUpFacts": 5
+ }
+}

@@ -1,0 +1,216 @@
+{
+ "name": "clerk-limits",
+ "url": "https://clerk.com/docs/guides/how-clerk-works/system-limits",
+ "sha": "e1ca923fb3df215a833f7f3509eba59f691549886c95280c9f1710c6848ae566",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:01.531Z",
+ "entries": {
+  "a987df8d3414876274788bebd54e0ead": [
+   {
+    "subject": "Create SignIn (Frontend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "5",
+    "unit": "requests per 10 seconds",
+    "quote": "Create SignIn |  | /v1/sign_ins 5 requests per 10 seconds"
+   }
+  ],
+  "a987df8d3414876274788bebd54e0ead:follow-up": [
+   {
+    "subject": "Create SignIn (/v1/sign_ins)",
+    "attribute": "rate limit window",
+    "scope": "",
+    "value": "10",
+    "unit": "seconds",
+    "quote": "Create SignIn |  | /v1/sign_ins 5 requests per 10 seconds"
+   }
+  ],
+  "f757d5f83332c63a98bf5acdc6cc015f": [
+   {
+    "subject": "Create SignUp (Frontend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "5",
+    "unit": "requests per 10 seconds",
+    "quote": "Create SignUp |  | /v1/sign_ups 5 requests per 10 seconds"
+   }
+  ],
+  "f757d5f83332c63a98bf5acdc6cc015f:follow-up": [
+   {
+    "subject": "Create SignUp (/v1/sign_ups)",
+    "attribute": "rate limit window",
+    "scope": "",
+    "value": "10",
+    "unit": "seconds",
+    "quote": "Create SignUp |  | /v1/sign_ups 5 requests per 10 seconds"
+   }
+  ],
+  "ee0ebe5b503a8997a35fa6eba21381fd": [
+   {
+    "subject": "Attempt SignIn (Frontend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "3",
+    "unit": "requests per 10 seconds",
+    "quote": "Attempt SignIn |  | /v1/sign_ins/attempt_(first | second)_factor 3 requests per 10 seconds"
+   }
+  ],
+  "ee0ebe5b503a8997a35fa6eba21381fd:follow-up": [
+   {
+    "subject": "Attempt SignIn (/v1/sign_ins/attempt_(first | second)_factor)",
+    "attribute": "rate limit window",
+    "scope": "",
+    "value": "10",
+    "unit": "seconds",
+    "quote": "Attempt SignIn |  | /v1/sign_ins/attempt_(first | second)_factor 3 requests per 10 seconds"
+   }
+  ],
+  "a57a2a163f9893c71c8047b2a49572b3": [
+   {
+    "subject": "Attempt SignUp (Frontend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "3",
+    "unit": "requests per 10 seconds",
+    "quote": "Attempt SignUp |  | /v1/sign_ups/attempt_verification 3 requests per 10 seconds"
+   }
+  ],
+  "a57a2a163f9893c71c8047b2a49572b3:follow-up": [
+   {
+    "subject": "Attempt SignUp (/v1/sign_ups/attempt_verification)",
+    "attribute": "rate limit window",
+    "scope": "",
+    "value": "10",
+    "unit": "seconds",
+    "quote": "Attempt SignUp |  | /v1/sign_ups/attempt_verification 3 requests per 10 seconds"
+   }
+  ],
+  "436614a1bc6fb8cdd2a58fbd4641b344": [
+   {
+    "subject": "Backend API",
+    "attribute": "general rate limit",
+    "scope": "Production instances",
+    "value": "2000",
+    "unit": "requests per 10 seconds",
+    "quote": "Production instances |  | 2000 requests per 10 seconds"
+   }
+  ],
+  "436614a1bc6fb8cdd2a58fbd4641b344:follow-up": [
+   {
+    "subject": "Backend API requests",
+    "attribute": "rate limit window",
+    "scope": "Production instances",
+    "value": "10",
+    "unit": "seconds",
+    "quote": "Production instances |  | 2000 requests per 10 seconds"
+   }
+  ],
+  "bfcd26804af7239eaedf6782f1e4f41a": [
+   {
+    "subject": "Backend API",
+    "attribute": "general rate limit",
+    "scope": "Development instances",
+    "value": "100",
+    "unit": "requests per 10 seconds",
+    "quote": "Development instances |  | 100 requests per 10 seconds"
+   }
+  ],
+  "bfcd26804af7239eaedf6782f1e4f41a:follow-up": [
+   {
+    "subject": "Backend API requests",
+    "attribute": "rate limit window",
+    "scope": "Development instances",
+    "value": "10",
+    "unit": "seconds",
+    "quote": "Development instances |  | 100 requests per 10 seconds"
+   }
+  ],
+  "10e54d9902cb1c91aa5e9392098b846c": [
+   {
+    "subject": "Create invitation endpoint (Backend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "100",
+    "unit": "requests per hour",
+    "quote": "Create a new invitation for the given email address and sends the invitation email |  | POST /v1/invitations 100 requests per hour"
+   }
+  ],
+  "0b68bdcd362332f84d4eb7f053a0cfd0": [
+   {
+    "subject": "Create multiple invitations endpoint (Backend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "25",
+    "unit": "requests per hour",
+    "quote": "Create multiple invitations for the provided email addresses |  | POST /v1/invitations/bulk 25 requests per hour"
+   }
+  ],
+  "a0cd1a617ba0944b9d8cc3739bcd4cb9": [
+   {
+    "subject": "Create Organization invitation endpoint (Backend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "250",
+    "unit": "requests per hour",
+    "quote": "Create a new Organization invitation and send an email to the provided email address |  | POST /v1/organizations/{organization_id}/invitations 250 requests per hour"
+   }
+  ],
+  "86b6034558d4336059cb3c2f85a41d4c": [
+   {
+    "subject": "Create Organization invitations in bulk endpoint (Backend API)",
+    "attribute": "rate limit",
+    "scope": "",
+    "value": "50",
+    "unit": "requests per hour",
+    "quote": "Create new Organization invitations in bulk and send out emails to the provided email addresses |  | POST /v1/organizations/{organization_id}/invitations/bulk 50 requests per hour"
+   }
+  ],
+  "4a5dd222adbd7f432f45e03b5092eed4": [
+   {
+    "subject": "Update user data or metadata endpoint (Backend API)",
+    "attribute": "rate limit",
+    "scope": "per user",
+    "value": "10",
+    "unit": "requests per 10 seconds per user",
+    "quote": "Update a user's data or metadata |  | PATCH /v1/users/{user_id}PATCH /v1/users/{user_id}/metadataPUT /v1/users/{user_id}/metadata 10 requests per 10 seconds per user"
+   }
+  ],
+  "c0c1ef03653e92d26d4de7f1aafb81f5": [
+   {
+    "subject": "Update Organization data or metadata endpoint (Backend API)",
+    "attribute": "rate limit",
+    "scope": "per Organization",
+    "value": "10",
+    "unit": "requests per 10 seconds per Organization",
+    "quote": "Update an Organization's data or metadata |  | PATCH /v1/organizations/{organization_id}PATCH /v1/organizations/{organization_id}/metadataPUT /v1/organizations/{organization_id}/metadata 10 requests per 10 seconds per Organization"
+   }
+  ],
+  "0d17692aa5b507c68c72367081172ea4": [
+   {
+    "subject": "Update Organization membership data or metadata endpoint (Backend API)",
+    "attribute": "rate limit",
+    "scope": "per Organization membership",
+    "value": "10",
+    "unit": "requests per 10 seconds per Organization membership",
+    "quote": "10 requests per 10 seconds per Organization membership"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 13,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 3588,
+  "tokensOut": 4006,
+  "factsReturned": 19,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 6,
+  "followUpFacts": 6
+ }
+}

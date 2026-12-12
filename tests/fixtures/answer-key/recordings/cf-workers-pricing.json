@@ -1,0 +1,152 @@
+{
+ "name": "cf-workers-pricing",
+ "url": "https://developers.cloudflare.com/workers/platform/pricing/",
+ "sha": "254aa6eb5c35618f74af33dadc5f949a8b06761b64dc483b2b64a5b1bcda8f00",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:57:17.134Z",
+ "entries": {
+  "59c3a4ef65153b4b1dfdb571d811578f": [
+   {
+    "subject": "Vectorize",
+    "attribute": "queried vector dimensions included",
+    "scope": "Workers Free",
+    "value": "30",
+    "unit": "million queried vector dimensions per month",
+    "quote": "Total queried vector dimensions | 30 million queried vector dimensions / month | First 50 million queried vector dimensions / month included + $0.01 per million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "queried vector dimensions included",
+    "scope": "Workers Paid",
+    "value": "50",
+    "unit": "million queried vector dimensions per month",
+    "quote": "Total queried vector dimensions | 30 million queried vector dimensions / month | First 50 million queried vector dimensions / month included + $0.01 per million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price for queried vector dimensions beyond included allowance",
+    "scope": "Workers Paid",
+    "value": "$0.01",
+    "unit": "per million queried vector dimensions",
+    "quote": "Total queried vector dimensions | 30 million queried vector dimensions / month | First 50 million queried vector dimensions / month included + $0.01 per million"
+   }
+  ],
+  "c3aa6bb9e853ebd11cbbea78c64846ae": [
+   {
+    "subject": "Vectorize",
+    "attribute": "stored vector dimensions included",
+    "scope": "Workers Free",
+    "value": "5",
+    "unit": "million stored vector dimensions",
+    "quote": "Total stored vector dimensions | 5 million stored vector dimensions | First 10 million stored vector dimensions + $0.05 per 100 million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "stored vector dimensions included",
+    "scope": "Workers Paid",
+    "value": "10",
+    "unit": "million stored vector dimensions",
+    "quote": "Total stored vector dimensions | 5 million stored vector dimensions | First 10 million stored vector dimensions + $0.05 per 100 million"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price for stored vector dimensions beyond included allowance",
+    "scope": "Workers Paid",
+    "value": "$0.05",
+    "unit": "per 100 million stored vector dimensions",
+    "quote": "Total stored vector dimensions | 5 million stored vector dimensions | First 10 million stored vector dimensions + $0.05 per 100 million"
+   }
+  ],
+  "b2849b17ed4f76a8c0c120c74b556257": [
+   {
+    "subject": "Vectorize",
+    "attribute": "indexes per account",
+    "scope": "Workers Free",
+    "value": "100",
+    "unit": "indexes",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "default index limit",
+    "scope": "Workers Paid",
+    "value": "50,000",
+    "unit": "indexes",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "indexes included",
+    "scope": "Workers Paid",
+    "value": "50,000",
+    "unit": "indexes",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price for additional indexes",
+    "scope": "Workers Paid",
+    "value": "$0.10",
+    "unit": "per additional index per month",
+    "quote": "Indexes | 100 | Unlimited, with a default limit of 50,000. First 50,000 included + $0.10 per additional index per month."
+   }
+  ],
+  "5d1fbf62491bb5539eaccd8a83d3c2e1": [],
+  "5d1fbf62491bb5539eaccd8a83d3c2e1:follow-up": [
+   {
+    "subject": "Vectorize",
+    "attribute": "price for queried dimensions",
+    "scope": "",
+    "value": "$0.01",
+    "unit": "per 1,000,000 queried dimensions",
+    "quote": "($0.01 / 1,000,000)"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price for stored dimensions",
+    "scope": "",
+    "value": "$0.05",
+    "unit": "per 100,000,000 stored dimensions",
+    "quote": "($0.05 / 100,000,000)"
+   }
+  ],
+  "f7a8563ce35ee66507fbe7fd5244d742": [],
+  "f7a8563ce35ee66507fbe7fd5244d742:follow-up": [],
+  "e1dc69584575e784f99c57c0d689ae1a": [],
+  "e1dc69584575e784f99c57c0d689ae1a:follow-up": [
+   {
+    "subject": "Vectorize",
+    "attribute": "price for queried dimensions",
+    "scope": "",
+    "value": "$0.01",
+    "unit": "per 1,000,000 queried dimensions",
+    "quote": "(30,000 + 10,000) * 768 * ($0.01 / 1,000,000)"
+   },
+   {
+    "subject": "Vectorize",
+    "attribute": "price for stored dimensions",
+    "scope": "",
+    "value": "$0.05",
+    "unit": "per 100,000,000 stored dimensions",
+    "quote": "(10,000 * 768 * ($0.05 / 100,000,000))"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 6,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2971,
+  "tokensOut": 3983,
+  "factsReturned": 14,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 3,
+  "followUpFacts": 4
+ }
+}

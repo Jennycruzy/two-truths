@@ -1,0 +1,56 @@
+{
+ "name": "gh-dependabot-errors",
+ "url": "https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-errors",
+ "sha": "2eb2b467447aa76446ef61aaba196c5e65847e9fdbb5c25ad44ead8c678336fb",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:36.018Z",
+ "entries": {
+  "4a53d84008640312b42aa091ab531fbb": [
+   {
+    "subject": "Dependabot",
+    "attribute": "open security update pull requests limit",
+    "scope": "",
+    "value": "10",
+    "unit": "pull requests",
+    "quote": "Security update pull requests: 10"
+   }
+  ],
+  "1c3298784f8b625e01b91bffa1c89e08": [
+   {
+    "subject": "Dependabot",
+    "attribute": "open version update pull requests limit",
+    "scope": "",
+    "value": "5",
+    "unit": "pull requests",
+    "quote": "Version update pull requests: 5 (configurable using open-pull-requests-limit)"
+   }
+  ],
+  "d773c6d83273aeb1981947b2b6387a93": [
+   {
+    "subject": "Dependabot update jobs",
+    "attribute": "update job timeout",
+    "scope": "GitHub-hosted runners",
+    "value": "55",
+    "unit": "minutes",
+    "quote": "Dependabot update jobs that run on GitHub-hosted runners time out after 55 minutes."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 3,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1101,
+  "tokensOut": 483,
+  "factsReturned": 3,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

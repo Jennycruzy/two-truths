@@ -1,0 +1,86 @@
+{
+ "name": "nl-billing-and-usage",
+ "url": "https://docs.netlify.com/build/data-and-storage/netlify-database/billing-and-usage/",
+ "sha": "1e4228ed0d6b4e58dfb3f40ca8bb356a0aa01177cd34a6af862a3ea784291f94",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:55:39.024Z",
+ "entries": {
+  "d7c48b1ef4338058e68961ba009a2531": [
+   {
+    "subject": "Netlify Database",
+    "attribute": "on-schedule backup retention",
+    "scope": "Free plan",
+    "value": "3",
+    "unit": "days",
+    "quote": "On-schedule backup retention | 3 days | 7 days | 30 days | 30 days"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "on-schedule backup retention",
+    "scope": "Personal plan",
+    "value": "7",
+    "unit": "days",
+    "quote": "On-schedule backup retention | 3 days | 7 days | 30 days | 30 days"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "on-schedule backup retention",
+    "scope": "Pro plan",
+    "value": "30",
+    "unit": "days",
+    "quote": "On-schedule backup retention | 3 days | 7 days | 30 days | 30 days"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "on-schedule backup retention",
+    "scope": "Enterprise plan",
+    "value": "30",
+    "unit": "days",
+    "quote": "On-schedule backup retention | 3 days | 7 days | 30 days | 30 days"
+   }
+  ],
+  "e9e4af6245212577482a2099b907fd1b": [
+   {
+    "subject": "Netlify Database",
+    "attribute": "on-publish backup retention",
+    "scope": "Personal plan",
+    "value": "3",
+    "unit": "latest published deploys",
+    "quote": "On-publish backup retention | Backup of last published deploy only | For 3 latest published deploys | For 10 latest published deploys | For 10 latest published deploys"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "on-publish backup retention",
+    "scope": "Pro plan",
+    "value": "10",
+    "unit": "latest published deploys",
+    "quote": "On-publish backup retention | Backup of last published deploy only | For 3 latest published deploys | For 10 latest published deploys | For 10 latest published deploys"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "on-publish backup retention",
+    "scope": "Enterprise plan",
+    "value": "10",
+    "unit": "latest published deploys",
+    "quote": "On-publish backup retention | Backup of last published deploy only | For 3 latest published deploys | For 10 latest published deploys | For 10 latest published deploys"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 2,
+  "cacheHits": 2,
+  "calls": 0,
+  "retries": 0,
+  "tokensIn": 0,
+  "tokensOut": 0,
+  "factsReturned": 7,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

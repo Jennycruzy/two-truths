@@ -1,0 +1,87 @@
+{
+ "name": "cf-email-smtp",
+ "url": "https://developers.cloudflare.com/email-service/api/send-emails/smtp/",
+ "sha": "e1382ffb89abf0e0475808a355ce8a8d26183694c22480212ede7b54b7fbb84c",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:57:32.367Z",
+ "entries": {
+  "129724a120a30ffadcd5f66ef347ca92": [
+   {
+    "subject": "SMTP",
+    "attribute": "maximum message size advertised in EHLO",
+    "scope": "",
+    "value": "5242880",
+    "unit": "",
+    "quote": "250-SIZE 5242880"
+   }
+  ],
+  "d07948524c972688be9006f87b160bbf": [
+   {
+    "subject": "SMTP",
+    "attribute": "maximum message size advertised in EHLO",
+    "scope": "",
+    "value": "25",
+    "unit": "MiB",
+    "quote": "SIZE advertised in EHLO | 25 MiB"
+   }
+  ],
+  "171e17180e196e18163e8e602e8846cb": [
+   {
+    "subject": "SMTP",
+    "attribute": "AUTH command timeout",
+    "scope": "",
+    "value": "30",
+    "unit": "seconds",
+    "quote": "AUTH command timeout | 30 seconds"
+   }
+  ],
+  "c275355e321d5df5800a1105b4680ad8": [
+   {
+    "subject": "SMTP",
+    "attribute": "DATA command timeout",
+    "scope": "",
+    "value": "300",
+    "unit": "seconds",
+    "quote": "DATA command timeout | 300 seconds"
+   }
+  ],
+  "6a921126b2cc6650a1ea548844390aa6": [],
+  "31e4a4f0b0908cfa440caf42535827b8": [
+   {
+    "subject": "SMTP",
+    "attribute": "maximum message size",
+    "scope": "",
+    "value": "25",
+    "unit": "MiB",
+    "quote": "Message exceeds the 25 MiB SIZE limit."
+   }
+  ],
+  "630b10323e1bf2b5717c27c782ec2683": [
+   {
+    "subject": "SMTP",
+    "attribute": "maximum message size",
+    "scope": "",
+    "value": "25",
+    "unit": "MiB",
+    "quote": "The message body (including attachments after MIME encoding) is larger than 25 MiB."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 7,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1273,
+  "tokensOut": 1129,
+  "factsReturned": 6,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

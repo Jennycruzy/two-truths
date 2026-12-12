@@ -1,0 +1,90 @@
+{
+ "name": "nl-backup-and-recovery",
+ "url": "https://docs.netlify.com/build/data-and-storage/netlify-database/backup-and-recovery/",
+ "sha": "4299f1d1cc34cf8fe72c4faf5303c8a9dc3ba7e5404f9ace2a4fa299b22659b4",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:55:34.789Z",
+ "entries": {
+  "31fc9b3fef4e7216695463874375a59f": [
+   {
+    "subject": "Netlify Database backups",
+    "attribute": "on-schedule backup retention",
+    "scope": "Free",
+    "value": "3",
+    "unit": "days",
+    "quote": "Free | 3 days | Backup of the most recently published deploy only"
+   }
+  ],
+  "0d41598677d97aef87cf23c54d99cfbf": [
+   {
+    "subject": "Netlify Database backups",
+    "attribute": "on-schedule backup retention",
+    "scope": "Personal",
+    "value": "7",
+    "unit": "days",
+    "quote": "Personal | 7 days | Backups of last 3 deploys"
+   },
+   {
+    "subject": "Netlify Database backups",
+    "attribute": "on-publish backup retention",
+    "scope": "Personal",
+    "value": "3",
+    "unit": "deploys",
+    "quote": "Personal | 7 days | Backups of last 3 deploys"
+   }
+  ],
+  "ce3e2eb649a82555bbe5ff63fe8373b0": [
+   {
+    "subject": "Netlify Database backups",
+    "attribute": "on-schedule backup retention",
+    "scope": "Pro",
+    "value": "30",
+    "unit": "days",
+    "quote": "Pro | 30 days | Backups of last 10 deploys"
+   },
+   {
+    "subject": "Netlify Database backups",
+    "attribute": "on-publish backup retention",
+    "scope": "Pro",
+    "value": "10",
+    "unit": "deploys",
+    "quote": "Pro | 30 days | Backups of last 10 deploys"
+   }
+  ],
+  "9e166ff653905fd085d8bf6a8a5667a9": [
+   {
+    "subject": "Netlify Database backups",
+    "attribute": "on-schedule backup retention",
+    "scope": "Enterprise",
+    "value": "30",
+    "unit": "days",
+    "quote": "Enterprise | 30 days | Backups of last 10 deploys"
+   },
+   {
+    "subject": "Netlify Database backups",
+    "attribute": "on-publish backup retention",
+    "scope": "Enterprise",
+    "value": "10",
+    "unit": "deploys",
+    "quote": "Enterprise | 30 days | Backups of last 10 deploys"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 4,
+  "cacheHits": 4,
+  "calls": 0,
+  "retries": 0,
+  "tokensIn": 0,
+  "tokensOut": 0,
+  "factsReturned": 7,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

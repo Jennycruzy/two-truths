@@ -1,0 +1,46 @@
+{
+ "name": "gh-dependabot-options",
+ "url": "https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference",
+ "sha": "d469e56640940cb82738b157ba4536f3d789f9eb520e1aba24c31217db2c0190",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:59:31.818Z",
+ "entries": {
+  "13a700e8be7a1ab5a764c76565e493cd": [
+   {
+    "subject": "Dependabot security updates",
+    "attribute": "open pull requests limit",
+    "scope": "security updates",
+    "value": "unlimited",
+    "unit": "open pull requests",
+    "quote": "There is no limit on the number of open pull requests for security updates."
+   }
+  ],
+  "30a3aa3a36c27f3268e8e015db6489f4": [
+   {
+    "subject": "Dependabot pull requests",
+    "attribute": "rebasing duration after rebase strategy is disabled",
+    "scope": "",
+    "value": "30",
+    "unit": "days",
+    "quote": "Pull requests that were open before you disable rebasing will continue to be rebased until 30 days after they were opened."
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 2,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1020,
+  "tokensOut": 470,
+  "factsReturned": 2,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

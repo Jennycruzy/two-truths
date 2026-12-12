@@ -1,0 +1,72 @@
+{
+ "name": "fly-pricing",
+ "url": "https://fly.io/docs/about/pricing/",
+ "sha": "c27823d1d8436811a93ba2ccbd84b92c7c6ab0d850af5901b862f96c31eb41b9",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:58:19.876Z",
+ "entries": {
+  "0b2d666eb2c52a1d95708bada3124ce6": [
+   {
+    "subject": "Machine",
+    "attribute": "price",
+    "scope": "shared-cpu-1x with 256MB RAM",
+    "value": "$2.19",
+    "unit": "per month",
+    "quote": "Started Machine, shared-cpu-1x with 256MB RAM | $2.19/month"
+   },
+   {
+    "subject": "Machine",
+    "attribute": "memory",
+    "scope": "shared-cpu-1x with 256MB RAM",
+    "value": "256",
+    "unit": "MB",
+    "quote": "Started Machine, shared-cpu-1x with 256MB RAM | $2.19/month"
+   }
+  ],
+  "24b0c870511c162935d00c42661ff7bd": [
+   {
+    "subject": "Volume",
+    "attribute": "price",
+    "scope": "",
+    "value": "$0.15",
+    "unit": "per GB per month",
+    "quote": "Volume | $0.15/GB/month"
+   }
+  ],
+  "1b8c5ca4019825305dda52eac944c3db": [
+   {
+    "subject": "volume",
+    "attribute": "volume size",
+    "scope": "A small web app with Managed Postgres",
+    "value": "10",
+    "unit": "GB",
+    "quote": "10GB volume | $1.50"
+   },
+   {
+    "subject": "volume",
+    "attribute": "monthly cost",
+    "scope": "A small web app with Managed Postgres",
+    "value": "$1.50",
+    "unit": "per month",
+    "quote": "10GB volume | $1.50"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 3,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1111,
+  "tokensOut": 976,
+  "factsReturned": 5,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

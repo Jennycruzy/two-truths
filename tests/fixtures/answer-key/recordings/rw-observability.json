@@ -1,0 +1,56 @@
+{
+ "name": "rw-observability",
+ "url": "https://docs.railway.com/observability",
+ "sha": "3026c15c3fd64442eb18ffeab1bdb664a6722c4dae3cfca0172fe49a12b6a2ff",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:57:52.607Z",
+ "entries": {
+  "5ab8cac1e16219c9c6ff450d08c2f646": [
+   {
+    "subject": "Metrics",
+    "attribute": "retention period",
+    "scope": "",
+    "value": "90",
+    "unit": "days",
+    "quote": "Metrics | metric | CPU, memory, disk, and network usage of every replica | 90 days"
+   }
+  ],
+  "3cda17ccc08eb58aaf558fdf97ed45ce": [
+   {
+    "subject": "DNS lookups",
+    "attribute": "log retention",
+    "scope": "Your plan",
+    "value": "up to 7",
+    "unit": "days",
+    "quote": "DNS lookups | dns | Name lookups your services make, including over the private network | Your plan's log retention, up to 7 days"
+   }
+  ],
+  "13924a469283b9370afce02a7d24e2f0": [
+   {
+    "subject": "Network flows",
+    "attribute": "log retention",
+    "scope": "Your plan",
+    "value": "up to 7",
+    "unit": "days",
+    "quote": "Network flows | flows | Connections your services open and accept | Your plan's log retention, up to 7 days"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 3,
+  "cacheHits": 0,
+  "calls": 1,
+  "retries": 0,
+  "tokensIn": 1103,
+  "tokensOut": 628,
+  "factsReturned": 3,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}

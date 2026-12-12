@@ -1,0 +1,111 @@
+{
+ "name": "clerk-cli",
+ "url": "https://clerk.com/docs/guides/development/migrating/how-the-cli-migrates-users",
+ "sha": "afd67942e6415cce5665e8b1dbdf4a62de486ef0bdcc5049838e55dfbd231314",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:58:41.717Z",
+ "entries": {
+  "89192563d08c2a069cf164513ca3e219": [
+   {
+    "subject": "development instances",
+    "attribute": "user limit",
+    "scope": "development instance",
+    "value": "100",
+    "unit": "users",
+    "quote": "Development instances have a limit of 100 users, which Clerk can raise."
+   }
+  ],
+  "589a5bf7aaf757ab79288689902b11e6": [
+   {
+    "subject": "development import",
+    "attribute": "fallback user limit",
+    "scope": "CLERK_MIGRATE_DEV_USER_LIMIT not set",
+    "value": "100",
+    "unit": "users",
+    "quote": "a development import falls back to CLERK_MIGRATE_DEV_USER_LIMIT, or 100 if it isn't set"
+   }
+  ],
+  "ed817e228ffcdbbd6df065460700990e": [
+   {
+    "subject": "Backend API rate limit",
+    "attribute": "request rate",
+    "scope": "production instance",
+    "value": "100",
+    "unit": "requests per second",
+    "quote": "100 per second for a production instance and 10 for a development instance"
+   },
+   {
+    "subject": "Backend API rate limit",
+    "attribute": "request rate",
+    "scope": "development instance",
+    "value": "10",
+    "unit": "requests per second",
+    "quote": "100 per second for a production instance and 10 for a development instance"
+   }
+  ],
+  "33f7b8b97b5faa5930d2ef88b5f5d286": [],
+  "33f7b8b97b5faa5930d2ef88b5f5d286:follow-up": [
+   {
+    "subject": "production instance",
+    "attribute": "rate limit",
+    "scope": "production instance",
+    "value": "2,000",
+    "unit": "requests per 10 seconds",
+    "quote": "if your production instance's limit is 2,000 requests per 10 seconds"
+   }
+  ],
+  "ebba6f384a71bf089036ccf976567f20": [
+   {
+    "subject": "migration import",
+    "attribute": "share of rate limit used",
+    "scope": "",
+    "value": "95",
+    "unit": "percent",
+    "quote": "The import keeps enough requests in flight to use about 95% of the rate limit"
+   },
+   {
+    "subject": "migration import",
+    "attribute": "requests in flight",
+    "scope": "production default",
+    "value": "9",
+    "unit": "requests",
+    "quote": "9 at the production default, and 19 at 200"
+   },
+   {
+    "subject": "migration import",
+    "attribute": "requests in flight",
+    "scope": "rate limit set to 200",
+    "value": "19",
+    "unit": "requests",
+    "quote": "9 at the production default, and 19 at 200"
+   }
+  ],
+  "704adbedd86350ec2c65ede2a7abe313": [
+   {
+    "subject": "rate-limited requests",
+    "attribute": "retry count",
+    "scope": "",
+    "value": "5",
+    "unit": "times",
+    "quote": "the import waits and retries it up to 5 times"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 6,
+  "cacheHits": 0,
+  "calls": 2,
+  "retries": 0,
+  "tokensIn": 2372,
+  "tokensOut": 1980,
+  "factsReturned": 9,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 1,
+  "followUpFacts": 1
+ }
+}

@@ -1,0 +1,100 @@
+{
+ "name": "nl-credit-based-pricing-plans",
+ "url": "https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/",
+ "sha": "3a831e8e41bb546f2edb37667fc4fef804d4e48fb7ba1ed5bc624b7ccecd41fc",
+ "model": "claude-haiku-5-5/p1",
+ "recordedAt": "2026-12-12T12:55:43.443Z",
+ "entries": {
+  "2690284e77cb678abd750ec2a349d377": [
+   {
+    "subject": "Netlify Database",
+    "attribute": "databases",
+    "scope": "Free plan",
+    "value": "3",
+    "unit": "databases",
+    "quote": "3 databases, 20 active branches, 7-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "active branches",
+    "scope": "Free plan",
+    "value": "20",
+    "unit": "active branches",
+    "quote": "3 databases, 20 active branches, 7-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "backup retention",
+    "scope": "Free plan",
+    "value": "7",
+    "unit": "days",
+    "quote": "3 databases, 20 active branches, 7-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "databases",
+    "scope": "Personal plan",
+    "value": "5",
+    "unit": "databases",
+    "quote": "5 databases, 100 active branches, 7-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "active branches",
+    "scope": "Personal plan",
+    "value": "100",
+    "unit": "active branches",
+    "quote": "5 databases, 100 active branches, 7-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "backup retention",
+    "scope": "Personal plan",
+    "value": "7",
+    "unit": "days",
+    "quote": "5 databases, 100 active branches, 7-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "databases",
+    "scope": "Pro plan",
+    "value": "50",
+    "unit": "databases",
+    "quote": "50 databases, 300 active branches, 30-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "active branches",
+    "scope": "Pro plan",
+    "value": "300",
+    "unit": "active branches",
+    "quote": "50 databases, 300 active branches, 30-day backup retention"
+   },
+   {
+    "subject": "Netlify Database",
+    "attribute": "backup retention",
+    "scope": "Pro plan",
+    "value": "30",
+    "unit": "days",
+    "quote": "50 databases, 300 active branches, 30-day backup retention"
+   }
+  ]
+ },
+ "stats": {
+  "snippets": 1,
+  "cacheHits": 1,
+  "calls": 0,
+  "retries": 0,
+  "tokensIn": 0,
+  "tokensOut": 0,
+  "factsReturned": 9,
+  "factsInvalid": 0,
+  "rejected": {
+   "quote_not_on_page": 0,
+   "value_not_in_quote": 0
+  },
+  "unanswered": 0,
+  "followUps": 0,
+  "followUpFacts": 0
+ }
+}
