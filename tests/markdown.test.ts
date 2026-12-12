@@ -132,3 +132,16 @@ describe("layoutPage", () => {
     for (const u of laid.units) expect(laid.text.slice(u.offset, u.offset + u.text.length)).toBe(u.text);
   });
 });
+
+describe("limit lines in fenced code", () => {
+  it("keeps a transcript line that states a limit and leaves the rest of the block", () => {
+    const p = parseMarkdown("# SMTP\n\n```txt\n250-AUTH PLAIN\n250-SIZE 5242880\ntimeout = 30\n```\n\nAfter.");
+    expect(p.units.filter((u) => u.code).map((u) => u.text)).toEqual(["250-SIZE 5242880"]);
+    expect(p.units.filter((u) => !u.code).map((u) => u.text)).toEqual(["SMTP", "After."]);
+  });
+  it("leaves the page text the same as before the line was kept", () => {
+    const a = layoutPage(parseMarkdown("# T\n\n```txt\n250-SIZE 5242880\n```\n\nAfter."));
+    const b = layoutPage(parseMarkdown("# T\n\n```txt\n250-AUTH\n```\n\nAfter."));
+    expect(a.text).toBe(b.text);
+  });
+});

@@ -2,7 +2,7 @@
 // the database handle, so the same code runs on Netlify Database and in offline tests.
 import type { Db } from "./db.ts";
 import type { PageResult } from "./fetcher.ts";
-import { buildSnippets, filterStats, type Snippet } from "../core/snippets.ts";
+import { buildSnippets, filterStats, FILTER_VERSION, type Snippet } from "../core/snippets.ts";
 import type { VerifiedFact } from "../core/facts.ts";
 import type { PairCandidate, PairFact } from "../core/pair.ts";
 import { parseValueText, type NormQuantity } from "../core/units.ts";
@@ -44,8 +44,8 @@ export interface SavedPage {
 
 /** Stores one fetched page. A page whose text hash has not changed is not processed again. */
 export async function savePage(db: Db, siteId: number, result: PageResult, origin: string): Promise<SavedPage> {
-  const existing = await db.sql<{ id: number; sha256: string | null; status: string; snippet_count: number | null }>`
-    SELECT id, sha256, status, snippet_count FROM pages WHERE site_id = ${siteId} AND url = ${result.url}`;
+  const existing = await db.sql<{ id: number; sha256: string | null; status: string; snippet_count: number | null; filter_version: number }>`
+    SELECT id, sha256, status, snippet_count, filter_version FROM pages WHERE site_id = ${siteId} AND url = ${result.url}`;
   const prev = existing[0];
 
   if (!result.ok) {
@@ -63,7 +63,7 @@ export async function savePage(db: Db, siteId: number, result: PageResult, origi
     return { pageId, unchanged: false, snippets: 0 };
   }
 
-  if (prev && prev.status === "read" && prev.sha256 === result.sha256) {
+  if (prev && prev.status === "read" && prev.sha256 === result.sha256 && prev.filter_version === FILTER_VERSION) {
     await db.sql`UPDATE pages SET fetched_at = NOW(), http_status = ${result.httpStatus}, md_url = ${result.mdUrl ?? null} WHERE id = ${prev.id}`;
     return { pageId: prev.id, unchanged: true, snippets: prev.snippet_count ?? 0 };
   }
@@ -71,12 +71,13 @@ export async function savePage(db: Db, siteId: number, result: PageResult, origi
   const snippets = buildSnippets(result.page);
   const stats = filterStats(result.page, snippets);
   const rows = await db.sql<{ id: number }>`
-    INSERT INTO pages (site_id, url, md_url, sha256, fetched_at, status, reason, reason_code, http_status, title, content_kind, origin, char_count, snippet_count, snippet_chars, last_changed)
-    VALUES (${siteId}, ${result.url}, ${result.mdUrl ?? null}, ${result.sha256}, NOW(), 'read', NULL, NULL, ${result.httpStatus}, ${result.page.title}, ${result.contentKind}, ${origin}, ${stats.charsBefore}, ${stats.snippets}, ${stats.charsAfter}, NULL)
+    INSERT INTO pages (site_id, url, md_url, sha256, fetched_at, status, reason, reason_code, http_status, title, content_kind, origin, char_count, snippet_count, snippet_chars, last_changed, filter_version)
+    VALUES (${siteId}, ${result.url}, ${result.mdUrl ?? null}, ${result.sha256}, NOW(), 'read', NULL, NULL, ${result.httpStatus}, ${result.page.title}, ${result.contentKind}, ${origin}, ${stats.charsBefore}, ${stats.snippets}, ${stats.charsAfter}, NULL, ${FILTER_VERSION})
     ON CONFLICT (site_id, url) DO UPDATE SET
       md_url = EXCLUDED.md_url, sha256 = EXCLUDED.sha256, fetched_at = NOW(), status = 'read', reason = NULL, reason_code = NULL,
       http_status = EXCLUDED.http_status, title = EXCLUDED.title, content_kind = EXCLUDED.content_kind, origin = EXCLUDED.origin,
       char_count = EXCLUDED.char_count, snippet_count = EXCLUDED.snippet_count, snippet_chars = EXCLUDED.snippet_chars,
+      filter_version = EXCLUDED.filter_version, extracted_sha = NULL, extracted_model = NULL,
       last_changed = CASE WHEN pages.sha256 IS NOT NULL THEN NOW() ELSE pages.last_changed END
     RETURNING id`;
   const pageId = rows[0].id;
@@ -84,8 +85,8 @@ export async function savePage(db: Db, siteId: number, result: PageResult, origi
   await db.sql`DELETE FROM facts WHERE page_id = ${pageId} AND page_sha <> ${result.sha256}`;
   for (const s of snippets) {
     await db.sql`
-      INSERT INTO snippets (page_id, page_sha, idx, hash, kind, heading_path, table_header, text, text_offset)
-      VALUES (${pageId}, ${result.sha256}, ${s.idx}, ${s.hash}, ${s.kind}, ${JSON.stringify(s.headingPath)}::jsonb, ${s.tableHeader ?? null}, ${s.text}, ${s.offset})`;
+      INSERT INTO snippets (page_id, page_sha, idx, hash, kind, heading_path, table_header, text, text_offset, lead)
+      VALUES (${pageId}, ${result.sha256}, ${s.idx}, ${s.hash}, ${s.kind}, ${JSON.stringify(s.headingPath)}::jsonb, ${s.tableHeader ?? null}, ${s.text}, ${s.offset}, ${s.lead ?? null})`;
   }
   return { pageId, unchanged: false, snippets: snippets.length };
 }
@@ -147,14 +148,15 @@ export async function pendingPages(db: Db, siteId: number, modelKey: string): Pr
 }
 
 export async function loadSnippets(db: Db, pageId: number): Promise<Snippet[]> {
-  const rows = await db.sql<{ idx: number; hash: string; kind: Snippet["kind"]; heading_path: string[]; table_header: string | null; text: string; text_offset: number }>`
-    SELECT idx, hash, kind, heading_path, table_header, text, text_offset FROM snippets WHERE page_id = ${pageId} ORDER BY idx`;
+  const rows = await db.sql<{ idx: number; hash: string; kind: Snippet["kind"]; heading_path: string[]; table_header: string | null; text: string; text_offset: number; lead: string | null }>`
+    SELECT idx, hash, kind, heading_path, table_header, text, text_offset, lead FROM snippets WHERE page_id = ${pageId} ORDER BY idx`;
   return rows.map((r) => ({
     idx: r.idx,
     hash: r.hash,
     kind: r.kind,
     headingPath: Array.isArray(r.heading_path) ? r.heading_path : JSON.parse(String(r.heading_path)),
     tableHeader: r.table_header ?? undefined,
+    ...(r.lead ? { lead: r.lead } : {}),
     text: r.text,
     offset: r.text_offset,
   }));

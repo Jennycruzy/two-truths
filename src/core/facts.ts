@@ -24,6 +24,8 @@ export interface ModelSnippet {
   text: string;
   headingPath: string[];
   tableHeader?: string;
+  /** The line above a list item that says what the list is, for example "Limits:". */
+  lead?: string;
   /** Figures in the text that no fact has covered yet. Set only on a follow-up ask. */
   notListed?: string[];
 }
@@ -57,6 +59,7 @@ export function buildUserPrompt(page: { url: string; title: string | null }, sni
   const body = snippets.map((s) => {
     const lines = [`[${s.id}] Heading: ${s.headingPath.length ? s.headingPath.join(" > ") : "(none)"}`];
     if (s.tableHeader) lines.push(`Table header: ${s.tableHeader}`);
+    if (s.lead) lines.push(`Lead-in: ${s.lead}`);
     lines.push(`Text: ${s.text}`);
     if (s.notListed && s.notListed.length > 0) lines.push(`Not listed yet: ${s.notListed.join("; ")}`);
     return lines.join("\n");

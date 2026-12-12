@@ -85,3 +85,27 @@ describe("filterStats", () => {
     expect(filterStats(page, []).ratio).toBe(0);
   });
 });
+
+describe("lead-ins and code lines", () => {
+  const md = "# Errors\n\nLimits:\n\n- Security update pull requests: 10\n- Version update pull requests: 5\n\nSteps:\n\n- Connect to port 25\n\n```txt\n250-SIZE 5242880\n```\n";
+  const sn = () => buildSnippets(layoutPage(parseMarkdown(md)));
+
+  it("keeps a bare-number list item under a Limits lead-in and records the lead-in", () => {
+    const items = sn().filter((s) => s.kind === "item");
+    expect(items.map((s) => s.text)).toContain("Security update pull requests: 10");
+    expect(items.find((s) => s.text.startsWith("Security"))?.lead).toBe("Limits:");
+  });
+
+  it("does not keep a bare number under a lead-in that is not about limits", () => {
+    expect(sn().some((s) => s.text.includes("port 25"))).toBe(false);
+  });
+
+  it("keeps a code line that states a limit", () => {
+    expect(sn().some((s) => s.text === "250-SIZE 5242880")).toBe(true);
+  });
+
+  it("hashes a snippet without a lead-in exactly as before", () => {
+    expect(snippetHash(["A"], undefined, "t")).toBe(snippetHash(["A"], undefined, "t", undefined));
+    expect(snippetHash(["A"], undefined, "t", "Limits:")).not.toBe(snippetHash(["A"], undefined, "t"));
+  });
+});

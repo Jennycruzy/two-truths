@@ -31,10 +31,10 @@ const NUMBER_THEN_UNIT = new RegExp(String.raw`(?<![\w.])${NUM}\s*[-–]?\s*${UN
 const COMPACT = /(?<![\w.])\d+(?:ms|s|m|h|d)(?![a-z\d])/;
 // A number with a rate period: "10 per second", "100 requests/min", "5 a minute".
 const RATE = new RegExp(String.raw`(?<![\w.])${NUM}\s*(?:[a-z-]+\s+){0,2}(?:per\s*|/\s*|(?:a|each|every)\s+)${PERIOD}\b`, "i");
-const SLASH_RATE = new RegExp(String.raw`(?<![\w.])${NUM}\s*[a-z]*\s*/\s*${PERIOD}\b`, "i");
+const SLASH_RATE = new RegExp(String.raw`(?<![\w.])${NUM}\s*[a-z]*\s*/\s*(?:${PERIOD}|${COUNTED})\b`, "i");
 const MONEY = /[$€£]\s?\d|(?<![\w.])\d[\d,]*(?:\.\d+)?\s?(?:usd|eur|gbp|cents?|dollars?|euros?)\b/i;
 const PERCENT = /\d\s?%/;
-const LIMIT_WORD =
+export const LIMIT_WORD =
   /\b(?:max(?:imum)?|min(?:imum)?|limits?|limited|quotas?|caps?|capped|up to|at most|at least|no more than|no fewer than|fewer than|more than|less than|exceed(?:s|ed|ing)?|defaults?|retention|retain(?:ed|s)?|timeouts?|ttl|expir(?:e|es|ed|y)|allowance|allowed|included)\b/i;
 const UNLIMITED = /\b(?:unlimited|no limits?|no maximum|no cap|not limited|without (?:a )?limit)\b/i;
 
@@ -58,7 +58,7 @@ export function judgeSnippet(text: string): FilterVerdict {
 }
 
 /** A digit that is not only part of a version, a year or a status code. */
-function hasPlainNumber(text: string): boolean {
+export function hasPlainNumber(text: string): boolean {
   const stripped = text
     .replace(/\bv?\d+\.\d+\.\d+\b/g, " ")
     .replace(/\b(?:19|20)\d{2}\b/g, " ")
@@ -82,6 +82,7 @@ const FIGURE_PATTERNS: RegExp[] = [
   new RegExp(String.raw`(?<![\w.])${NUM}\s*[-–]?\s*${UNIT_AFTER}(?![a-z])`, "gi"),
   /(?<![\w.])\d+(?:ms|s|m|h|d)(?![a-z\d])/g,
   new RegExp(String.raw`(?<![\w.])${NUM}\s*(?:[a-z-]+\s+){0,2}(?:per\s*|/\s*|(?:a|each|every)\s+)${PERIOD}\b`, "gi"),
+  new RegExp(String.raw`(?<![\w.])${NUM}\s*/\s*(?:${COUNTED})\b`, "gi"),
   /[$€£]\s?\d[\d,]*(?:\.\d+)?/g,
   /(?<![\w.])\d[\d,]*(?:\.\d+)?\s?(?:usd|eur|gbp|cents?|dollars?|euros?)\b/gi,
   /\d[\d,]*(?:\.\d+)?\s?%/g,
@@ -107,3 +108,19 @@ export function findFigures(text: string): Figure[] {
 }
 
 export const hasUnlimitedWord = (text: string): boolean => UNLIMITED.test(text);
+
+// A line inside a code block or a protocol transcript that names a limit and gives its number with
+// no punctuation between them: "SIZE 5242880", "250 MAX 100". Assignments such as "timeout = 30" or
+// "max_connections: 10" are configuration examples, not statements of a limit, and are not matched.
+const CODE_LIMIT_LINE = /\b(?:size|limit|max[a-z_]*|min[a-z_]*|timeout|quota|ttl|retention)\s+\d{3,}\b/i;
+
+/** True for a code line that states a limit with a number worth reading. */
+export function isLimitCodeLine(line: string): boolean {
+  const t = line.trim();
+  return t.length >= 6 && t.length <= 200 && !/[={]/.test(t) && CODE_LIMIT_LINE.test(t) && hasPlainNumber(t);
+}
+
+/** True when a lead-in line such as "Limits:" or "Default values:" introduces a list of limits. */
+export function mentionsLimit(text: string): boolean {
+  return LIMIT_WORD.test(text) || UNLIMITED.test(text);
+}

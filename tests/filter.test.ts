@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFactSnippet, judgeSnippet } from "../src/core/filter.ts";
+import { isFactSnippet, isLimitCodeLine, judgeSnippet, mentionsLimit } from "../src/core/filter.ts";
 
 const keeps = [
   "Free | 3 days | Backup of the most recently published deploy only",
@@ -65,5 +65,33 @@ describe("rate wording", () => {
   it("still reads a spoken rate", () => {
     expect(judgeSnippet("You can send 5 a minute").keep).toBe(true);
     expect(judgeSnippet("You can send 5 each hour").keep).toBe(true);
+  });
+});
+
+describe("a number over a counted noun", () => {
+  it("keeps 50/request and 10/user", () => {
+    expect(judgeSnippet("Subrequests | 50/request | 10,000/request").keep).toBe(true);
+    expect(judgeSnippet("Seats | 10/user").keep).toBe(true);
+  });
+  it("still drops a plain fraction", () => {
+    expect(judgeSnippet("Step 1/3 of the guide").keep).toBe(false);
+  });
+});
+
+describe("limit lines in code and lead-ins", () => {
+  it("reads a transcript line that names a limit and its number", () => {
+    expect(isLimitCodeLine("250-SIZE 5242880")).toBe(true);
+    expect(isLimitCodeLine("MAX 100000")).toBe(true);
+  });
+  it("leaves configuration examples alone", () => {
+    expect(isLimitCodeLine("timeout = 30")).toBe(false);
+    expect(isLimitCodeLine('{"max_connections": 100}')).toBe(false);
+    expect(isLimitCodeLine("size 12")).toBe(false);
+    expect(isLimitCodeLine("250-8BITMIME")).toBe(false);
+  });
+  it("knows when a line introduces a list of limits", () => {
+    expect(mentionsLimit("Limits:")).toBe(true);
+    expect(mentionsLimit("Default values:")).toBe(true);
+    expect(mentionsLimit("Steps to follow:")).toBe(false);
   });
 });

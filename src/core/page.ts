@@ -10,6 +10,11 @@ export interface PageUnit {
   headingPath: string[];
   /** For a table row: the header cells joined with " | ". */
   tableHeader?: string;
+  /**
+   * A line from a code block or transcript that states a limit. It can be sent to a model like any
+   * snippet, but it is not part of the page text, so adding one never changes the page hash.
+   */
+  code?: boolean;
 }
 
 export interface ParsedPage {
@@ -36,6 +41,7 @@ export function layoutPage(page: ParsedPage): PageText {
   const lines: string[] = [];
   for (const u of page.units) {
     units.push({ ...u, offset });
+    if (u.code) continue;
     lines.push(u.text);
     offset += u.text.length + 1;
   }

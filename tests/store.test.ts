@@ -185,3 +185,28 @@ describe("cache, facts and pairs", () => {
     expect(mine?.norm?.lo).toBe(Infinity);
   });
 });
+
+describe("filter version and lead-ins", () => {
+  const MD_LEAD = "---\ntitle: Errors\n---\n\n## Limits\n\nLimits:\n\n- Security update pull requests: 10\n- Version update pull requests: 5 (configurable)\n";
+
+  it("stores the lead-in of a snippet and reads it back", async () => {
+    const siteId = await store.upsertSite(db, { domain: "lead.test", source: "llms", baseUrl: "https://lead.test", mdStyle: null, pageCount: 1 });
+    const saved = await store.savePage(db, siteId, okPage("https://lead.test/errors", MD_LEAD), "llms");
+    const snippets = await store.loadSnippets(db, saved.pageId);
+    expect(snippets.find((s) => s.text.startsWith("Security"))?.lead).toBe("Limits:");
+    expect(snippets.find((s) => s.text.startsWith("Version"))?.lead).toBe("Limits:");
+  });
+
+  it("reads a page again when the filter version is older, even though its text did not change", async () => {
+    const siteId = await store.upsertSite(db, { domain: "ver.test", source: "llms", baseUrl: "https://ver.test", mdStyle: null, pageCount: 1 });
+    const page = okPage("https://ver.test/a", MD_A);
+    const first = await store.savePage(db, siteId, page, "llms");
+    expect((await store.savePage(db, siteId, page, "llms")).unchanged).toBe(true);
+    await db.sql`UPDATE pages SET filter_version = 1, extracted_sha = sha256, extracted_model = 'm' WHERE id = ${first.pageId}`;
+    const again = await store.savePage(db, siteId, page, "llms");
+    expect(again.unchanged).toBe(false);
+    const [row] = await db.sql<{ extracted_sha: string | null; filter_version: number }>`SELECT extracted_sha, filter_version FROM pages WHERE id = ${first.pageId}`;
+    expect(row.extracted_sha).toBeNull();
+    expect(row.filter_version).toBeGreaterThan(1);
+  });
+});

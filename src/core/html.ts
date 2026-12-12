@@ -1,7 +1,8 @@
 // HTML to the same plain units the Markdown parser produces. Used when a docs site has
 // no Markdown twin. Navigation, scripts, styles and code blocks are dropped.
 import { parse, HTMLElement, TextNode, type Node } from "node-html-parser";
-import { normaliseSpace } from "./text.ts";
+import { decodeEntities, normaliseSpace } from "./text.ts";
+import { isLimitCodeLine } from "./filter.ts";
 import { HeadingTracker, type PageUnit, type ParsedPage } from "./page.ts";
 
 const SKIP = new Set([
@@ -51,8 +52,31 @@ function rowCells(tr: HTMLElement): { cells: string[]; hasHeaderCell: boolean } 
   return { cells, hasHeaderCell };
 }
 
+const NESTED_BLOCK = "p,section,article,ul,ol,li,table,h1,h2,h3,h4,h5,h6,dl,pre";
+
+/**
+ * A grid built from divs instead of a table: one parent whose children are three or more short
+ * cells. Pricing pages are often laid out this way. Returns the cells, or null when it is not one.
+ */
+function gridCells(node: HTMLElement): string[] | null {
+  const kids = node.childNodes.filter((c): c is HTMLElement => c instanceof HTMLElement);
+  if (kids.length < 3 || kids.length > 12) return null;
+  const cells: string[] = [];
+  for (const k of kids) {
+    const tag = k.rawTagName?.toLowerCase() ?? "";
+    if (tag !== "div" && tag !== "p" && tag !== "span") return null;
+    if (k.querySelector(NESTED_BLOCK)) return null;
+    const text = inlineText(k);
+    if (text.length > 80) return null;
+    cells.push(text);
+  }
+  const filled = cells.filter((c) => c !== "");
+  if (filled.length < 3 || !filled.some((c) => /\d/.test(c))) return null;
+  return cells;
+}
+
 export function parseHtml(html: string): ParsedPage {
-  const root = parse(html, { blockTextElements: { script: false, noscript: false, style: false, pre: false } });
+  const root = parse(html, { blockTextElements: { script: false, noscript: false, style: false, pre: true } });
   const docTitle = root.querySelector("title")?.text;
   const content = contentRoot(root);
   const h1 = content.querySelector("h1");
@@ -84,6 +108,14 @@ export function parseHtml(html: string): ParsedPage {
     }
   };
 
+  const pushCode = (pre: HTMLElement) => {
+    // With pre kept as raw text the markup inside it is still there, so it is stripped here.
+    const text = decodeEntities(pre.rawText.replace(/<[^>]+>/g, ""));
+    for (const line of text.split(/\r?\n/)) {
+      if (isLimitCodeLine(line)) units.push({ kind: "item", text: normaliseSpace(line), headingPath: tracker.path(), code: true });
+    }
+  };
+
   const walk = (node: Node): void => {
     if (node instanceof TextNode) {
       buf += node.text;
@@ -93,6 +125,7 @@ export function parseHtml(html: string): ParsedPage {
     const tag = node.rawTagName?.toLowerCase() ?? "";
     if (SKIP.has(tag)) {
       if (tag === "pre" || tag === "header" || tag === "nav" || tag === "footer" || tag === "aside") flush();
+      if (tag === "pre") pushCode(node);
       return;
     }
     if (/^h[1-6]$/.test(tag)) {
@@ -115,7 +148,11 @@ export function parseHtml(html: string): ParsedPage {
       let own = "";
       for (const c of node.childNodes) {
         if (c instanceof HTMLElement && ["ul", "ol"].includes(c.rawTagName?.toLowerCase() ?? "")) nested.push(c);
-        else own += textOf(c);
+        else {
+          own += textOf(c);
+          // A step that shows a transcript: the code block sits inside the list item, which textOf skips.
+          if (c instanceof HTMLElement) for (const pre of c.rawTagName?.toLowerCase() === "pre" ? [c] : c.querySelectorAll("pre")) pushCode(pre);
+        }
       }
       const text = normaliseSpace(own);
       if (text) units.push({ kind: "item", text, headingPath: tracker.path() });
@@ -125,6 +162,14 @@ export function parseHtml(html: string): ParsedPage {
     if (tag === "br") {
       buf += " ";
       return;
+    }
+    if (tag === "div") {
+      const cells = gridCells(node);
+      if (cells) {
+        flush();
+        units.push({ kind: "row", text: cells.filter((c) => c !== "").join(" | "), headingPath: tracker.path() });
+        return;
+      }
     }
     if (BLOCK.has(tag)) {
       flush();

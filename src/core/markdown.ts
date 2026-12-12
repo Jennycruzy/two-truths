@@ -1,5 +1,6 @@
 // Markdown (the .md twin of a docs page) to plain units. Hand-written, line based, and
 // forgiving: docs Markdown carries MDX components, HTML tags and odd tables.
+import { isLimitCodeLine } from "./filter.ts";
 import { decodeEntities, normaliseSpace } from "./text.ts";
 import { HeadingTracker, type PageUnit, type ParsedPage } from "./page.ts";
 
@@ -102,6 +103,7 @@ export function parseMarkdown(src: string): ParsedPage {
 
     if (fence) {
       if (line.trim().startsWith(fence)) fence = null;
+      else if (isLimitCodeLine(line)) units.push({ kind: "item", text: line.trim(), headingPath: tracker.path(), code: true });
       continue;
     }
     const f = line.match(FENCE);

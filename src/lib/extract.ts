@@ -89,7 +89,7 @@ export function addStats(into: PageExtractionStats, from: PageExtractionStats): 
 }
 
 function sizeOf(s: Snippet): number {
-  return s.text.length + (s.tableHeader?.length ?? 0) + s.headingPath.join(" > ").length + 40;
+  return s.text.length + (s.tableHeader?.length ?? 0) + (s.lead?.length ?? 0) + s.headingPath.join(" > ").length + 40;
 }
 
 export function makeBatches(snippets: Snippet[]): Snippet[][] {
@@ -123,7 +123,7 @@ async function askBatch(
 ): Promise<BatchOutcome> {
   const answered = new Map<string, ExtractedFact[]>();
   const forModel: ModelSnippet[] = batch.map((s, i) => ({
-    id: i + 1, text: s.text, headingPath: s.headingPath, tableHeader: s.tableHeader, notListed: followUp?.get(s.hash),
+    id: i + 1, text: s.text, headingPath: s.headingPath, tableHeader: s.tableHeader, lead: s.lead, notListed: followUp?.get(s.hash),
   }));
   const system = followUp ? `${SYSTEM_PROMPT}\n\n${FOLLOW_UP_NOTE}` : SYSTEM_PROMPT;
   const purpose = followUp ? "follow_up" : "extract";

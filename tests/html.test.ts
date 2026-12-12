@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { looksLikeEmptyShell, parseHtml } from "../src/core/html.ts";
+import { layoutPage } from "../src/core/page.ts";
 
 const PAGE = `<!doctype html><html><head><title>Limits | Example Docs</title>
 <style>.x{color:red}</style><script>var a = "10 MB";</script></head>
@@ -81,5 +82,39 @@ describe("looksLikeEmptyShell", () => {
     const text = "word ".repeat(80);
     const html = `<html><body><main><p>${text}</p></main><script src="/a.js"></script></body></html>`;
     expect(looksLikeEmptyShell(html, parseHtml(html).units)).toBe(false);
+  });
+});
+
+describe("limits in code blocks and div grids", () => {
+  const TRANSCRIPT = `<main><h1>SMTP</h1>
+<ol><li>Connect and read the reply:
+<pre class="x"><code><span class="line"><span>250-AUTH PLAIN LOGIN</span></span>
+<span class="line"><span>250-SIZE 5242880</span></span>
+<span class="line"><span>250-8BITMIME</span></span></code></pre></li></ol>
+<table><tr><th>Limit</th><th>Value</th></tr><tr><td>SIZE advertised in EHLO</td><td>25 MiB</td></tr></table></main>`;
+
+  it("keeps a transcript line that states a limit, even inside a list item", () => {
+    const p = parseHtml(TRANSCRIPT);
+    expect(p.units.filter((u) => u.code).map((u) => u.text)).toEqual(["250-SIZE 5242880"]);
+  });
+
+  it("does not put code lines in the page text, so the page hash never moves", () => {
+    const withCode = layoutPage(parseHtml(TRANSCRIPT));
+    expect(withCode.text).not.toContain("5242880");
+    expect(withCode.units.find((u) => u.code)?.offset).toBeGreaterThan(0);
+  });
+
+  it("reads a grid of divs as one row", () => {
+    const p = parseHtml(`<main><h2>Plans</h2>
+      <div class="row"><span class="bar"></span><div><span>Replicas per service</span></div><div><div>1</div></div><div><div>Up to 6</div></div><div><div>Up to 42</div></div></div></main>`);
+    expect(p.units.filter((u) => u.kind === "row").map((u) => u.text)).toEqual(["Replicas per service | 1 | Up to 6 | Up to 42"]);
+  });
+
+  it("does not turn a menu of links or a long-text card into a row", () => {
+    const menu = parseHtml(`<main><div><a>One</a><a>Two</a><a>Three 3</a></div></main>`);
+    expect(menu.units.some((u) => u.kind === "row")).toBe(false);
+    const long = "x".repeat(100);
+    const card = parseHtml(`<main><div><div>${long} 5</div><div>b</div><div>c</div></div></main>`);
+    expect(card.units.some((u) => u.kind === "row")).toBe(false);
   });
 });
