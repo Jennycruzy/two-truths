@@ -6,8 +6,10 @@
 //   add --resume to continue a copy that stopped part way, from the last request the target accepted.
 //
 // Each token is the PROBE_TOKEN of that deployment (when both are the same value, PROBE_TOKEN alone is enough).
-// Safe to run twice: rows are upserted by id, unchanged rows are not touched, and the target refuses the whole copy if
-// it already holds a scan newer than the source's or any row whose id belongs to a different row in the source.
+// Rows are matched by what they are (a site by its domain, a page by its address, a fact by its text and so on), never by id,
+// so a target that has its own rows takes the copy without a clash. Rows the target already has, including a person's hand
+// check, are left as they are; so running the copy twice changes nothing the second time. The target takes the rows table by
+// table, parents first. A request that fails part way can be sent again with --resume and finishes the job.
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -86,18 +88,20 @@ let batch: Record<string, Row[]> = {};
 let bytes = 0;
 let rowsInBatch = 0;
 let endsAt: Progress | null = null;
-const sent: Record<string, { inserted: number; updated: number }> = {};
+const sent: Record<string, { inserted: number; existing: number }> = {};
+let firstRequest = !args.includes("--resume") || readProgress() === null;
 
 async function flush() {
   if (rowsInBatch === 0) return;
-  const r = (await call(`${to}/api/engine/import`, toToken, { method: "POST", body: JSON.stringify({ newestScan: sourceBefore.newestScan, tables: batch }) })) as unknown as {
+  const r = (await call(`${to}/api/engine/import`, toToken, { method: "POST", body: JSON.stringify({ source: from, fresh: firstRequest, tables: batch }) })) as unknown as {
     inserted: Record<string, number>;
-    updated: Record<string, number>;
+    existing: Record<string, number>;
   };
+  firstRequest = false;
   for (const t of Object.keys(r.inserted)) {
-    sent[t] ??= { inserted: 0, updated: 0 };
+    sent[t] ??= { inserted: 0, existing: 0 };
     sent[t].inserted += r.inserted[t];
-    sent[t].updated += r.updated[t];
+    sent[t].existing += r.existing[t];
   }
   if (endsAt) writeFileSync(stateFile, JSON.stringify(endsAt));
   batch = {};
@@ -128,7 +132,7 @@ try {
 } catch (e) {
   const done = readProgress();
   console.error(`\nThe copy stopped: ${e instanceof Error ? e.message : String(e)}`);
-  console.error("Requests are all or nothing, so the target holds whole requests only.");
+  console.error("The target holds every table the copy had finished; the table it stopped in may be partly copied, and sending it again adds only what is missing.");
   try {
     show(`Target ${to} now`, await counts(to, toToken));
   } catch {
@@ -141,11 +145,13 @@ rmSync(stateFile, { force: true });
 
 const targetAfter = await counts(to, toToken);
 show(`Target ${to} after`, targetAfter);
-console.log("\nRows written (new / changed):");
-for (const t of sourceBefore.order) console.log(`  ${t.padEnd(14)} ${String(sent[t]?.inserted ?? 0).padStart(7)} new  ${String(sent[t]?.updated ?? 0).padStart(5)} changed`);
-const short = sourceBefore.order.filter((t) => targetAfter.tables[t] < sourceBefore.tables[t]);
+console.log("\nRows written (new / already in the target):");
+for (const t of sourceBefore.order) console.log(`  ${t.padEnd(14)} ${String(sent[t]?.inserted ?? 0).padStart(7)} new  ${String(sent[t]?.existing ?? 0).padStart(5)} already there`);
+// A target with rows of its own holds at least what it held before plus what was new; a target that holds fewer rows than
+// the source is only a problem when none of the shortfall is rows the target already had under the same name.
+const short = sourceBefore.order.filter((t) => targetAfter.tables[t] < Math.min(sourceBefore.tables[t], (sent[t]?.inserted ?? 0) + (sent[t]?.existing ?? 0)));
 if (short.length) {
-  console.error(`\nThe target holds fewer rows than the source in: ${short.join(", ")}`);
+  console.error(`\nThe target holds fewer rows than the copy handled in: ${short.join(", ")}`);
   process.exit(2);
 }
-console.log("\nEvery table in the target holds at least the source's rows.");
+console.log("\nEvery row of the source is now in the target, either copied or already there.");

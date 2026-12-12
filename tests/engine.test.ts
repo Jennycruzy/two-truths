@@ -348,17 +348,20 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
         if (rows.length < 3) break;
       }
     }
-    return { newestScan: (await manifest(d)).newestScan, tables };
+    return { source: "src", tables };
   };
 
-  it("copies every engine table into an empty database, ids kept, so the round trip equals the source", async () => {
+  it("copies every engine table into an empty database, so the round trip equals the source", async () => {
     const src = await filled();
     const dst = await testDb();
     const payload = await pull(src);
     const r = await importRows(dst, payload);
     expect(r.inserted.clashes).toBe(1);
     expect((await manifest(dst)).tables).toEqual((await manifest(src)).tables);
-    expect(await pull(dst)).toEqual(payload);
+    const back = await pull(dst);
+    // ids are the target's own: rows with no gaps in the source come out the same, the history tables only without their ids
+    const bare = (rows: Record<string, unknown>[]) => rows.map(({ id: _id, run_id: _r, ...rest }) => rest);
+    for (const t of TABLES) expect(['scans', 'runs', 'model_calls'].includes(t.name) ? bare(back.tables[t.name]) : back.tables[t.name], t.name).toEqual(['scans', 'runs', 'model_calls'].includes(t.name) ? bare(payload.tables[t.name]) : payload.tables[t.name]);
     expect(JSON.stringify(await store.listClashes(dst, 1))).toBe(JSON.stringify(await store.listClashes(src, 1)));
     const [c] = await store.listClashes(dst, 1);
     expect(c).toMatchObject({ handChecked: true });
@@ -374,7 +377,7 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
     const before = await pull(dst);
     const again = await importRows(dst, payload);
     expect(Object.values(again.inserted).every((n) => n === 0)).toBe(true);
-    expect(Object.values(again.updated).every((n) => n === 0)).toBe(true);
+    expect(again.existing.clashes).toBe(1);
     expect(await pull(dst)).toEqual(before);
     await src.close();
     await dst.close();
@@ -391,33 +394,13 @@ describe("moving an edition between databases", { timeout: 30000 }, () => {
     await dst.close();
   });
 
-  it("refuses when the target already holds a scan newer than the export, and changes nothing", async () => {
-    const src = await filled();
-    const dst = await filled();
-    await dst.sql`UPDATE scans SET started = NOW() + INTERVAL '1 day'`;
-    const before = await manifest(dst);
-    await expect(importRows(dst, await pull(src))).rejects.toMatchObject({ status: 409 });
-    expect(await manifest(dst)).toEqual(before);
-    await src.close();
-    await dst.close();
-  });
-
-  it("refuses when an id in the target belongs to a different site", async () => {
-    const src = await filled();
-    const dst = await testDb();
-    await dst.sql`INSERT INTO sites (domain, source, base_url) VALUES ('other.test', 'llms', 'https://other.test')`;
-    await expect(importRows(dst, await pull(src))).rejects.toMatchObject({ status: 409 });
-    await src.close();
-    await dst.close();
-  });
-
-  it("rolls back the whole request when one row is refused", async () => {
+  it("refuses a pair whose facts were not copied first, and copies nothing of that table", async () => {
     const src = await filled();
     const dst = await testDb();
     const payload = await pull(src);
     payload.tables.pairs = [{ ...payload.tables.pairs[0], fact_a: 99999 }];
     await expect(importRows(dst, payload)).rejects.toMatchObject({ status: 422 });
-    expect((await manifest(dst)).tables.sites).toBe(0);
+    expect((await manifest(dst)).tables.pairs).toBe(0);
     await src.close();
     await dst.close();
   });

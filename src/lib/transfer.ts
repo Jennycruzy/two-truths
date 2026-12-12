@@ -1,33 +1,43 @@
-// Moving an edition between two databases: the engine tables out as JSON, and back in with ids kept.
+// Moving an edition between two databases: the engine tables out as JSON, and back in by what each row is, never by id.
 // Visitor data (plays, flags) and the daily budget are not part of an edition and are never moved.
 import type { Db } from "./db.ts";
-import { backfillHandChecks } from "./store.ts";
+import { backfillHandChecks, reapplyHandChecks } from "./store.ts";
 
 export interface TableSpec {
   name: string;
-  /** Columns that identify a row; the import upserts on them. */
+  /** Columns that order the export and make a row unique in the source. */
   key: string[];
-  /** What the row is, apart from its id: a row with this id in the target must be the same thing as the one in the export. */
-  natural?: string[];
+  /** Columns that point at another exported table; the import swaps the source id for the target id. */
+  fks?: Record<string, string>;
+  /** Pointers that are not enforced by the database: a missing parent leaves them empty instead of refusing the row. */
+  soft?: string[];
+  /** What the row is, apart from its id. A row with the same answer already in the target is the same row and is left alone. {x} stands for the table alias. */
+  match?: string[];
 }
 
-/** Parents before children, so every foreign key points at a row that is already there. */
+/** Parents before children, so every row points at a row that is already there. */
 export const TABLES: TableSpec[] = [
-  { name: "sites", key: ["id"], natural: ["domain"] },
-  { name: "hand_checks", key: ["id"], natural: ["site_id", "pair_key"] },
-  { name: "pages", key: ["id"], natural: ["site_id", "url"] },
-  { name: "snippets", key: ["id"], natural: ["page_id", "idx"] },
-  { name: "facts", key: ["id"], natural: ["page_id", "page_sha", "model", "quote", "attribute", "COALESCE({t}.scope, '')", "COALESCE({t}.value_text, '')"] },
-  { name: "pairs", key: ["id"], natural: ["fact_a", "fact_b"] },
-  { name: "votes", key: ["id"], natural: ["pair_id", "model"] },
-  { name: "clashes", key: ["id"], natural: ["pair_id"] },
-  { name: "fixes", key: ["id"], natural: ["clash_id", "url"] },
-  { name: "witness", key: ["id"], natural: ["clash_id", "model"] },
-  { name: "scans", key: ["id"], natural: ["site_id", "kind", "started"] },
-  { name: "runs", key: ["id"], natural: ["stage", "started"] },
+  { name: "sites", key: ["id"], match: ["{x}.domain"] },
+  { name: "hand_checks", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.pair_key"] },
+  { name: "pages", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.url"] },
+  { name: "snippets", key: ["id"], fks: { page_id: "pages" }, match: ["{x}.page_id", "{x}.idx"] },
+  {
+    name: "facts", key: ["id"], fks: { page_id: "pages" },
+    match: ["{x}.page_sha", "{x}.model", "{x}.quote", "{x}.attribute", "COALESCE({x}.scope, '')", "COALESCE({x}.value_text, '')"],
+  },
+  { name: "pairs", key: ["id"], fks: { fact_a: "facts", fact_b: "facts", site_id: "sites" }, match: ["{x}.fact_a", "{x}.fact_b"] },
+  { name: "votes", key: ["id"], fks: { pair_id: "pairs" }, match: ["{x}.pair_id", "{x}.model"] },
+  { name: "clashes", key: ["id"], fks: { pair_id: "pairs" }, match: ["{x}.pair_id"] },
+  { name: "fixes", key: ["id"], fks: { clash_id: "clashes" }, match: ["{x}.clash_id", "{x}.url"] },
+  { name: "witness", key: ["id"], fks: { clash_id: "clashes" }, match: ["{x}.clash_id", "{x}.model"] },
+  { name: "scans", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.kind", "{x}.started"] },
+  { name: "runs", key: ["id"], fks: { site_id: "sites" }, match: ["{x}.site_id", "{x}.stage", "{x}.started"] },
   { name: "model_cache", key: ["page_sha", "snippet_hash", "model"] },
-  { name: "model_calls", key: ["id"], natural: ["model", "purpose", "at"] },
-  { name: "featured", key: ["slot"] },
+  {
+    name: "model_calls", key: ["id"], fks: { run_id: "runs", page_id: "pages" }, soft: ["run_id", "page_id"],
+    match: ["{x}.run_id", "{x}.model", "{x}.purpose", "{x}.at", "{x}.tokens_in", "{x}.tokens_out"],
+  },
+  { name: "featured", key: ["slot"], fks: { fact_id: "facts" } },
 ];
 
 const spec = (name: string): TableSpec => {
@@ -84,76 +94,92 @@ export async function exportRows(db: Db, table: string, offset: number, limit: n
 }
 
 export interface ImportRequest {
-  /** The newest scan start in the whole export, not only in this request. */
-  newestScan: string | null;
+  /** Names the database the rows come from; the map from its ids to this database's ids is kept under this name. */
+  source?: string;
+  /** True on the first request of a copy: forgets what an earlier copy from this source mapped. */
+  fresh?: boolean;
   tables: Record<string, Record<string, unknown>[]>;
 }
 
 export interface ImportResult {
   inserted: Record<string, number>;
-  updated: Record<string, number>;
+  /** Rows the target already had (by what they are) and were left as they are. */
+  existing: Record<string, number>;
 }
 
+/** The part of a statement that reads the request's rows and swaps every source id for this database's id. $1 is the source name, $2 the rows. */
+function mappedRows(t: TableSpec, cols: string[]): { cte: string; joins: string; select: string } {
+  const fks = Object.entries(t.fks ?? {});
+  const joins = fks.map(([c, parent]) => `LEFT JOIN import_map j_${c} ON j_${c}.source = cfg.source AND j_${c}.tbl = '${parent}' AND j_${c}.source_id = raw."${c}"`).join(" ");
+  const select = cols.filter((c) => c !== "id").map((c) => (t.fks?.[c] ? `j_${c}.target_id AS "${c}"` : `raw."${c}"`)).join(", ");
+  const hasId = cols.includes("id");
+  return {
+    joins,
+    select,
+    cte: `cfg AS (SELECT $1::text AS source), mapped AS (SELECT ${hasId ? "raw.id" : "NULL::int"} AS src_id, ${select} FROM jsonb_populate_recordset(NULL::${t.name}, $2::jsonb) raw CROSS JOIN cfg ${joins})`,
+  };
+}
+
+const sameRow = (t: TableSpec, a: string, b: string) => (t.match ?? []).map((e) => `${e.split("{x}").join(a)} IS NOT DISTINCT FROM ${e.split("{x}").join(b)}`).join(" AND ");
+
 /**
- * Upserts the given rows, parents first, in one statement, so a failure leaves nothing half done. A row whose columns
- * all match what is stored is not touched, so a second run changes nothing. Refuses when the target already holds a
- * scan newer than the export, or when an id in the target belongs to a different site or page.
+ * Adds what the target does not have, matching rows by what they are (a site by its domain, a page by its address, a fact
+ * by its page, text, attribute, scope and value, a pair by its two facts and so on) and never by id. Rows that point at
+ * other rows are placed through the map kept in import_map, so a target with its own rows and ids takes the copy without
+ * a clash. A row the target already has is left exactly as it is, including a person's hand check, so running the same
+ * copy again changes nothing. The statements run one table at a time, parents first; a request that fails part way can be
+ * sent again and finishes the job.
  */
 export async function importRows(db: Db, req: ImportRequest): Promise<ImportResult> {
+  const source = (req.source ?? "default").slice(0, 200);
   const names = TABLES.map((t) => t.name).filter((n) => (req.tables[n]?.length ?? 0) > 0);
   for (const n of Object.keys(req.tables)) spec(n);
-  if (names.length === 0) return { inserted: {}, updated: {} };
   const total = names.reduce((n, t) => n + req.tables[t].length, 0);
   if (total > MAX_ROWS_PER_REQUEST) throw new TransferError(413, `${total} rows in one request; the most is ${MAX_ROWS_PER_REQUEST}`);
-
-  const [s] = await query<{ newest: Date | string | null }>(db, "SELECT max(started) AS newest FROM scans");
-  if (s?.newest && (!req.newestScan || new Date(s.newest).getTime() > new Date(req.newestScan).getTime())) {
-    throw new TransferError(409, `the target holds a scan from ${new Date(s.newest).toISOString()}, newer than this export`);
-  }
-  // Every table: a row in the target with the same id as a row in the export must be the same thing, or the upsert
-  // would overwrite a row that belongs to the target.
-  for (const name of names) {
-    const t = spec(name);
-    if (!t.natural) continue;
-    const expr = (alias: string) => t.natural!.map((c) => (c.includes("{t}") ? c.split("{t}").join(alias) : `${alias}.${c}`)).join(", ");
-    const [clash] = await query<{ n: number }>(
-      db,
-      `SELECT count(*)::int AS n FROM ${name} t JOIN jsonb_populate_recordset(NULL::${name}, $1::jsonb) x ON x.id = t.id WHERE ROW(${expr("t")}) IS DISTINCT FROM ROW(${expr("x")})`,
-      [JSON.stringify(req.tables[name])],
-    );
-    if (clash.n > 0) throw new TransferError(409, `${clash.n} rows in ${name} in the target use an id that belongs to a different row in the export, so nothing was copied`);
-  }
-
-  const params: string[] = [];
-  const ctes: string[] = [];
-  const out: string[] = [];
-  for (const [i, name] of names.entries()) {
-    const t = spec(name);
-    const cols = await columnsOf(db, name);
-    const list = cols.map((c) => `"${c}"`).join(", ");
-    const set = cols.filter((c) => !t.key.includes(c)).map((c) => `"${c}" = EXCLUDED."${c}"`).join(", ");
-    params.push(JSON.stringify(req.tables[name]));
-    const conflict = set.length ? `DO UPDATE SET ${set} WHERE (${name}.*) IS DISTINCT FROM (EXCLUDED.*)` : "DO NOTHING";
-    ctes.push(`w${i} AS (INSERT INTO ${name} (${list}) SELECT ${list} FROM jsonb_populate_recordset(NULL::${name}, $${i + 1}::jsonb) ON CONFLICT (${t.key.join(", ")}) ${conflict} RETURNING (xmax = 0) AS ins)`);
-    out.push(`(SELECT count(*) FILTER (WHERE ins)::int FROM w${i}) AS i${i}, (SELECT count(*) FILTER (WHERE NOT ins)::int FROM w${i}) AS u${i}`);
-  }
-  let row: Record<string, number>;
+  if (req.fresh) await query(db, "DELETE FROM import_map WHERE source = $1", [source]);
+  const result: ImportResult = { inserted: {}, existing: {} };
   try {
-    [row] = await query<Record<string, number>>(db, `WITH ${ctes.join(", ")} SELECT ${out.join(", ")}`, params);
+    for (const name of names) {
+      const t = spec(name);
+      const rows = req.tables[name];
+      const cols = await columnsOf(db, name);
+      const m = mappedRows(t, cols);
+      const json = JSON.stringify(rows);
+      const strict = Object.keys(t.fks ?? {}).filter((c) => !t.soft?.includes(c));
+      if (strict.length) {
+        const where = strict.map((c) => `(raw."${c}" IS NOT NULL AND j_${c}.target_id IS NULL)`).join(" OR ");
+        const [bad] = await query<{ n: number }>(db, `WITH cfg AS (SELECT $1::text AS source) SELECT count(*)::int AS n FROM jsonb_populate_recordset(NULL::${name}, $2::jsonb) raw CROSS JOIN cfg ${m.joins} WHERE ${where}`, [source, json]);
+        if (bad.n > 0) throw new TransferError(422, `${bad.n} rows in ${name} point at a row that was not copied before them; nothing in ${name} was copied`);
+      }
+      const list = cols.filter((c) => c !== "id").map((c) => `"${c}"`).join(", ");
+      const fresh = t.match ? `WHERE NOT EXISTS (SELECT 1 FROM ${name} t WHERE ${sameRow(t, "t", "mapped")})` : "";
+      const conflict = t.key.join() === "id" ? "ON CONFLICT DO NOTHING" : `ON CONFLICT (${t.key.join(", ")}) DO NOTHING`;
+      const [ins] = await query<{ n: number }>(
+        db,
+        `WITH ${m.cte}, ins AS (INSERT INTO ${name} (${list}) SELECT ${cols.filter((c) => c !== "id").map((c) => `mapped."${c}"`).join(", ")} FROM mapped ${fresh} ORDER BY mapped.src_id ${conflict} RETURNING 1) SELECT count(*)::int AS n FROM ins`,
+        [source, json],
+      );
+      result.inserted[name] = ins.n;
+      result.existing[name] = rows.length - ins.n;
+      if (cols.includes("id") && t.match) {
+        await query(
+          db,
+          `WITH ${m.cte} INSERT INTO import_map (source, tbl, source_id, target_id)
+           SELECT DISTINCT ON (mapped.src_id) cfg.source, '${name}', mapped.src_id, t.id FROM mapped CROSS JOIN cfg JOIN ${name} t ON ${sameRow(t, "t", "mapped")}
+           ORDER BY mapped.src_id, t.id ON CONFLICT (source, tbl, source_id) DO UPDATE SET target_id = EXCLUDED.target_id`,
+          [source, json],
+        );
+      }
+    }
   } catch (e) {
-    throw new TransferError(422, `the import was refused by the database and nothing was changed: ${e instanceof Error ? e.message : String(e)}`);
+    if (e instanceof TransferError) throw e;
+    throw new TransferError(422, `the import was refused by the database: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const result: ImportResult = { inserted: {}, updated: {} };
-  names.forEach((name, i) => {
-    result.inserted[name] = row[`i${i}`] ?? 0;
-    result.updated[name] = row[`u${i}`] ?? 0;
-  });
-  // New rows were inserted with their own ids, so the counters must move past them.
-  for (const name of names) {
-    if (spec(name).key.join() !== "id") continue;
-    await query(db, `SELECT setval(pg_get_serial_sequence('${name}', 'id'), GREATEST((SELECT max(id) FROM ${name}), 1))`);
+  // An export from before checks had their own table carries them on the clash rows only. A check the target already
+  // holds stays, and is put back on a clash that arrived without it.
+  if (names.includes("clashes") || names.includes("hand_checks")) {
+    await backfillHandChecks(db);
+    await reapplyHandChecks(db);
   }
-  // An export from before checks had their own table carries them on the clash rows only.
-  if (names.includes("clashes")) await backfillHandChecks(db);
   return result;
 }

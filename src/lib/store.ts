@@ -474,6 +474,20 @@ export async function reapplyHandCheck(db: Db, pairId: number): Promise<void> {
   }
 }
 
+/** Puts every person's check back on the clashes it belongs to, after rows came in from another database. Safe to repeat. */
+export async function reapplyHandChecks(db: Db): Promise<void> {
+  const joins = `FROM pairs pr
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    JOIN hand_checks h ON h.site_id = pr.site_id AND h.pair_key = ${PAIR_KEY_SQL}
+    WHERE c.pair_id = pr.id`;
+  const run = (text: string) => (db.sql as unknown as (s: TemplateStringsArray) => PromiseLike<unknown>)(Object.assign([text], { raw: [text] }) as unknown as TemplateStringsArray);
+  await run(`UPDATE clashes c SET verdict = 'grey', strength = NULL, hand_checked = FALSE, checked_not_clash = TRUE, check_note = h.note, hand_checked_at = h.checked_at
+    ${joins} AND h.kind = 'not_clash' AND NOT c.checked_not_clash`);
+  await run(`UPDATE clashes c SET hand_checked = TRUE, checked_not_clash = FALSE, check_note = NULL, hand_checked_at = h.checked_at
+    ${joins} AND h.kind = 'confirm' AND c.verdict = 'red' AND NOT c.hand_checked AND NOT c.checked_not_clash`);
+}
+
 export type HandAction = { action: "confirm" } | { action: "not_clash"; note: string };
 
 /**

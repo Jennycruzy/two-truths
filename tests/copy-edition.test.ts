@@ -59,7 +59,24 @@ const script = (from: string, to: string, extra: string[], env: Record<string, s
     (e: { code: number; stdout: string; stderr: string }) => ({ code: e.code, out: e.stdout + e.stderr }),
   );
 
-describe("import: ids that belong to different rows", () => {
+const payload = async (d: Db) => {
+  const tables: Record<string, Record<string, unknown>[]> = {};
+  for (const t of TABLES) tables[t.name] = await exportRows(d, t.name, 0, 5000);
+  return { source: "src", tables };
+};
+const count = async (d: Db, sql: string) => (await d.sql<{ n: number }>(Object.assign([sql], { raw: [sql] }) as never))[0].n;
+
+/** What the target's own landing function leaves behind: a site, pages, facts and a run, whose ids overlap the edition's. */
+async function ownRows(d: Db) {
+  const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('docs.own.test', 'llms', 'https://docs.own.test') RETURNING id`;
+  const [page] = await d.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${site.id}, 'https://docs.own.test/a', 'read', 'ownsha', 'A') RETURNING id`;
+  await d.sql`INSERT INTO facts (page_id, page_sha, subject, attribute, scope, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm)
+    VALUES (${page.id}, 'ownsha', 'S', 'limit', '', 'The limit is 5 MB', 0, 'm', '5', 'exact', 'size', 'B')`;
+  await d.sql`INSERT INTO runs (site_id, stage, census, stats) VALUES (${site.id}, 'landing', FALSE, '{}'::jsonb)`;
+  return site.id;
+}
+
+describe("copying an edition into a database that has its own rows", () => {
   let src: Db;
   beforeAll(async () => {
     src = await filled();
@@ -67,27 +84,100 @@ describe("import: ids that belong to different rows", () => {
   afterAll(async () => {
     await src.close();
   });
-  const payload = async (d: Db) => {
-    const tables: Record<string, Record<string, unknown>[]> = {};
-    for (const t of TABLES) tables[t.name] = await exportRows(d, t.name, 0, 5000);
-    return { newestScan: (await manifest(d)).newestScan, tables };
-  };
-  for (const [table, change] of [
-    ["facts", "UPDATE facts SET quote = quote || ' x'"],
-    ["pairs", "UPDATE pairs SET fact_a = fact_b, fact_b = fact_a"],
-    ["votes", "UPDATE votes SET model = model || '-x'"],
-    ["snippets", "UPDATE snippets SET idx = idx + 1000"],
-  ] as const) {
-    it(`refuses, naming ${table}, when the target's ${table} rows with the same ids are different rows`, async () => {
-      const dst = await filled();
-      await dst.sql(Object.assign([change], { raw: [change] }) as never);
-      const p = await payload(src);
-      // the target already has a newer-or-equal scan; make the export the newest so only the id check can refuse
-      p.newestScan = new Date(Date.now() + 86_400_000).toISOString();
-      await expect(importRows(dst, p)).rejects.toMatchObject({ status: 409, message: expect.stringContaining(table) });
-      await dst.close();
-    }, 60000);
-  }
+
+  it("adds the edition next to the target's own site, pages, facts and runs, whose ids overlap, and leaves the own rows alone", async () => {
+    const dst = await testDb();
+    const own = await ownRows(dst);
+    const ownBefore = await count(dst, "SELECT count(*)::int AS n FROM facts WHERE page_sha = 'ownsha'");
+    const first = await importRows(dst, { ...(await payload(src)), fresh: true });
+    const m = (await manifest(src)).tables;
+    expect(first.inserted.sites).toBe(m.sites);
+    expect(first.inserted.clashes).toBe(m.clashes);
+    expect(await count(dst, "SELECT count(*)::int AS n FROM sites")).toBe(m.sites + 1);
+    expect(await count(dst, `SELECT count(*)::int AS n FROM pages WHERE site_id = ${own}`)).toBe(1);
+    expect(await count(dst, "SELECT count(*)::int AS n FROM facts WHERE page_sha = 'ownsha'")).toBe(ownBefore);
+    expect(await count(dst, `SELECT count(*)::int AS n FROM runs WHERE site_id = ${own}`)).toBe(1);
+    const [site] = await dst.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'x.test'`;
+    const [fromSrc] = await src.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'x.test'`;
+    expect(site.id).not.toBe(fromSrc.id);
+    // every pair points at facts of the same site in the target, and the clash keeps its pair
+    expect(await count(dst, "SELECT count(*)::int AS n FROM clashes c JOIN pairs p ON p.id = c.pair_id JOIN facts f ON f.id = p.fact_a JOIN pages pg ON pg.id = f.page_id JOIN sites s ON s.id = pg.site_id WHERE s.domain = 'x.test'")).toBe(m.clashes);
+    expect(JSON.stringify((await store.listClashes(dst, site.id)).map((c) => [c.verdict, c.handChecked, c.a.quote, c.b.quote]))).toBe(
+      JSON.stringify((await store.listClashes(src, fromSrc.id)).map((c) => [c.verdict, c.handChecked, c.a.quote, c.b.quote])),
+    );
+    await dst.close();
+  }, 60000);
+
+  it("changes nothing when the same copy is sent again", async () => {
+    const dst = await testDb();
+    await ownRows(dst);
+    const p = { ...(await payload(src)), fresh: true };
+    await importRows(dst, p);
+    const before = (await manifest(dst)).tables;
+    const again = await importRows(dst, p);
+    expect(Object.values(again.inserted).every((n) => n === 0)).toBe(true);
+    expect((await manifest(dst)).tables).toEqual(before);
+    await dst.close();
+  }, 60000);
+
+  it("takes the copy into a target that already holds the same edition under other ids, without a clash and without doubling rows", async () => {
+    const dst = await testDb();
+    await ownRows(dst);
+    const d2 = await filled();
+    const p2 = await payload(d2);
+    await d2.close();
+    // the target's copy was read on its own, so its ids differ from the source's and its hand check is its own
+    await importRows(dst, { ...p2, source: "other", fresh: true });
+    const before = (await manifest(dst)).tables;
+    const r = await importRows(dst, { ...(await payload(src)), fresh: true });
+    // the edition itself is not doubled; only the history of the other database (runs, scans, calls) comes in as its own rows
+    for (const t of ["sites", "pages", "snippets", "facts", "pairs", "votes", "clashes", "hand_checks"]) {
+      expect(r.inserted[t] ?? 0, t).toBe(0);
+      expect((await manifest(dst)).tables[t], t).toBe(before[t]);
+    }
+    await dst.close();
+  }, 90000);
+
+  it("keeps the target's own hand check when the edition carries a different one for the same pair", async () => {
+    const dst = await filled();
+    await ownRows(dst);
+    const [mine] = await store.listClashes(dst, 1);
+    await store.handCheck(dst, mine.id, { action: "not_clash", note: "ruled out here" });
+    const p = { ...(await payload(src)), fresh: true };
+    expect(p.tables.hand_checks.length).toBe(0);
+    await importRows(dst, p);
+    const [after] = await store.listClashes(dst, 1);
+    expect(after).toMatchObject({ verdict: "grey", checkedNotClash: true, checkNote: "ruled out here" });
+    await dst.close();
+  }, 60000);
+
+  it("puts the target's own check back on a clash that arrives without it", async () => {
+    const dst = await filled();
+    const [mine] = await store.listClashes(dst, 1);
+    await store.handCheck(dst, mine.id, { action: "not_clash", note: "mine" });
+    await dst.sql`DELETE FROM clashes`;
+    const p = { ...(await payload(src)), fresh: true };
+    await importRows(dst, p);
+    const [after] = await store.listClashes(dst, 1);
+    expect(after).toMatchObject({ verdict: "grey", checkedNotClash: true, checkNote: "mine" });
+    await dst.close();
+  }, 60000);
+
+  it("keeps hand checks of the same pair under different ids as one check", async () => {
+    const dst = await filled();
+    const [c] = await store.listClashes(dst, 1);
+    await store.handCheck(dst, c.id, { action: "confirm" });
+    await dst.sql`UPDATE hand_checks SET id = id + 500`;
+    const sc = await store.listClashes(src, 1);
+    await store.handCheck(src, sc[0].id, { action: "confirm" });
+    await importRows(dst, { ...(await payload(src)), fresh: true });
+    expect(await count(dst, "SELECT count(*)::int AS n FROM hand_checks")).toBe(1);
+    await dst.sql`DELETE FROM hand_checks`;
+    await src.sql`DELETE FROM hand_checks`;
+    await src.sql`UPDATE clashes SET hand_checked = FALSE, hand_checked_at = NULL`;
+    await dst.close();
+  }, 60000);
+
   it("refuses a request with more rows than the limit", async () => {
     const dst = await testDb();
     const p = await payload(src);
@@ -117,7 +207,8 @@ describe("scripts/copy-edition.ts", () => {
     // a plain re-run is a no-op
     const third = await script(a.url, b.url, []);
     expect(third.code).toBe(0);
-    expect(third.out).toMatch(/0 new\s+0 changed/);
+    expect(third.out).toMatch(/clashes\s+0 new/);
+    expect((await manifest(dst)).tables).toEqual((await manifest(src)).tables);
     for (const s of [a.server, b.server]) s.close();
     await src.close();
     await dst.close();
@@ -149,7 +240,7 @@ describe("an export from before checks had their own table", () => {
     const tables: Record<string, Record<string, unknown>[]> = {};
     for (const t of TABLES) if (t.name !== "hand_checks") tables[t.name] = await exportRows(src, t.name, 0, 5000);
     const dst = await testDb();
-    await importRows(dst, { newestScan: (await manifest(src)).newestScan, tables });
+    await importRows(dst, { source: "old", tables });
     const rows = await dst.sql<{ kind: string }>`SELECT kind FROM hand_checks`;
     expect(rows).toEqual([{ kind: "confirm" }]);
     await src.close();
