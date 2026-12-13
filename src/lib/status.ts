@@ -3,6 +3,9 @@
 import type { Db } from "./db.ts";
 import { creditsFor, hasPrice, sumCostUsd } from "./extract.ts";
 import * as store from "./store.ts";
+import { groupReds } from "./clash-view.ts";
+import { getCensusNumbers } from "./landing.ts";
+import { siteFigures, totalFigures, type Figure, type SiteCards, type Totals } from "./numbers.ts";
 
 export interface SiteStatus {
   domain: string;
@@ -17,13 +20,21 @@ export interface SiteStatus {
   reductionRatio: number;
   facts: number;
   pairs: { total: number; strict: number; loose: number; candidate: number; unitWording: number };
-  jury: { reds: number; strongReds: number; greys: number; waiting: number; credits: number } | null;
+  /** The cards as the pages show them (cards that share one fact are one card). The same numbers are listed in `figures`. */
+  cards: SiteCards;
+  /** The numbers the check page shows for this site, with their labels. */
+  figures: Figure[];
+  /** What the jury ruled on pairs: one row per pair, so a card that groups several pairs counts several here. */
+  jury: { redPairs: number; strongRedPairs: number; greyPairs: number; waiting: number; credits: number } | null;
   lastCrawl: unknown;
   lastExtract: unknown;
 }
 
 export interface EngineStatus {
   sites: SiteStatus[];
+  /** Across every published site: the strip on the landing page. */
+  totals: Totals;
+  totalFigures: Figure[];
   model: {
     calls: number;
     tokensIn: number;
@@ -60,11 +71,16 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
       FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${s.id} AND c.import_batch IS NULL AND pr.import_batch IS NULL`;
     const usage = await store.juryUsage(db, s.id);
     const juryUsd = sumCostUsd(usage).usd;
+    const clashes = await store.listClashes(db, s.id);
+    const groups = groupReds(clashes);
+    const checked = groups.filter((g) => g.members.every((m) => m.handChecked)).length;
+    const cards: SiteCards = { red: groups.length, redCheckedByHand: checked, redNotYetChecked: groups.length - checked, grey: clashes.filter((c) => c.verdict === "grey").length };
+    const pairs = { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording };
     out.push({
-      domain: s.domain, source: s.source, ...summary, facts: f.n,
-      pairs: { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording },
-      jury: j.reds + j.greys > 0 ? { reds: j.reds, strongReds: j.strong, greys: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,
-      lastCrawl: crawl[0]?.stats ?? null, lastExtract: extract[0]?.stats ?? null,
+      domain: s.domain, source: s.source, ...summary, facts: f.n, pairs, cards,
+      figures: siteFigures({ listed: summary.listed, read: summary.read, notRead: summary.notRead, snippets: summary.snippets, facts: f.n, pairs, cards }),
+      jury: j.reds + j.greys > 0 ? { redPairs: j.reds, strongRedPairs: j.strong, greyPairs: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,
+      lastCrawl: crawl[0]?.stats ?? null, lastExtract: relabelExtract(extract[0]?.stats ?? null),
     });
   }
   const perModel = await db.sql<{ model: string; calls: number; tin: number; tout: number }>`
@@ -73,8 +89,11 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
   const priced = sumCostUsd(perModel.map((m) => ({ model: m.model, tokensIn: m.tin, tokensOut: m.tout })));
   const usd = priced.usd;
   const byModel = perModel.map((m) => ({ model: m.model, calls: m.calls, tokensIn: m.tin, tokensOut: m.tout, priced: hasPrice(m.model.split("/")[0]) }));
+  const totals = await getCensusNumbers(db);
   return {
     sites: out,
+    totals,
+    totalFigures: totalFigures(totals),
     model: {
       calls: byModel.reduce((n, m) => n + m.calls, 0),
       tokensIn: byModel.reduce((n, m) => n + m.tokensIn, 0),
@@ -96,10 +115,21 @@ export const STATUS_CACHE_MS = 60_000;
  */
 export async function cachedEngineStatus(db: Db, now: () => number = Date.now): Promise<EngineStatus> {
   const [hit] = await db.sql<{ body: EngineStatus; computed_at: Date | string }>`SELECT body, computed_at FROM status_cache WHERE name = 'engine'`;
-  if (hit && now() - new Date(hit.computed_at).getTime() < STATUS_CACHE_MS && now() >= new Date(hit.computed_at).getTime()) return hit.body;
+  // a stored reading from before the figures were added has no totals and is worked out again
+  if (hit && hit.body?.totals && now() - new Date(hit.computed_at).getTime() < STATUS_CACHE_MS && now() >= new Date(hit.computed_at).getTime()) return hit.body;
   const status = await engineStatus(db);
   await db.sql`
     INSERT INTO status_cache (name, body, computed_at) VALUES ('engine', ${JSON.stringify(status)}::jsonb, ${new Date(now()).toISOString()})
     ON CONFLICT (name) DO UPDATE SET body = EXCLUDED.body, computed_at = EXCLUDED.computed_at`;
   return status;
+}
+
+/**
+ * The last extract run's own numbers. Its fact count is what that run wrote, which can include facts on pages that have changed
+ * since, so it is labelled as that run's and is not the number of facts extracted that the pages show.
+ */
+function relabelExtract(stats: unknown): unknown {
+  if (!stats || typeof stats !== "object") return stats;
+  const { factsStored, ...rest } = stats as Record<string, unknown>;
+  return factsStored === undefined ? rest : { ...rest, factsWrittenByThatRun: factsStored };
 }

@@ -3,7 +3,9 @@ import Base from "../layouts/Base.astro";
 import "../styles/landing.css";
 import { openDb } from "../lib/db";
 import { userAgent } from "../lib/engine";
-import { getCensusNumbers, loadLandingCard, type CensusNumbers, type LandingCard } from "../lib/landing";
+import { loadLandingCard, type LandingCard } from "../lib/landing";
+import { cachedEngineStatus } from "../lib/status";
+import type { Figure } from "../lib/numbers";
 import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../lib/quote-view";
 import { crawlSummary } from "../lib/store";
 import { BUILT_ON_NETLIFY } from "../lib/figures";
@@ -12,31 +14,22 @@ const headline =
   "Two Truths finds the places where your docs give two different answers to the same question, so your readers and the AI agents reading your docs stop getting the wrong one.";
 
 let card: LandingCard | null = null;
-let census: CensusNumbers | null = null;
+let strip: Figure[] = [];
 let ratio = 0;
 try {
   const db = openDb();
   const siteUrl = Astro.url.origin;
   card = await loadLandingCard(db);
-  census = await getCensusNumbers(db);
+  strip = (await cachedEngineStatus(db)).totalFigures ?? [];
   const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'docs.netlify.com' AND published_at IS NOT NULL`;
   if (site) ratio = (await crawlSummary(db, site.id)).reductionRatio;
 } catch {
   card = null;
-  census = null;
+  strip = [];
 }
 
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
 Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, stale-while-revalidate=900");
-
-const stats = census
-  ? [
-      { n: census.sites, label: census.sites === 1 ? "docs site read" : "docs sites read" },
-      { n: census.pagesRead, label: "pages read" },
-      { n: census.facts, label: "facts extracted" },
-      { n: census.pairs, label: census.pairs === 1 ? "pair of facts with different values" : "pairs of facts with different values" },
-    ].filter((s) => s.n > 0)
-  : [];
 
 const cards = card
   ? [
@@ -101,12 +94,12 @@ const cards = card
     )}
   </section>
 
-  {stats.length > 0 && (
+  {strip.length > 0 && (
     <section class="strip" aria-label="What the engine has read so far">
       <div class="wrap">
         <dl>
-          {stats.map((s) => (
-            <div class="stat"><dt>{s.label}</dt><dd>{s.n.toLocaleString("en-US")}</dd></div>
+          {strip.map((s) => (
+            <div class="stat"><dt>{s.label}</dt><dd>{s.value.toLocaleString("en-US")}</dd></div>
           ))}
         </dl>
       </div>

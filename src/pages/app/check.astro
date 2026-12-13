@@ -42,8 +42,6 @@ try {
 const edition = scan?.kind !== "live";
 const groups = groupReds(clashes);
 const stateOf = (g: ClashGroup) => (g.members.every((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
-const checkedGroups = groups.filter((g) => stateOf(g) === "checked");
-const waitingGroups = groups.filter((g) => stateOf(g) !== "checked");
 const greys = clashes.filter((c) => c.verdict === "grey");
 const suggestions = [
   { host: "neon.com", note: "database plans and limits" },
@@ -114,18 +112,9 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
         <div class="card panel">
           <h2>Last site read: <span class="mono">{site.domain}</span></h2>
           <dl class="kv">
-            <div><dt>pages listed</dt><dd>{n(site.listed)}</dd></div>
-            <div><dt>pages read</dt><dd>{n(site.read)}</dd></div>
-            {site.notRead > 0 && <div><dt>pages not read</dt><dd>{n(site.notRead)}</dd></div>}
-            {site.snippets > 0 && <div><dt>snippets kept</dt><dd>{n(site.snippets)}</dd></div>}
-            {site.reductionRatio >= 1 && <div><dt>text before / after filter</dt><dd>{site.reductionRatio.toFixed(1)}×</dd></div>}
-            {site.facts > 0 && <div><dt>facts extracted</dt><dd>{n(site.facts)}</dd></div>}
-            {rejected !== null && rejected > 0 && <div><dt>facts rejected by the quote check</dt><dd>{n(rejected)}</dd></div>}
-            {site.pairs.strict + site.pairs.loose + site.pairs.candidate > 0 && <div><dt>pairs with different values</dt><dd>{n(site.pairs.strict + site.pairs.loose + site.pairs.candidate)}</dd></div>}
-            {site.pairs.candidate > 0 && <div><dt>of them lined up through a synonym map</dt><dd>{n(site.pairs.candidate)}</dd></div>}
-            {groups.length > 0 && <div><dt>red cards, hand-checked</dt><dd class="red-n">{n(checkedGroups.length)}</dd></div>}
-            {waitingGroups.length > 0 && <div><dt>red, awaiting hand check</dt><dd>{n(waitingGroups.length)}</dd></div>}
-            {clashes.length > 0 && <div><dt>grey</dt><dd>{n(greys.length)}</dd></div>}
+            {site.figures.map((f) => <div><dt>{f.label}</dt><dd class:list={{ "red-n": f.key === "redCardsCheckedByHand" }}>{n(f.value)}</dd></div>)}
+            {site.reductionRatio >= 1 && <div><dt>Text before / after filter</dt><dd>{site.reductionRatio.toFixed(1)}×</dd></div>}
+            {rejected !== null && rejected > 0 && <div><dt>Facts rejected by the quote check</dt><dd>{n(rejected)}</dd></div>}
             {scan && scan.credits > 0 && <div><dt>this check cost</dt><dd>{creditsLabel(scan.credits)}</dd></div>}
           </dl>
           {site.jury && site.jury.waiting > 0 && <p class="lede" style="margin-top:14px;font-size:0.95rem">{n(site.jury.waiting)} pairs are still waiting for the jury.</p>}
