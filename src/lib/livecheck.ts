@@ -14,8 +14,8 @@ import * as store from "./store.ts";
 /** Stop starting new checks when the day's spend reaches this many credits (45 credits is $0.25). */
 export const DAILY_CREDIT_CAP = 45;
 /** What one check may spend on fact reading and the jury together. */
-export const CHECK_USD_CAP = 0.045;
-export const EXTRACT_SHARE_USD = 0.025;
+export const CHECK_USD_CAP = 0.07;
+export const EXTRACT_SHARE_USD = 0.045;
 export const MAX_PAGES = 30;
 export const VISITOR_GAP_SECONDS = 600;
 /** A site checked live within this many hours opens its saved edition instead of a new check. */
@@ -216,6 +216,11 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     });
     usd += ex.spentUsdThisRun;
     await addSpend(db, creditsFor(ex.spentUsdThisRun), now);
+    if (ex.pagesPending > 0) {
+      const text = `The budget for this check ran out before the numbers on ${ex.pagesPending} more page${ex.pagesPending === 1 ? "" : "s"} were read, so this edition covers the rest.`;
+      await db.sql`UPDATE live_checks SET note = ${text} WHERE id = ${checkId}`;
+      await emit(db, checkId, "note", { text });
+    }
 
     await stage("pair", "Lining up facts about the same thing and comparing their numbers");
     await runPair(db, siteId, EXTRACT_MODEL, { deadline: deps.deadline });
@@ -267,6 +272,10 @@ export interface LiveState {
   pagesListed: number;
   pagesRead: number;
   pagesNotRead: number;
+  /** Pages that have numbers worth reading, and how many of them the model has read so far. */
+  numbersPages: number;
+  numbersDone: number;
+  note: string | null;
   facts: number;
   possibleClashes: number;
   reds: number;
@@ -283,25 +292,27 @@ export interface LiveState {
 
 /** What the page shows while a check runs: the numbers so far and the events after `after`. */
 export async function liveState(db: Db, id: number, after = 0, now: () => number = Date.now): Promise<LiveState | null> {
-  const [c] = await db.sql<{ id: number; domain: string; status: string; stage: string | null; error: string | null; pages_total: number; pages_listed: number; site_id: number | null; calls: number; credits: number; cost_usd: number }>`
-    SELECT id, domain, status, stage, error, pages_total, pages_listed, site_id, calls, credits, cost_usd FROM live_checks WHERE id = ${id}`;
+  const [c] = await db.sql<{ id: number; domain: string; status: string; stage: string | null; error: string | null; note: string | null; pages_total: number; pages_listed: number; site_id: number | null; calls: number; credits: number; cost_usd: number }>`
+    SELECT id, domain, status, stage, error, note, pages_total, pages_listed, site_id, calls, credits, cost_usd FROM live_checks WHERE id = ${id}`;
   if (!c) return null;
-  let read = 0, notRead = 0, facts = 0, pairs = 0, reds = 0, greys = 0;
+  let read = 0, notRead = 0, facts = 0, pairs = 0, reds = 0, greys = 0, numbersPages = 0, numbersDone = 0;
   if (c.site_id) {
-    const [p] = await db.sql<{ read: number; not_read: number }>`
-      SELECT (count(*) FILTER (WHERE p.status = 'read'))::int AS read, (count(*) FILTER (WHERE p.status = 'not_read'))::int AS not_read
+    const [p] = await db.sql<{ read: number; not_read: number; numbers_pages: number; numbers_done: number }>`
+      SELECT (count(*) FILTER (WHERE p.status = 'read'))::int AS read, (count(*) FILTER (WHERE p.status = 'not_read'))::int AS not_read,
+             (count(*) FILTER (WHERE p.status = 'read' AND coalesce(p.snippet_count, 0) > 0))::int AS numbers_pages,
+             (count(*) FILTER (WHERE p.status = 'read' AND coalesce(p.snippet_count, 0) > 0 AND p.extracted_sha IS NOT DISTINCT FROM p.sha256))::int AS numbers_done
       FROM pages p WHERE p.site_id = ${c.site_id} AND p.import_batch IS NULL`;
     const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${c.site_id} AND f.model <> 'code' AND f.page_sha = p.sha256 AND f.import_batch IS NULL AND p.import_batch IS NULL`;
     const [q] = await db.sql<{ n: number; reds: number; greys: number }>`
       SELECT count(*)::int AS n, (count(*) FILTER (WHERE c2.verdict = 'red'))::int AS reds, (count(*) FILTER (WHERE c2.verdict = 'grey'))::int AS greys
       FROM pairs pr LEFT JOIN clashes c2 ON c2.pair_id = pr.id AND c2.import_batch IS NULL
       WHERE pr.site_id = ${c.site_id} AND pr.kind = 'differs' AND pr.import_batch IS NULL`;
-    [read, notRead, facts, pairs, reds, greys] = [p.read, p.not_read, f.n, q.n, q.reds, q.greys];
+    [read, notRead, facts, pairs, reds, greys, numbersPages, numbersDone] = [p.read, p.not_read, f.n, q.n, q.reds, q.greys, p.numbers_pages, p.numbers_done];
   }
   const events = await db.sql<{ id: number; kind: string; at: Date | string; body: Record<string, unknown> }>`SELECT id, kind, at, body FROM live_events WHERE check_id = ${id} AND id > ${after} ORDER BY id LIMIT 120`;
   return {
     id: c.id, domain: c.domain, status: c.status, stage: c.stage, error: c.error, pagesTotal: c.pages_total, pagesListed: c.pages_listed,
-    pagesRead: read, pagesNotRead: notRead, facts, possibleClashes: pairs, reds, greys, calls: c.calls, credits: Number(c.credits), costUsd: Number(c.cost_usd),
+    pagesRead: read, pagesNotRead: notRead, numbersPages, numbersDone, note: c.note, facts, possibleClashes: pairs, reds, greys, calls: c.calls, credits: Number(c.credits), costUsd: Number(c.cost_usd),
     site: c.status === "done" ? c.domain : null,
     events: events.map((e) => ({ id: e.id, kind: e.kind, at: new Date(e.at).toISOString(), body: e.body })),
     last: events.length ? events[events.length - 1].id : after,

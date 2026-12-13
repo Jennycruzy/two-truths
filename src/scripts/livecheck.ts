@@ -2,7 +2,7 @@
 interface Ev { id: number; kind: string; at: string; body: Record<string, any> }
 interface State {
   ok: boolean; id: number; domain: string; status: string; stage: string | null; error: string | null;
-  pagesTotal: number; pagesListed: number; pagesRead: number; pagesNotRead: number; facts: number; possibleClashes: number; reds: number; greys: number;
+  pagesTotal: number; pagesListed: number; pagesRead: number; pagesNotRead: number; numbersPages: number; numbersDone: number; note: string | null; facts: number; possibleClashes: number; reds: number; greys: number;
   calls: number; credits: number; costUsd: number; events: Ev[]; last: number; budget: { usedCredits: number; capCredits: number; open: boolean };
 }
 
@@ -56,8 +56,9 @@ if (root) {
   function paint(s: State) {
     run.hidden = false;
     const total = s.pagesTotal || 0;
+    const reading = s.stage === "extract" || s.stage === "pair" || s.stage === "jury" || s.status === "done";
     line.textContent = `${s.domain}: read ${n(s.pagesRead + s.pagesNotRead)}/${total || "?"} pages · ${n(s.facts)} facts · ${n(s.possibleClashes)} possible clashes`;
-    const pct = total ? Math.min(100, Math.round(((s.pagesRead + s.pagesNotRead) / total) * 100)) : 0;
+    const pct = reading && s.numbersPages ? Math.min(100, Math.round((s.numbersDone / s.numbersPages) * 100)) : total ? Math.min(100, Math.round(((s.pagesRead + s.pagesNotRead) / total) * 100)) : 0;
     bar.style.width = `${s.status === "done" ? 100 : pct}%`;
     logTitle.textContent = `Netlify AI Gateway calls: ${n(s.calls)}`;
     budget.textContent = `Today's live-check budget: ${s.budget.usedCredits} of ${s.budget.capCredits} credits used.`;
@@ -72,7 +73,7 @@ if (root) {
       a.href = `/app/site/${s.domain}`;
       a.textContent = "Open the saved edition";
       done.append(p, a);
-      stage.textContent = "Saved as an edition with its own address.";
+      stage.textContent = s.note ? `Saved as an edition with its own address. ${s.note}` : "Saved as an edition with its own address.";
       button.disabled = false;
       window.clearInterval(timer);
     } else if (s.status === "failed") {

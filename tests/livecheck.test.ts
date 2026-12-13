@@ -117,6 +117,8 @@ describe("a live check from start to saved edition", () => {
     const state = await liveState(d, id, 0, () => now);
     expect(state).toMatchObject({ status: "done", domain: "x.test", pagesTotal: 6, pagesListed: 6, reds: 1, greys: 0, site: "x.test" });
     expect(state!.pagesRead).toBe(3);
+    expect(state!.numbersDone).toBe(state!.numbersPages);
+    expect(state!.numbersPages).toBeGreaterThan(0);
     expect(state!.pagesNotRead).toBe(3);
     expect(state!.facts).toBe(3);
     expect(state!.possibleClashes).toBe(1);

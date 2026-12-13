@@ -75,6 +75,16 @@ No keys and no account.
 2. Open the two linked Netlify pages. One says 3 days for Free-plan database backups, the other says 7.
 3. Open [cloudflare-docs #36318](https://github.com/cloudflare/cloudflare-docs/pull/36318) and see the merged fix for a clash the engine's answer key holds.
 
+## Live check
+
+On the [check page](https://twotruths-docs.netlify.app/app/check) a visitor pastes a docs site address (or picks one of five suggestions) and a capped check runs now.
+
+- It lists the site's pages from `llms.txt` and the sitemap, picks at most 30, the ones whose address mentions pricing, limits, quotas, plans and the like first, and reads them with the same fetcher rules as every other check (robots.txt, same site only, no private addresses).
+- The page shows progress as it happens ("read 12/30 pages, 140 facts, 3 possible clashes") and every call to Netlify AI Gateway as it is made: the provider, the model, what it was asked, its answer and how long it took. Fact reading goes to Anthropic; each pair is voted on by three models from Anthropic, OpenAI and Google.
+- The result is saved as an edition with its own address, `/app/site/{domain}`, listed with its red and grey cards and the pages that were not read.
+- Limits, all in code (`src/lib/livecheck.ts`): one check per visitor every 10 minutes (counted by a salted hash of the address); at most two checks at once; no new check once the day's spend reaches 45 credits ($0.25), when the page says so and every saved edition still opens; a site checked live in the last 24 hours, and every census edition, opens as it is instead of being checked again; one check spends at most 12.6 credits.
+- Real cost, measured on the preview with 30 pages each: a small docs site (hono.dev) cost 0.88 credits ($0.005) in 16 gateway calls; a pricing-heavy one (neon.com) cost 8.3 credits ($0.046) in 80 calls, with 10 red and 4 grey cards.
+
 ## Cards, site desks and feeds
 
 Every card has its own address, and every site has a desk. Links below are on the pull request preview; the same paths work on any deploy.
@@ -181,6 +191,7 @@ Netlify Database holds everything the pages show:
 | `scans`, `runs`, `model_calls` | Scan totals, one row per stage run, and the token cost log |
 | `model_cache` | Cached model answers |
 | `featured` | The three quotes on the landing page |
+| `live_checks`, `live_events`, `budget` | A visitor's live check, the Netlify AI Gateway calls it made in order, and the credits spent each day |
 | `flags`, `fixes` | "Not a clash?" reports (one per caller hash, closed when a person re-checks) and tracked fixes: reader links waiting for approval, and the upstream list with state, review decision and merge date from GitHub |
 | `rate_limits` | Request counts per caller: a one-way hash salted with `RATE_SALT` and the date, deleted within two hours (with no salt set, one shared count and no hash) |
 | `status_cache` | The public status, worked out about once a minute (two requests that arrive together after it expires may each work it out) |
