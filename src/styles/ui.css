@@ -1,3 +1,6 @@
+/* An element with the hidden attribute takes no space, whatever display its class sets (the game's reveal panel is a grid). */
+[hidden] { display: none !important; }
+
 /* Header */
 .site-header {
   position: sticky;

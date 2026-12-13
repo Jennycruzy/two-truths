@@ -17,4 +17,8 @@ describe("the sticky header on a phone", () => {
   it("the finish screen scrolls the result into view", () => {
     expect(readFileSync("src/scripts/play.ts", "utf8")).toContain('box.scrollIntoView({ block: "start"');
   });
+
+  it("an element with the hidden attribute is not displayed, so an empty reveal panel takes no space", () => {
+    expect(css).toMatch(/\[hidden\] \{ display: none !important; \}/);
+  });
 });
