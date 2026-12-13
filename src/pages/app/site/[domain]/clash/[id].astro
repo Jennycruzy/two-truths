@@ -6,7 +6,7 @@ import { lastScan, listClashes, type ClashView } from "../../../../../lib/store"
 import { approvedFixes, FLAGS_TO_HIDE, type FixLink } from "../../../../../lib/engagement";
 import { findSite, cardId } from "../../../../../lib/site-lookup";
 import { agreeLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../../../../lib/quote-view";
-import { cardState, notClashNote, plainTitle, sideLine, valueText } from "../../../../../lib/clash-view";
+import { cardState, fixOptions, notClashNote, plainTitle, sideLine, valueText } from "../../../../../lib/clash-view";
 import { JURY_MEMBERS, STRONG_MEMBERS } from "../../../../../core/jury";
 import { fixLine } from "../../../../../lib/fix-view";
 
@@ -46,7 +46,7 @@ const path = `/app/site/${domain}/clash/${id}`;
 const done = Astro.url.searchParams.get("done");
 const problem = Astro.url.searchParams.get("error");
 const side = (x: ClashView["a"]) => ({ one: sideLine(x), q: splitAtValue(sideLine(x).line, x.value) });
-const fixTarget = c ? (c.fixSide === "a" ? c.a : c.b) : null;
+const options = c ? fixOptions(c) : [];
 const dateOf = (iso: string | null) => (iso ? seenLabel(iso).replace(/,.*$/, "") : "");
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
 Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
@@ -82,7 +82,6 @@ if (failed) Astro.response.status = 500;
               {state === "checked" ? `Checked by hand${c.handCheckedAt ? ` · ${dateOf(c.handCheckedAt)}` : ""}` : state === "awaiting" ? "Red — awaiting hand check" : state === "red" ? "Red" : state === "not_clash" ? "Checked by hand: not a clash" : "Grey: worded differently or a different scope"}
               {c.voted > 0 && ` · ${agreeLabel(c.agreeing, c.voted)} models agree`}
             </p>
-            <h3>{title}</h3>
             {state === "not_clash" && <p class="g-note">{notClashNote(c.checkNote)}</p>}
             {state === "grey" && c.greyNote && <p class="g-note">{c.greyNote}</p>}
           </header>
@@ -94,6 +93,7 @@ if (failed) Astro.response.status = 500;
                   <figure class="side">
                     <blockquote>{s.q.before}{s.q.hit && <mark class="hl">{s.q.hit}</mark>}{s.q.after}</blockquote>
                     {s.one.whole && <details class="whole"><summary>The whole table row</summary><q>{s.one.whole}</q></details>}
+                    {s.one.columns && <p class="columns mono">Table columns: {s.one.columns}{x.scope ? ` · this value is for: ${x.scope}` : ""}</p>}
                     <figcaption>
                       <span class="title">{x.title ?? "Page"}</span>
                       <a class="mono" href={x.url} rel="noopener">{shortUrl(x.url)}</a>
@@ -120,10 +120,19 @@ if (failed) Astro.response.status = 500;
             {c.voted > 0 && <li><b>The models</b> judged whether it is the same fact in the same scope: {agreeLabel(c.agreeing, c.voted)} said yes{c.escalated ? " (the stronger jury, after the first three split)" : ""}.</li>}
             {c.handChecked && <li><b>A person</b> checked the live pages by hand{c.handCheckedAt ? ` on ${dateOf(c.handCheckedAt)}` : ""}.</li>}
           </ol>
-          {c.fixText && fixTarget && (
-            <div class="fix">
-              <p class="mono">Wording to make these agree, for {fixTarget.title ?? "the page"}</p>
-              <p class="fix-text">{c.fixText}</p>
+          {options.length > 0 && (
+            <div class="fix" id="which-page">
+              <h3 class="fix-q">Which page should change?</h3>
+              <p class="fix-text">The docs do not say which page is current, so that is a question for the people who own them. If a page is the one to change, its line would read:</p>
+              <ul class="fix-opts">
+                {options.map((o) => (
+                  <li>
+                    <span class="mono">Page {o.page}{o.scope ? ` · ${o.scope}` : ""}</span>
+                    <q>{o.wording}</q>
+                    <a class="mono" href={o.url} rel="noopener">{shortUrl(o.url)}</a>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </article>

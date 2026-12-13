@@ -16,12 +16,12 @@ describe("oneFact", () => {
     expect(oneFact("Free | 3 days | Backup of the most recent deploy only", null, "3 days", null).line).toBe("Free: 3 days");
   });
   it("leaves a quote that is not a row as it is", () => {
-    expect(oneFact("3 databases, 20 active branches, 7-day backup retention", null, "7", "Free plan")).toEqual({ line: "3 databases, 20 active branches, 7-day backup retention", whole: null });
+    expect(oneFact("3 databases, 20 active branches, 7-day backup retention", null, "7", "Free plan")).toEqual({ line: "3 databases, 20 active branches, 7-day backup retention", whole: null, columns: null });
     expect(oneFact("Free | 3 days", "Plan | Retention", "3 days", null).whole).toBeNull();
   });
   it("never shows a figure that is not in the row", () => {
     const r = oneFact("A | 1 | 2 | 3", "x | a | b | c", "9", null);
-    expect(r).toEqual({ line: "A | 1 | 2 | 3", whole: null });
+    expect(r).toEqual({ line: "A | 1 | 2 | 3", whole: null, columns: "x | a | b | c" });
   });
 });
 

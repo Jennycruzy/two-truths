@@ -1,6 +1,7 @@
 // How a stored clash is shown: one fact per quote, duplicate cards grouped, and the state a card is in
 // (full red, awaiting a hand check, checked by hand, grey).
 import type { ClashSide, ClashView } from "./store.ts";
+import { splitAtValue } from "./quote-view.ts";
 
 const cellsOf = (row: string) => row.split(" | ").map((c) => c.trim());
 const fold = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -10,6 +11,8 @@ export interface OneFact {
   line: string;
   /** The whole quote, set when the line is a cut-down table row. */
   whole: string | null;
+  /** The table columns the line came from, when the quote is from a table: shows which plan or column a value belongs to. */
+  columns: string | null;
 }
 
 /**
@@ -19,9 +22,10 @@ export interface OneFact {
 export function oneFact(quote: string, tableHeader: string | null | undefined, value: string | null, scope: string | null): OneFact {
   const cells = cellsOf(quote);
   const v = fold(value ?? "");
-  if (cells.length < 3 || !v) return { line: quote, whole: null };
+  const columns = tableHeader && cellsOf(tableHeader).length >= 2 ? cellsOf(tableHeader).join(" | ") : null;
+  if (cells.length < 3 || !v) return { line: quote, whole: null, columns };
   const hits = cells.map((c, i) => (i > 0 && fold(c).includes(v) ? i : -1)).filter((i) => i > 0);
-  if (hits.length === 0) return { line: quote, whole: null };
+  if (hits.length === 0) return { line: quote, whole: null, columns };
   const header = tableHeader ? cellsOf(tableHeader) : [];
   const aligned = header.length === cells.length;
   let idx = hits[0];
@@ -33,7 +37,7 @@ export function oneFact(quote: string, tableHeader: string | null | undefined, v
   const label = cells[0];
   const head = aligned ? header[idx] : "";
   const line = head && fold(head) !== fold(label) ? `${label} · ${head}: ${cells[idx]}` : `${label}: ${cells[idx]}`;
-  return { line, whole: quote };
+  return { line, whole: quote, columns };
 }
 
 export const sideLine = (s: ClashSide): OneFact => oneFact(s.quote, s.tableHeader, s.value, s.scope);
@@ -143,3 +147,39 @@ export const valueText = (x: { value: string | null; unit: string | null }): str
 /** A red card that is shown to people and agents by default: a person checked it by hand, or all three models agreed. */
 export const isSolidRed = (c: Pick<ClashView, "verdict" | "handChecked" | "checkedNotClash" | "strength">): boolean =>
   c.verdict === "red" && !c.checkedNotClash && (c.handChecked || c.strength === "3of3");
+
+export interface FixOption {
+  page: "A" | "B";
+  title: string;
+  url: string;
+  /** The scope the line belongs to (a plan, a product), kept with the wording. */
+  scope: string | null;
+  /** The line as it would read if this page were the one to change. */
+  wording: string;
+}
+
+const sameUnit = (a: string | null, b: string | null) => (a ?? "").trim().toLowerCase().replace(/s$/, "") === (b ?? "").trim().toLowerCase().replace(/s$/, "");
+
+/**
+ * What each page's line would say if that page were the one to change: the same line, with only its number swapped for the other
+ * page's. Nothing else moves, so a table row keeps its row and column and a quote keeps its plan. Neither page is presumed
+ * right: both options are given, because the docs themselves do not say which is current.
+ */
+export function fixOptions(c: Pick<ClashView, "a" | "b">): FixOption[] {
+  const out: FixOption[] = [];
+  for (const [page, mine, other] of [["A", c.a, c.b], ["B", c.b, c.a]] as const) {
+    const q = splitAtValue(sideLine(mine).line, mine.value);
+    if (!q.hit || other.value == null) continue;
+    let after = q.after;
+    let replacement = other.value;
+    const unit = (mine.unit ?? "").trim();
+    // keep the unit after the number when both say the same unit ("7-day" becomes "3-day"); otherwise swap number and unit together
+    if (!sameUnit(mine.unit, other.unit)) {
+      const m = unit ? after.match(new RegExp(`^[\\s-]?${unit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i")) : null;
+      if (m) after = after.slice(m[0].length);
+      replacement = valueText(other);
+    }
+    out.push({ page, title: mine.title ?? "Page", url: mine.url, scope: mine.scope, wording: `${q.before}${replacement}${after}` });
+  }
+  return out;
+}

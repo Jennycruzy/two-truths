@@ -1039,3 +1039,12 @@ table.tracker td, table.tracker th { white-space: normal; }
 .funnel-n { font-size: 1.5rem; }
 .funnel-l { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .funnel { grid-template-columns: 1fr 1fr; } }
+
+/* Which page should change */
+.clash .fix .fix-q { margin: 0 0 4px; font-size: 1rem; }
+.fix-opts { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 10px; }
+.fix-opts li { display: grid; gap: 2px; min-width: 0; }
+.fix-opts q { quotes: none; font-family: var(--font-serif); font-style: italic; overflow-wrap: anywhere; }
+.fix-opts a { overflow-wrap: anywhere; }
+
+.columns { margin: 6px 0 0; font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }

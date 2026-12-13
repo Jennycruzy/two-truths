@@ -9,7 +9,7 @@ import { budgetToday, type Budget } from "../../lib/livecheck";
 import { cachedFigures, providerOf, type Figures } from "../../lib/figures";
 import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
-import { cardState, groupHeadline, groupReds, notClashNote, sideLine, type ClashGroup } from "../../lib/clash-view";
+import { cardState, fixOptions, groupHeadline, groupReds, notClashNote, sideLine, type ClashGroup } from "../../lib/clash-view";
 import { JURY_MEMBERS, STRONG_MEMBERS } from "../../core/jury";
 
 let site: SiteStatus | null = null;
@@ -168,6 +168,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                             {one.whole && (
                               <details class="whole"><summary>The whole table row</summary><q>{one.whole}</q></details>
                             )}
+                            {one.columns && <p class="columns mono">Table columns: {one.columns}{x.scope ? ` · this value is for: ${x.scope}` : ""}</p>}
                             <figcaption>
                               <span class="title">{x.title ?? "Page"}</span>
                               <a class="mono" href={x.url} rel="noopener">{shortUrl(x.url)}</a>
@@ -193,10 +194,15 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                   <li><b>The models</b> judged whether it is the same fact in the same scope: {agreeLabel(c.agreeing, c.voted)} said yes{c.escalated ? " (the stronger jury, after the first three split)" : ""}.</li>
                   {st === "checked" && <li><b>A person</b> checked the live pages by hand{c.handCheckedAt ? ` on ${dateOf(c.handCheckedAt)}` : ""}.</li>}
                 </ol>
-                {c.fixText && (
-                  <div class="fix">
-                    <p class="mono">Wording to make these agree, for {fixTarget(c).title ?? "the page"}</p>
-                    <p class="fix-text">{c.fixText}</p>
+                {fixOptions(c).length > 0 && (
+                  <div class="fix" id={`which-${c.id}`}>
+                    <h3 class="fix-q">Which page should change?</h3>
+                    <p class="fix-text">The docs do not say which page is current, so that is a question for the people who own them. If a page is the one to change, its line would read:</p>
+                    <ul class="fix-opts">
+                      {fixOptions(c).map((o) => (
+                        <li><span class="mono">Page {o.page}{o.scope ? ` · ${o.scope}` : ""}</span><q>{o.wording}</q></li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </article>

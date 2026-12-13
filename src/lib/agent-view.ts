@@ -2,7 +2,7 @@
 import type { ClashSide, ClashView } from "./store.ts";
 import type { FixLink } from "./engagement.ts";
 import { fixLine } from "./fix-view.ts";
-import { plainTitle, sideLine, valueText } from "./clash-view.ts";
+import { fixOptions, plainTitle, sideLine, valueText } from "./clash-view.ts";
 
 const sideJson = (s: ClashSide) => ({ page: s.title, url: s.url, quote: s.quote, line: sideLine(s).line, value: s.value, unit: s.unit, scope: s.scope });
 
@@ -22,7 +22,10 @@ export function clashJson(c: ClashView, origin: string, domain: string, fixes: F
     a: sideJson(c.a),
     b: sideJson(c.b),
     votes: c.votes.map((v) => ({ model: v.model, sameFact: v.sameFact, sameScope: v.sameScope, conflict: v.conflict, reason: v.reason })),
-    suggestedWording: c.fixText,
+    whichPageShouldChange: {
+      answer: "not stated by the docs",
+      options: fixOptions(c).map((o) => ({ page: o.page, url: o.url, scope: o.scope, lineIfThisPageChanges: o.wording })),
+    },
     fixes: fixes.map((f) => ({ url: f.url, kind: f.kind, state: fixLine(f) })),
   };
 }
@@ -40,7 +43,8 @@ export function clashMarkdown(c: ClashView, origin: string, domain: string, o: {
   if (o.hidden) lines.push("", "Readers reported that this may not be a clash. It is waiting for a person to look again.");
   for (const [name, s] of [["Page A", c.a], ["Page B", c.b]] as const) lines.push("", `## ${name}: ${s.title ?? s.url}`, "", s.url, "", quote(s.quote));
   if (c.votes.length) lines.push("", "## Votes", "", ...c.votes.map((v) => `- ${v.model}: ${v.sameFact && v.sameScope && v.conflict ? "same fact, same scope, conflict" : !v.sameFact ? "not the same fact" : !v.sameScope ? "different scope" : "no conflict"}${v.reason ? `. ${v.reason}` : ""}`));
-  if (c.fixText) lines.push("", "## Suggested wording", "", c.fixText);
+  const options = fixOptions(c);
+  if (options.length) lines.push("", "## Which page should change?", "", "The docs do not say which page is current. If a page is the one to change, its line would read:", "", ...options.map((o) => `- Page ${o.page}${o.scope ? ` (${o.scope})` : ""}: ${o.wording}`));
   if (o.fixes?.length) lines.push("", "## Fixes", "", ...o.fixes.map((f) => `- ${f.url}: ${fixLine(f)}`));
   return `${lines.join("\n")}\n`;
 }
