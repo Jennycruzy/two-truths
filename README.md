@@ -15,8 +15,8 @@ Two Truths reads a docs site and finds the places where two pages give different
 | Netlify docs pages read | 450 of 450 (105 listed in `llms.txt`, 441 in the sitemap, 450 together) |
 | Text kept after the filter | 148,208 of 2,677,957 characters (1 in 18) |
 | Facts extracted and verified | 1,640 |
-| Pairs of facts with different values | 226 (94 strict, 120 loose, 12 candidate) |
-| Red cards | 3, all 3 checked by hand against the live pages |
+| Red cards | 3 pairs, shown as 2 cards because two of them share a fact, all checked by hand against the live pages |
+| Pairs of facts with different numbers | 226 (94 strict, 120 loose, 12 candidate); most are grey, which means different numbers but not the same fact |
 | Grey (different scope or wording, or inside a stated range) | 223 |
 | Answer key: clashes found by the pair stage | 14 of 14 in scope |
 | Answer key: clashes red after the jury | 11 of 14 in scope |

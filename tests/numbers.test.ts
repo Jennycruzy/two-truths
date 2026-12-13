@@ -81,4 +81,26 @@ describe("the numbers on a page and in the JSON", () => {
     expect(landing).toContain("totalFigures");
     expect(landing).not.toContain("getCensusNumbers");
   });
+
+  it("the funnel runs from facts to red cards and the pair count is not the lead of the figures or the landing strip", async () => {
+    const { d } = await seed();
+    await d.sql`UPDATE clashes SET hand_checked = TRUE WHERE verdict = 'red'`;
+    const status = await engineStatus(d);
+    const s = status.sites[0];
+    expect(s.funnel.map((f) => [f.key, f.value])).toEqual([["factsExtracted", 4], ["pairsDifferentNumbers", 3], ["pairsSameFactSameScope", 2], ["redCardsCheckedByHand", 1]]);
+    const keys = s.figures.map((f) => f.key);
+    expect(keys.indexOf("pairsDifferentNumbers")).toBeGreaterThan(keys.indexOf("redCardsCheckedByHand"));
+    expect(status.totalFigures.map((f) => f.key)).toEqual(["sites", "pagesRead", "facts", "redCardsCheckedByHand"]);
+    expect(status.totals.pairs).toBe(3);
+    await d.close();
+  }, 60000);
+
+  it("the check page and census explain grey and lead with cards", () => {
+    const check = readFileSync("src/pages/app/check.astro", "utf8");
+    expect(check).toContain("site.funnel.map");
+    expect(check).toContain("Grey means different numbers, but not the same fact");
+    const census = readFileSync("src/pages/app/census.astro", "utf8");
+    expect(census).toContain("Red cards, checked by hand");
+    expect(census).not.toContain("Pairs with different values");
+  });
 });

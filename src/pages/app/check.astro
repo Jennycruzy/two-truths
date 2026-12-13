@@ -56,6 +56,8 @@ const currentModels = new Set(JURY_MEMBERS.map((m) => m.model));
 // An escalated pair is decided by the stronger jury, so its votes are the ones shown.
 const sortedVotes = (c: ClashView) =>
   [...c.votes].filter((v) => (c.escalated ? strongModels.has(v.model) : currentModels.has(v.model))).sort((x, y) => order.indexOf(juryId(x.model)) - order.indexOf(juryId(y.model)));
+// A grey card that shows what grey means: the best-explained one on the page.
+const greyExample = greys.find((c) => c.checkedNotClash && c.checkNote) ?? greys.find((c) => c.greyNote) ?? greys.find((c) => sortedVotes(c)[0]?.reason) ?? null;
 const plain = (c: ClashView) => `${c.subject}: ${c.attribute}${c.a.scope && c.a.scope === c.b.scope ? ` (${c.a.scope})` : ""}`;
 const valueOf = (x: { value: string | null; unit: string | null }) => `${x.value ?? ""}${x.unit ? ` ${x.unit}` : ""}`.trim();
 const fixTarget = (c: ClashView) => (c.fixSide === "a" ? c.a : c.b);
@@ -119,6 +121,21 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
           </dl>
           {site.jury && site.jury.waiting > 0 && <p class="lede" style="margin-top:14px;font-size:0.95rem">{n(site.jury.waiting)} pairs are still waiting for the jury.</p>}
           <p class="lede" style="margin-top:18px;font-size:0.95rem">Every number on this page is read from the database when the page loads. <a href="/api/engine/status">The same numbers as JSON.</a> <a href={`/app/site/${site.domain}`}>The site desk</a>, with the scan history and an RSS feed.</p>
+        </div>
+      )}
+
+      {site && (
+        <div class="card panel" id="funnel">
+          <h2>From numbers to red cards</h2>
+          <ol class="funnel">
+            {site.funnel.map((f, i) => (
+              <li><span class="funnel-n mono">{n(f.value)}</span><span class="funnel-l">{f.label}</span></li>
+            ))}
+          </ol>
+          <p class="lede" style="font-size:0.95rem">Most pairs with different numbers are grey, and that is the check working. <b>Grey means different numbers, but not the same fact</b>: a Free plan limit next to a Pro plan limit, a default next to a maximum, one product next to another. Only a pair that the models call the same fact in the same scope, and that a person confirms on the live pages, becomes a red card.</p>
+          {greyExample && (
+            <p class="lede" style="font-size:0.95rem">An example of grey: <span class="mono">{plain(greyExample)}</span>, {valueOf(greyExample.a)} against {valueOf(greyExample.b)}. {greyExample.checkedNotClash ? notClashNote(greyExample.checkNote) : greyExample.greyNote ?? `${JURY_LABEL[juryId(sortedVotes(greyExample)[0].model)]}: ${sortedVotes(greyExample)[0].reason}`}</p>
+          )}
         </div>
       )}
 

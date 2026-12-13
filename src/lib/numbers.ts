@@ -36,13 +36,14 @@ export function siteFigures(s: SiteFigureInput): Figure[] {
   optional("pagesNotRead", "Pages not read", s.notRead);
   optional("snippetsKept", "Snippets kept", s.snippets);
   optional("factsExtracted", "Facts extracted", s.facts);
-  optional("pairsDifferentNumbers", "Pairs of facts with different numbers", pairsDifferent);
-  optional("pairsViaSynonyms", "Of those, lined up through a synonym map", s.pairs.candidate);
   if (s.cards.red + s.cards.grey > 0) {
     out.push({ key: "redCardsCheckedByHand", label: "Red cards checked by hand", value: s.cards.redCheckedByHand });
     optional("redCardsNotYetChecked", "Red cards not yet checked by hand", s.cards.redNotYetChecked);
     out.push({ key: "greyCards", label: "Grey cards: different numbers, not the same fact", value: s.cards.grey });
   }
+  // the pair count comes last: most pairs with different numbers are grey, so it is not the headline of a site
+  optional("pairsDifferentNumbers", "Pairs of facts with different numbers", pairsDifferent);
+  optional("pairsViaSynonyms", "Of those, lined up through a synonym map", s.pairs.candidate);
   return out;
 }
 
@@ -50,7 +51,9 @@ export interface Totals {
   sites: number;
   pagesRead: number;
   facts: number;
+  /** Pairs of facts with different numbers, across every site. */
   pairs: number;
+  redCardsCheckedByHand: number;
 }
 
 /** The strip on the landing page: what the engine has read across every published site. */
@@ -59,6 +62,19 @@ export function totalFigures(t: Totals): Figure[] {
     { key: "sites", label: t.sites === 1 ? "Docs site checked" : "Docs sites checked", value: t.sites },
     { key: "pagesRead", label: "Pages read", value: t.pagesRead },
     { key: "facts", label: "Facts extracted", value: t.facts },
-    { key: "pairs", label: "Pairs of facts with different numbers", value: t.pairs },
+    { key: "redCardsCheckedByHand", label: t.redCardsCheckedByHand === 1 ? "Red card checked by hand" : "Red cards checked by hand", value: t.redCardsCheckedByHand },
   ].filter((f) => f.value > 0);
+}
+
+/**
+ * From facts to red cards, one step at a time. Most pairs with different numbers are grey ("different numbers, but not the same
+ * fact"), so the first line of a site is what survives the steps, not the number of pairs.
+ */
+export function siteFunnel(i: { facts: number; pairsDifferent: number; redPairs: number; cards: SiteCards }): Figure[] {
+  return [
+    { key: "factsExtracted", label: "Facts extracted", value: i.facts },
+    { key: "pairsDifferentNumbers", label: "Pairs of facts with different numbers", value: i.pairsDifferent },
+    { key: "pairsSameFactSameScope", label: "Pairs the models call the same fact in the same scope", value: i.redPairs },
+    { key: "redCardsCheckedByHand", label: "Red cards checked by hand", value: i.cards.redCheckedByHand },
+  ];
 }

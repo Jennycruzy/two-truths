@@ -5,7 +5,7 @@ import { creditsFor, hasPrice, sumCostUsd } from "./extract.ts";
 import * as store from "./store.ts";
 import { groupReds } from "./clash-view.ts";
 import { getCensusNumbers } from "./landing.ts";
-import { siteFigures, totalFigures, type Figure, type SiteCards, type Totals } from "./numbers.ts";
+import { siteFigures, siteFunnel, totalFigures, type Figure, type SiteCards, type Totals } from "./numbers.ts";
 
 export interface SiteStatus {
   domain: string;
@@ -24,6 +24,8 @@ export interface SiteStatus {
   cards: SiteCards;
   /** The numbers the check page shows for this site, with their labels. */
   figures: Figure[];
+  /** From facts to red cards: how many are left after each step. */
+  funnel: Figure[];
   /** What the jury ruled on pairs: one row per pair, so a card that groups several pairs counts several here. */
   jury: { redPairs: number; strongRedPairs: number; greyPairs: number; waiting: number; credits: number } | null;
   lastCrawl: unknown;
@@ -79,6 +81,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
     out.push({
       domain: s.domain, source: s.source, ...summary, facts: f.n, pairs, cards,
       figures: siteFigures({ listed: summary.listed, read: summary.read, notRead: summary.notRead, snippets: summary.snippets, facts: f.n, pairs, cards }),
+      funnel: siteFunnel({ facts: f.n, pairsDifferent: pairs.strict + pairs.loose + pairs.candidate, redPairs: j.reds, cards }),
       jury: j.reds + j.greys > 0 ? { redPairs: j.reds, strongRedPairs: j.strong, greyPairs: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,
       lastCrawl: crawl[0]?.stats ?? null, lastExtract: relabelExtract(extract[0]?.stats ?? null),
     });
@@ -89,7 +92,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
   const priced = sumCostUsd(perModel.map((m) => ({ model: m.model, tokensIn: m.tin, tokensOut: m.tout })));
   const usd = priced.usd;
   const byModel = perModel.map((m) => ({ model: m.model, calls: m.calls, tokensIn: m.tin, tokensOut: m.tout, priced: hasPrice(m.model.split("/")[0]) }));
-  const totals = await getCensusNumbers(db);
+  const totals: Totals = { ...(await getCensusNumbers(db)), redCardsCheckedByHand: out.reduce((n, s) => n + s.cards.redCheckedByHand, 0) };
   return {
     sites: out,
     totals,
