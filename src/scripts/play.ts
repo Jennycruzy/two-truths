@@ -1,58 +1,156 @@
 import { animate, stagger } from "motion";
 
-const root = document.querySelector<HTMLElement>("[data-round]");
+interface Side { title: string; url: string; before: string; hit: string; after: string }
+interface Round { id: number; site: string; question: string; a: Side; b: Side }
+interface Answer {
+  ok: boolean; correct: boolean; truth: "clash" | "not_clash"; headline: string; explanation: string;
+  sides: { title: string; url: string; value: string }[]; stats: { plays: number; spotted: number; percent: number | null }; handChecked: boolean; error?: string;
+}
+
+const root = document.querySelector<HTMLElement>("[data-game]");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 if (root) {
-  const round = root.querySelector<HTMLElement>(".round")!;
-  const picks = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-pick]"));
-  const answer = root.querySelector<HTMLElement>("[data-answer]")!;
-  const oddDays = Number(root.dataset.oddDays);
-  const commonDays = Number(root.dataset.commonDays);
-  const unit = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+  const deck = JSON.parse(document.getElementById("deck")?.textContent ?? "[]") as Round[];
+  const stage = root.querySelector<HTMLElement>("[data-stage]")!;
+  const hud = root.querySelector<HTMLElement>("[data-hud]")!;
+  let at = 0;
+  let score = 0;
+  let streak = 0;
+  let best = 0;
+  const marks: boolean[] = [];
 
-  // Cards are dealt in, and tilt a few degrees toward the pointer.
-  if (!reduced) {
-    animate(picks, { opacity: [0, 1], y: [24, 0], rotateX: [14, 0] }, { delay: stagger(0.09), type: "spring", stiffness: 180, damping: 20 });
-    if (matchMedia("(hover: hover)").matches) {
-      for (const el of picks) {
-        el.style.transformStyle = "preserve-3d";
-        el.addEventListener("pointermove", (e) => {
-          if (round.classList.contains("revealed")) return;
-          const r = el.getBoundingClientRect();
-          const px = (e.clientX - r.left) / r.width - 0.5;
-          const py = (e.clientY - r.top) / r.height - 0.5;
-          animate(el, { rotateY: px * 7, rotateX: -py * 7 }, { type: "spring", stiffness: 220, damping: 20 });
-        });
-        el.addEventListener("pointerleave", () => animate(el, { rotateY: 0, rotateX: 0 }, { type: "spring", stiffness: 220, damping: 20 }));
-      }
-    }
-  }
-
-  const reveal = (chosen: HTMLButtonElement) => {
-    if (round.classList.contains("revealed")) return;
-    round.classList.add("revealed");
-    picks.forEach((p) => {
-      p.disabled = false;
-      p.style.cursor = "default";
-    });
-    const right = chosen.dataset.pick === "odd";
-    answer.hidden = false;
-    answer.textContent = right
-      ? `Yes. One page says ${unit(oddDays)}, and two pages say ${unit(commonDays)}. Same plan, same question.`
-      : `Not that one. The odd one out says ${unit(oddDays)}; the other two say ${unit(commonDays)}. Same plan, same question.`;
-    if (!reduced) {
-      animate(answer, { opacity: [0, 1], y: [8, 0] }, { duration: 0.4 });
-      const target = picks.find((p) => p.dataset.pick === "odd");
-      if (target) animate(target, { scale: [1, 1.03, 1] }, { duration: 0.45 });
-    }
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
   };
 
-  picks.forEach((p) =>
-    p.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("[data-stop]")) return;
-      reveal(p);
-    }),
-  );
-  root.querySelectorAll("[data-stop]").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
+  function drawHud() {
+    hud.textContent = "";
+    const parts: [string, string][] = [["Round", `${Math.min(at + 1, deck.length)} of ${deck.length}`], ["Score", String(score)], ["Streak", String(streak)]];
+    for (const [k, v] of parts) {
+      const d = el("div", "hud-item");
+      d.append(el("span", "hud-k", k), el("span", "hud-v mono", v));
+      hud.append(d);
+    }
+    const dots = el("div", "hud-dots");
+    deck.forEach((_, i) => dots.append(el("span", `dot ${i < marks.length ? (marks[i] ? "win" : "miss") : i === at ? "now" : ""}`)));
+    hud.append(dots);
+  }
+
+  function quote(side: Side, letter: string) {
+    const f = el("figure", "g-card");
+    f.append(el("span", "g-letter mono", `Page ${letter}`));
+    const q = el("blockquote", "serif-quote");
+    q.append(document.createTextNode(side.before));
+    if (side.hit) q.append(el("mark", "hl", side.hit));
+    q.append(document.createTextNode(side.after));
+    f.append(q);
+    return f;
+  }
+
+  function showRound() {
+    const r = deck[at];
+    drawHud();
+    stage.textContent = "";
+    const q = el("p", "g-question");
+    q.append(el("span", "mono g-site", r.site), document.createTextNode(` · ${r.question}`));
+    const pair = el("div", "g-pair");
+    const cards = [quote(r.a, "A"), quote(r.b, "B")];
+    pair.append(...cards);
+    const ask = el("p", "g-ask", "Do these two pages give two different answers to the same question?");
+    const choices = el("div", "g-choices");
+    const yes = el("button", "btn btn-primary", "A clash");
+    const no = el("button", "btn", "Not a clash");
+    yes.type = no.type = "button";
+    choices.append(yes, no);
+    const reveal = el("div", "g-reveal");
+    reveal.hidden = true;
+    reveal.setAttribute("aria-live", "polite");
+    stage.append(q, pair, ask, choices, reveal);
+    if (!reduced) animate(cards, { opacity: [0, 1], y: [18, 0] }, { delay: stagger(0.08), duration: 0.35 });
+
+    const pick = async (choice: "clash" | "not_clash") => {
+      yes.disabled = no.disabled = true;
+      let a: Answer;
+      try {
+        const res = await fetch("/api/play/answer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clash: r.id, pick: choice }) });
+        a = (await res.json()) as Answer;
+        if (!a.ok) throw new Error(a.error ?? "no answer");
+      } catch {
+        reveal.hidden = false;
+        reveal.textContent = "The answer could not be loaded. Try this round again in a moment.";
+        yes.disabled = no.disabled = false;
+        return;
+      }
+      marks.push(a.correct);
+      if (a.correct) {
+        score++;
+        streak++;
+        best = Math.max(best, streak);
+      } else streak = 0;
+      drawHud();
+      reveal.hidden = false;
+      reveal.textContent = "";
+      reveal.className = `g-reveal ${a.correct ? "right" : "wrong"}`;
+      reveal.append(el("p", "g-result", `${a.correct ? "Spotted it." : "Not this time."} ${a.headline}.`));
+      reveal.append(el("p", "g-why", a.explanation));
+      const src = el("ul", "g-sources");
+      a.sides.forEach((s, i) => {
+        const li = el("li");
+        const link = el("a", "mono", s.title);
+        link.href = s.url;
+        link.rel = "noopener";
+        li.append(el("span", "g-letter mono", `Page ${i ? "B" : "A"}: ${s.value} `), link);
+        src.append(li);
+      });
+      reveal.append(src);
+      reveal.append(el("p", "g-stat mono", a.stats.percent === null ? "Be among the first to play this one." : `${a.stats.percent}% of players spotted this one (${a.stats.plays.toLocaleString("en-US")} plays).`));
+      const next = el("button", "btn btn-primary", at + 1 < deck.length ? "Next round" : "See my result");
+      next.type = "button";
+      next.addEventListener("click", () => {
+        at++;
+        if (at < deck.length) showRound();
+        else finish();
+      });
+      reveal.append(next);
+      next.focus();
+      if (!reduced) animate(reveal, { opacity: [0, 1], y: [8, 0] }, { duration: 0.3 });
+    };
+    yes.addEventListener("click", () => void pick("clash"));
+    no.addEventListener("click", () => void pick("not_clash"));
+  }
+
+  function finish() {
+    drawHud();
+    stage.textContent = "";
+    const verdict = score === deck.length ? "A perfect read." : score >= Math.ceil(deck.length * 0.7) ? "You read docs like an agent that checks." : score >= Math.ceil(deck.length / 2) ? "Better than a coin toss." : "Docs are hard to read. That is the point.";
+    const box = el("div", "g-final");
+    box.append(el("p", "eyebrow", "Your result"), el("h2", "g-score", `${score} of ${deck.length}`), el("p", "lede", `${verdict} Best streak: ${best}.`));
+    const text = `Netlify's docs, 2026 in review: two pages, two answers. I got ${score} of ${deck.length} (best streak ${best}). ${location.origin}/app/play`;
+    const strip = el("p", "g-share-text mono", text);
+    const actions = el("div", "g-actions");
+    const share = el("button", "btn btn-primary", "Copy my result");
+    share.type = "button";
+    share.addEventListener("click", async () => {
+      try {
+        if (navigator.share) await navigator.share({ text });
+        else await navigator.clipboard.writeText(text);
+        share.textContent = "Copied";
+      } catch {
+        share.textContent = "Select the text above to copy it";
+      }
+    });
+    const again = el("a", "btn", "Play again");
+    again.href = "/app/play";
+    const check = el("a", "btn", "Check your own docs");
+    check.href = "/app/check";
+    actions.append(share, again, check);
+    box.append(strip, actions);
+    stage.append(box);
+  }
+
+  if (deck.length > 0) showRound();
 }

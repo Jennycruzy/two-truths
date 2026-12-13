@@ -2,64 +2,42 @@
 import Base from "../../layouts/Base.astro";
 import "../../styles/landing.css";
 import { openDb } from "../../lib/db";
-import { userAgent } from "../../lib/engine";
-import { buildRound, loadLandingCard, type LandingCard } from "../../lib/landing";
-import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../../lib/quote-view";
+import { loadLandingCard } from "../../lib/landing";
+import { DEFAULT_ROUNDS, eligibleRounds, pickDeck, type GameRound } from "../../lib/game";
 
-let card: LandingCard | null = null;
+let deck: GameRound[] = [];
 try {
-  card = await loadLandingCard(openDb());
+  const db = openDb();
+  const rounds = await eligibleRounds(db);
+  // The landing page shows one clash up front; the first round is never that one, so Play does not start with an answer already given.
+  const card = await loadLandingCard(db).catch(() => null);
+  const shown = new Set([card?.a.url, card?.b.url].filter(Boolean) as string[]);
+  const n = Number(Astro.url.searchParams.get("rounds") ?? DEFAULT_ROUNDS);
+  deck = pickDeck(rounds, n, Math.random, (r) => shown.has(r.a.url) || shown.has(r.b.url));
 } catch {
-  card = null;
+  deck = [];
 }
-
-// Two lines agree and one is the odd one out. The order is shuffled on every load.
-const round = buildRound(card);
-for (let i = round.length - 1; i > 0; i--) {
-  const j = Math.floor(Math.random() * (i + 1));
-  [round[i], round[j]] = [round[j], round[i]];
-}
-const odd = round.find((r) => r.odd);
-const common = round.find((r) => !r.odd);
-const letters = ["A", "B", "C"];
+// JSON inside a script tag: "<" is escaped so no text in a quote can close the tag.
+const deckJson = JSON.stringify(deck).replace(/</g, "\\u003c");
 Astro.response.headers.set("Cache-Control", "no-store");
 ---
-<Base title="Play" current="play" description="Three quotes from one company's docs about one fact. Two agree. Find the odd one out.">
+<Base title="Play" current="play" description="Netlify's docs, 2026 in review: two pages, two answers. Eight rounds: is it a clash or not?">
   <section class="page-head wrap">
     <p class="eyebrow">Play</p>
-    <h1>Spot the odd one out.</h1>
-    <p class="lede">Three lines from one company's docs, all answering the same question. Two agree. One does not. Pick it.</p>
+    <h1>Netlify's docs, 2026 in review: two pages, two answers.</h1>
+    <p class="lede">Each round shows two quotes from one company's docs. Decide: do the pages give two different answers to the same question, or are they about different things? Every round is a real pair from the saved editions, checked by hand or by three models.</p>
   </section>
   <section class="wrap" style="padding-bottom: 80px">
-    {round.length === 3 && odd && common ? (
-      <div data-round data-odd-days={odd.q.days} data-common-days={common.q.days}>
-        <p class="eyebrow" style="margin-bottom:14px">Netlify docs · How long are free-plan database backups kept?</p>
-        <div class="round">
-          {round.map((r, i) => (
-            <button type="button" class:list={["card", "pick", { odd: r.odd }]} data-pick={r.odd ? "odd" : "same"} aria-label={`Line ${letters[i]}`}>
-              <span class="letter">Line {letters[i]}</span>
-              <blockquote class="serif-quote">
-                {quoteSegments(r.q.shown, r.q.days).map((s) =>
-                  s.kind === "hl" ? <mark class="hl" data-reveal-hl>{s.text}</mark> : s.kind === "pipe" ? <span class="pipe">{s.text}</span> : <>{s.text}</>
-                )}
-              </blockquote>
-              <span class="after">
-                <span class="title" style="color:var(--text);font-weight:550">{r.q.title ?? "Netlify docs"}</span>
-                <a class="mono" href={r.q.url} rel="noopener" data-stop>{shortUrl(r.q.url)}</a>
-                <span class="mono">{daysLabel(r.q.days)} · seen {seenLabel(r.q.seenAt)}</span>
-                {r.q.quote !== r.q.shown && <span class="fullrow"><span class="mono">Whole table row, word for word</span><q>{r.q.quote}</q></span>}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div class="verdict" aria-live="polite">
-          <p class="answer" data-answer hidden></p>
-        </div>
+    {deck.length > 0 ? (
+      <div data-game class="game">
+        <div class="hud" data-hud aria-live="off"></div>
+        <div class="stage" data-stage></div>
+        <script id="deck" type="application/json" set:html={deckJson}></script>
       </div>
     ) : (
       <div class="card panel">
-        <h2>No round to play right now</h2>
-        <p class="lede" style="font-size:1rem">Rounds are built from places where a company's own docs disagree. The pages this game reads agree at the moment, so there is nothing to pick between.</p>
+        <h2>No rounds to play right now</h2>
+        <p class="lede" style="font-size:1rem">Rounds are built from the cards in the saved editions. None are available at the moment.</p>
       </div>
     )}
   </section>
@@ -67,39 +45,3 @@ Astro.response.headers.set("Cache-Control", "no-store");
     import "../../scripts/play";
   </script>
 </Base>
-<style is:global>
-  .serif-quote {
-    font-family: var(--font-serif);
-    font-style: italic;
-    font-size: clamp(1.15rem, 1.7vw, 1.4rem);
-    line-height: 1.38;
-    color: var(--text);
-  }
-  .serif-quote .pipe {
-    font-family: var(--font-mono);
-    font-style: normal;
-    font-size: 0.8em;
-    color: var(--faint);
-    white-space: pre;
-  }
-  .round .fullrow {
-    display: grid;
-    gap: 2px;
-    margin-top: 4px;
-    font-size: 0.82rem;
-  }
-  .round .fullrow q {
-    quotes: none;
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    color: var(--muted);
-    overflow-wrap: anywhere;
-  }
-  .round .hl {
-    background-size: 0% 100%;
-  }
-  .round.revealed .hl {
-    background-size: 100% 100%;
-    transition: background-size 0.5s var(--ease);
-  }
-</style>
