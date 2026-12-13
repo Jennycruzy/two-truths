@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "undici": "^8.14.1",
     "@astrojs/netlify": "^8.2.15",
     "@fontsource/instrument-sans": "^5.3.1",
     "@fontsource/instrument-serif": "^5.3.1",

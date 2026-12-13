@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
 import { callerBucket } from "../../../lib/ratelimit";
 import { startCheck } from "../../../lib/livecheck";
+import { guardPost } from "../../../lib/request-guard";
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
 const json = (status: number, body: unknown, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...headers, ...extra } });
@@ -9,6 +10,8 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
 // Starts a capped live check of a docs site a visitor pasted, or says why not. Body: {"url": "docs.example.com"}.
 // A site with a saved edition answers with its address at once; a check already running for the site is joined.
 export const POST: APIRoute = async ({ request, url, clientAddress }) => {
+  const turnedAway = guardPost(request, url);
+  if (turnedAway) return turnedAway;
   const body = (await request.json().catch(() => null)) as { url?: unknown } | null;
   if (!body || typeof body.url !== "string") return json(400, { ok: false, error: "paste the address of a docs site" });
   try {

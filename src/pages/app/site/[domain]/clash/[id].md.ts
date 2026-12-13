@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { openDb } from "../../../../../lib/db";
 import { lastScan, listClashes } from "../../../../../lib/store";
-import { approvedFixes, FLAGS_TO_HIDE } from "../../../../../lib/engagement";
+import { approvedFixes, isHiddenByReports } from "../../../../../lib/engagement";
 import { cardId, findSite } from "../../../../../lib/site-lookup";
 import { clashMarkdown } from "../../../../../lib/agent-view";
 import { cardState } from "../../../../../lib/clash-view";
@@ -21,7 +21,7 @@ export const GET: APIRoute = async ({ params, url }) => {
     const edition = (await lastScan(db, site.id))?.kind !== "live";
     const st = cardState(c, edition);
     const state = st === "checked" ? "red, checked by hand" : st === "awaiting" ? "red, awaiting hand check" : st === "red" ? "red" : st === "not_clash" ? "checked by hand: not a clash" : "grey: worded differently or a different scope";
-    return text(clashMarkdown(c, url.origin, site.domain, { fixes: await approvedFixes(db, c.id), hidden: n.n >= FLAGS_TO_HIDE, state }));
+    return text(clashMarkdown(c, url.origin, site.domain, { fixes: await approvedFixes(db, c.id), hidden: isHiddenByReports(n.n, c.handChecked, c.checkedNotClash), state }));
   } catch (err) {
     console.error("card markdown failed", err);
     return text("# The card could not be read right now\n", 500);

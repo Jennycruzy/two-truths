@@ -7,8 +7,14 @@ import { parseGithubUrl } from "./github-url.ts";
 export const FLAGS_TO_HIDE = 2;
 const MAX_PENDING_PER_CLASH = 10;
 
-/** SQL that is true for a card with fewer than FLAGS_TO_HIDE open reports; `c` is the clashes alias. */
-export const NOT_HIDDEN_SQL = (c: string) => `(SELECT count(*) FROM flags fl WHERE fl.clash_id = ${c}.id AND fl.cleared_at IS NULL AND fl.bucket IS NOT NULL) < ${FLAGS_TO_HIDE}`;
+/**
+ * Reports never hide a card a person has already checked: a card marked checked by hand, or ruled not a clash by hand, stays listed
+ * however many readers report it. `c` is the clashes alias.
+ */
+export const NOT_HIDDEN_SQL = (c: string) => `(${c}.hand_checked OR ${c}.checked_not_clash OR (SELECT count(*) FROM flags fl WHERE fl.clash_id = ${c}.id AND fl.cleared_at IS NULL AND fl.bucket IS NOT NULL) < ${FLAGS_TO_HIDE})`;
+
+/** The same rule for code that already holds the counts. */
+export const isHiddenByReports = (open: number, handChecked: boolean, checkedNotClash: boolean): boolean => open >= FLAGS_TO_HIDE && !handChecked && !checkedNotClash;
 
 export interface FlagResult {
   /** False when this caller had already reported the card. */
@@ -19,12 +25,12 @@ export interface FlagResult {
 
 /** Records one report from a caller. The caller is a bucket name from callerBucket, never an address. */
 export async function addFlag(db: Db, clashId: number, bucket: string, note: string | null): Promise<FlagResult | null> {
-  const [c] = await db.sql<{ id: number }>`SELECT c.id FROM clashes c JOIN pairs pr ON pr.id = c.pair_id JOIN sites s ON s.id = pr.site_id WHERE c.id = ${clashId} AND s.published_at IS NOT NULL AND c.import_batch IS NULL AND pr.import_batch IS NULL`;
+  const [c] = await db.sql<{ id: number; hand_checked: boolean; checked_not_clash: boolean }>`SELECT c.id, c.hand_checked, c.checked_not_clash FROM clashes c JOIN pairs pr ON pr.id = c.pair_id JOIN sites s ON s.id = pr.site_id WHERE c.id = ${clashId} AND s.published_at IS NOT NULL AND c.import_batch IS NULL AND pr.import_batch IS NULL`;
   if (!c) return null;
   const clean = note ? note.replace(/\s+/g, " ").trim().slice(0, 240) : null;
   const ins = await db.sql<{ id: number }>`INSERT INTO flags (clash_id, note, bucket) VALUES (${clashId}, ${clean}, ${bucket}) ON CONFLICT (clash_id, bucket) WHERE bucket IS NOT NULL DO NOTHING RETURNING id`;
   const [n] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM flags WHERE clash_id = ${clashId} AND cleared_at IS NULL AND bucket IS NOT NULL`;
-  return { added: ins.length > 0, open: n.n, hidden: n.n >= FLAGS_TO_HIDE };
+  return { added: ins.length > 0, open: n.n, hidden: isHiddenByReports(n.n, c.hand_checked, c.checked_not_clash) };
 }
 
 export interface FlagCount {
@@ -37,11 +43,12 @@ export interface FlagCount {
 
 /** For the admin route: every card with at least one report. */
 export async function flagCounts(db: Db): Promise<FlagCount[]> {
-  const rows = await db.sql<{ clash: number; open: number; total: number; notes: string[] | null }>`
-    SELECT clash_id AS clash, count(*) FILTER (WHERE cleared_at IS NULL)::int AS open, count(*)::int AS total,
-           array_remove(array_agg(note ORDER BY id DESC) FILTER (WHERE cleared_at IS NULL), NULL) AS notes
-    FROM flags GROUP BY clash_id ORDER BY open DESC, clash_id`;
-  return rows.map((r) => ({ clash: r.clash, open: r.open, total: r.total, hidden: r.open >= FLAGS_TO_HIDE, notes: r.notes ?? [] }));
+  const rows = await db.sql<{ clash: number; open: number; total: number; notes: string[] | null; checked: boolean }>`
+    SELECT f.clash_id AS clash, count(*) FILTER (WHERE f.cleared_at IS NULL)::int AS open, count(*)::int AS total,
+           array_remove(array_agg(f.note ORDER BY f.id DESC) FILTER (WHERE f.cleared_at IS NULL), NULL) AS notes,
+           bool_or(c.hand_checked OR c.checked_not_clash) AS checked
+    FROM flags f JOIN clashes c ON c.id = f.clash_id GROUP BY f.clash_id ORDER BY open DESC, f.clash_id`;
+  return rows.map((r) => ({ clash: r.clash, open: r.open, total: r.total, hidden: isHiddenByReports(r.open, r.checked, false), notes: r.notes ?? [] }));
 }
 
 /** After a person re-checked the card: its open reports are closed and it shows again. */

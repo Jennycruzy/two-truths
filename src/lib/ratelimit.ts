@@ -10,10 +10,31 @@ export const RATE_KEEP_SECONDS = 3600;
  * (the RATE_SALT setting). The date changes the hash daily, so a caller cannot be followed across days.
  * With no salt set nothing about the caller is stored: every caller shares one counter for the route.
  */
-export function callerBucket(route: string, address: string | null | undefined, now: () => number = Date.now, salt: string | undefined = process.env.RATE_SALT): string {
+export function callerBucket(route: string, address: string | null | undefined, now: () => number = Date.now, salt: string | undefined = process.env.RATE_SALT, o: { stable?: boolean } = {}): string {
   if (!salt) return `${route}:shared`;
-  const day = new Date(now()).toISOString().slice(0, 10);
-  return `${route}:${createHash("sha256").update(`${day}|${salt}|${address ?? "unknown"}`).digest("hex").slice(0, 24)}`;
+  // A stable name leaves the date out, so the same caller has the same name every day (for "one report per caller", which must not
+  // reset at midnight). The default name changes daily.
+  const day = o.stable ? "stable" : new Date(now()).toISOString().slice(0, 10);
+  return `${route}:${createHash("sha256").update(`${day}|${salt}|${callerNetwork(address)}`).digest("hex").slice(0, 24)}`;
+}
+
+/**
+ * What identifies a caller's network: an IPv4 address as it is, an IPv6 address by its /64 prefix (one household or one
+ * device can use any address inside its /64, so the whole prefix is one caller).
+ */
+export function callerNetwork(address: string | null | undefined): string {
+  const a = (address ?? "unknown").trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  const mapped = a.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (mapped) return mapped[1];
+  if (!a.includes(":")) return a;
+  const halves = a.split("::");
+  if (halves.length > 2) return a;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  const words = [...head, ...Array(Math.max(0, fill)).fill("0"), ...tail];
+  if (words.length !== 8) return a;
+  return `${words.slice(0, 4).map((w) => w.padStart(4, "0")).join(":")}::/64`;
 }
 
 /** Counts one request and says whether it is within `limit` for the current window of `windowSeconds`. */

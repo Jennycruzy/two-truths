@@ -767,7 +767,7 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     LEFT JOIN snippets sb ON sb.page_id = fb.page_id AND sb.hash = fb.snippet_hash AND sb.page_sha = fb.page_sha
     WHERE pr.site_id = ${siteId} AND c.import_batch IS NULL AND pr.import_batch IS NULL AND fa.import_batch IS NULL AND fb.import_batch IS NULL AND pa.import_batch IS NULL AND pb.import_batch IS NULL
       AND (${only}::int IS NULL OR c.id = ${only}::int)
-      AND (${showHidden}::boolean OR (SELECT count(*) FROM flags fl WHERE fl.clash_id = c.id AND fl.cleared_at IS NULL AND fl.bucket IS NOT NULL) < ${FLAGS_TO_HIDE}::int)
+      AND (${showHidden}::boolean OR c.hand_checked OR c.checked_not_clash OR (SELECT count(*) FROM flags fl WHERE fl.clash_id = c.id AND fl.cleared_at IS NULL AND fl.bucket IS NOT NULL) < ${FLAGS_TO_HIDE}::int)
     ORDER BY (c.verdict = 'red') DESC, c.agreeing DESC NULLS LAST, c.id OFFSET ${page.offset} LIMIT ${page.limit}`;
   const pairIds = JSON.stringify(rows.map((r) => r.pair_id));
   const votes = await db.sql<{ pair_id: number; model: string; same_fact: boolean; same_scope: boolean; conflict: boolean; reason: string | null }>`

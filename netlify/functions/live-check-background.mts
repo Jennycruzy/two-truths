@@ -3,6 +3,7 @@ import { openDb } from "../../src/lib/db.ts";
 import { userAgent } from "../../src/lib/engine.ts";
 import { callModel } from "../../src/lib/gateway.ts";
 import { EXTRACT_MODEL, runLiveCheck } from "../../src/lib/livecheck.ts";
+import { pinnedFetch } from "../../src/lib/pinned-fetch.ts";
 
 // Runs one live check a visitor started (up to 15 minutes). It takes only the id of a check that the start route queued, and
 // claims it once, so a repeated request does nothing. Every model call goes through Netlify AI Gateway.
@@ -14,7 +15,7 @@ export default async (req: Request) => {
   const siteUrl = env.URL ?? "https://twotruths-docs.netlify.app";
   try {
     const r = await runLiveCheck(openDb(), id, {
-      fetchImpl: fetch,
+      fetchImpl: pinnedFetch,
       userAgent: userAgent(siteUrl),
       deadline: Date.now() + 11 * 60 * 1000,
       callExtract: async (system, user, maxTokens) => {

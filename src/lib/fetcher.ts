@@ -64,7 +64,9 @@ export function isPrivateAddress(ip: string): boolean {
       (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 0 && Number(v4[3]) === 0) ||
+      (a === 192 && b === 0 && (Number(v4[3]) === 0 || Number(v4[3]) === 2)) || // 192.0.0.0/24 and 192.0.2.0/24
+      (a === 198 && b === 51 && Number(v4[3]) === 100) ||
+      (a === 203 && b === 0 && Number(v4[3]) === 113) ||
       (a === 192 && b === 168) ||
       (a === 198 && (b === 18 || b === 19))
     );
@@ -126,7 +128,7 @@ export async function refusal(url: string, opts: Pick<FetchOptions, "fetchImpl" 
   const host = u.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) return "private host name";
   if (isLiteralIp(host)) return isPrivateAddress(host) ? "private address" : null;
-  const resolver = opts.resolve ?? (opts.fetchImpl === globalThis.fetch ? dnsResolve : null);
+  const resolver = opts.resolve ?? (opts.fetchImpl === globalThis.fetch || (opts.fetchImpl as { checksDns?: boolean }).checksDns ? dnsResolve : null);
   if (!resolver) return null;
   try {
     const addresses = await resolver(host);
