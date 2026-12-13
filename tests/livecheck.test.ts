@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { testDb } from "./helpers/db.ts";
 import { fakeFetch, fakeModel } from "./helpers/fakes.ts";
-import { addSpend, budgetToday, DAILY_CREDIT_CAP, liveState, parseTarget, pickFocused, runLiveCheck, startCheck, type LiveDeps } from "../src/lib/livecheck.ts";
+import { addSpend, budgetToday, DAILY_CREDIT_CAP, liveState, parseTarget, pickFocused, runLiveCheck, startCheck, sweepStaleChecks, type LiveDeps } from "../src/lib/livecheck.ts";
 import { JURY_SYSTEM } from "../src/core/jury.ts";
 import * as store from "../src/lib/store.ts";
 
@@ -169,14 +169,48 @@ describe("a live check from start to saved edition", () => {
     await d.close();
   }, 60000);
 
-  it("a check that fails says why and keeps what it read", async () => {
+  it("a check that fails says why, and its half-read site is removed so the domain is not locked", async () => {
     const d = await testDb();
     const s = (await startCheck(d, { input: "x.test", bucket: "v", fetchImpl: fakeFetch, resolve: resolveOk })) as { id: number };
     const out = await runLiveCheck(d, s.id, deps({ callExtract: async () => { throw new Error("the gateway is down"); } }));
     expect(out.status).toBe("failed");
     const st = await liveState(d, s.id);
     expect(st).toMatchObject({ status: "failed", error: "the gateway is down" });
-    expect(st!.pagesRead).toBe(3);
+    expect(await d.sql`SELECT 1 FROM sites WHERE domain = 'x.test'`).toHaveLength(0);
+    expect(await d.sql`SELECT 1 FROM pages WHERE url LIKE 'https://x.test%'`).toHaveLength(0);
+    // another visitor can check the same domain at once
+    expect(await startCheck(d, { input: "x.test", bucket: "other", fetchImpl: fakeFetch, resolve: resolveOk })).toMatchObject({ kind: "started", domain: "x.test" });
+    await d.close();
+  }, 60000);
+
+  it("a check that fails keeps a site that was already published", async () => {
+    const d = await testDb();
+    await d.sql`INSERT INTO sites (domain, source, base_url, published_at, last_scan_at) VALUES ('x.test', 'sitemap', 'https://x.test', NOW() - interval '3 days', NOW() - interval '3 days')`;
+    const s = (await startCheck(d, { input: "x.test", bucket: "v", fetchImpl: fakeFetch, resolve: resolveOk })) as { id: number };
+    expect(s).toMatchObject({ kind: "started" });
+    await runLiveCheck(d, s.id, deps({ callExtract: async () => { throw new Error("down"); } }));
+    expect(await d.sql`SELECT 1 FROM sites WHERE domain = 'x.test'`).toHaveLength(1);
+    await d.close();
+  }, 60000);
+
+  it("counts the money a failed check already spent, call by call", async () => {
+    const d = await testDb();
+    const now = Date.now();
+    const s = (await startCheck(d, { input: "x.test", bucket: "v", now: () => now, fetchImpl: fakeFetch, resolve: resolveOk })) as { id: number };
+    let n = 0;
+    const out = await runLiveCheck(d, s.id, deps({
+      now: () => now,
+      callExtract: async () => {
+        if (++n > 1) throw new Error("the gateway went down");
+        return { ok: true, text: '{"facts":[]}', tokensIn: 50_000, tokensOut: 2_000, ms: 5 };
+      },
+    }));
+    expect(out.status).toBe("failed");
+    const used = (await budgetToday(d, () => now)).usedCredits;
+    expect(used).toBeGreaterThan(0);
+    const [row] = await d.sql<{ credits: number; cost_usd: number }>`SELECT credits, cost_usd FROM live_checks WHERE id = ${s.id}`;
+    expect(Number(row.cost_usd)).toBeGreaterThan(0);
+    expect(used).toBeCloseTo(Number(row.credits), 1);
     await d.close();
   }, 60000);
 
@@ -206,5 +240,67 @@ describe("the routes", () => {
   });
   it("the poll route is limited per caller", () => {
     expect(readFileSync("src/pages/api/live/[id].ts", "utf8")).toContain("allowRequest");
+  });
+});
+
+describe("starting checks together, and checks that never finish", () => {
+  const start = (d: Awaited<ReturnType<typeof testDb>>, input: string, bucket: string, now = Date.now()) => startCheck(d, { input, bucket, now: () => now, fetchImpl: fakeFetch, resolve: resolveOk });
+
+  it("two requests for one domain at the same moment make one check, the other joins it", async () => {
+    const d = await testDb();
+    const r = await Promise.all([start(d, "same.example.com", "a"), start(d, "same.example.com", "b"), start(d, "same.example.com", "c")]);
+    expect(r.filter((x) => x.kind === "started")).toHaveLength(1);
+    expect(r.filter((x) => x.kind === "joined")).toHaveLength(2);
+    expect(await d.sql`SELECT 1 FROM live_checks WHERE domain = 'same.example.com'`).toHaveLength(1);
+    await d.close();
+  }, 60000);
+
+  it("never runs more than two checks, even when the requests arrive together", async () => {
+    const d = await testDb();
+    const r = await Promise.all(["a", "b", "c", "d", "e"].map((x) => start(d, `${x}.example.com`, `bucket-${x}`)));
+    expect(r.filter((x) => x.kind === "started")).toHaveLength(2);
+    expect(r.filter((x) => x.kind === "refused")).toHaveLength(3);
+    await d.close();
+  }, 60000);
+
+  it("the database allows only one active check per domain", async () => {
+    const d = await testDb();
+    await d.sql`INSERT INTO live_checks (domain, base_url, status) VALUES ('one.example.com', 'https://one.example.com', 'queued')`;
+    await expect(d.sql`INSERT INTO live_checks (domain, base_url, status) VALUES ('one.example.com', 'https://one.example.com', 'running')`).rejects.toThrow();
+    await d.sql`UPDATE live_checks SET status = 'done'`;
+    await d.sql`INSERT INTO live_checks (domain, base_url, status) VALUES ('one.example.com', 'https://one.example.com', 'running')`;
+    await d.close();
+  }, 60000);
+
+  it("a visitor's ten minutes slide from their own last start", async () => {
+    const d = await testDb();
+    const t = Date.parse("2026-12-13T10:00:00Z");
+    expect((await start(d, "a.example.com", "v", t)).kind).toBe("started");
+    expect(await start(d, "b.example.com", "v", t + 9 * 60_000 + 59_000)).toMatchObject({ kind: "refused", reason: "visitor" });
+    expect((await start(d, "b.example.com", "v", t + 10 * 60_000 + 1000)).kind).toBe("started");
+    await d.close();
+  }, 60000);
+
+  it("a check stuck for more than 20 minutes is closed with its unpublished site, and the domain can be checked again", async () => {
+    const d = await testDb();
+    const t = Date.parse("2026-12-13T10:00:00Z");
+    const a = (await start(d, "stuck.example.com", "v1", t)) as { id: number };
+    const b = (await start(d, "slow.example.com", "v2", t + 60_000)) as { id: number };
+    await d.sql`INSERT INTO sites (domain, source, base_url, published_at) VALUES ('stuck.example.com', 'sitemap', 'https://stuck.example.com', NULL)`;
+    await d.sql`UPDATE live_checks SET status = 'running', site_id = (SELECT id FROM sites WHERE domain = 'stuck.example.com') WHERE id = ${a.id}`;
+    const later = t + 21 * 60_000;
+    expect(await sweepStaleChecks(d, () => later)).toEqual({ closed: 1, sitesRemoved: 1 });
+    expect((await d.sql<{ status: string }>`SELECT status FROM live_checks WHERE id = ${a.id}`)[0].status).toBe("failed");
+    expect((await d.sql<{ status: string }>`SELECT status FROM live_checks WHERE id = ${b.id}`)[0].status).toBe("queued");
+    expect(await d.sql`SELECT 1 FROM sites WHERE domain = 'stuck.example.com'`).toHaveLength(0);
+    expect((await start(d, "stuck.example.com", "v3", later)).kind).toBe("started");
+    // starting a check sweeps by itself, so a stuck row never blocks the domain even before the hourly job runs
+    const c = await start(d, "slow.example.com", "v4", t + 22 * 60_000);
+    expect(c.kind).toBe("started");
+    await d.close();
+  }, 60000);
+
+  it("the hourly job runs the sweep", () => {
+    expect(readFileSync("netlify/functions/landing-refresh.mts", "utf8")).toContain("sweepStaleChecks");
   });
 });

@@ -5,7 +5,6 @@ import type { Db } from "./db.ts";
 import { refusal } from "./fetcher.ts";
 import type { PagePlan } from "../core/discover.ts";
 import { costUsd, creditsFor, MODEL_KEY, type ModelCallResult } from "./extract.ts";
-import { allowRequest } from "./ratelimit.ts";
 import { runCrawl, runExtract, runJury, runPair } from "./engine.ts";
 import { JURY_MEMBERS, JURY_SYSTEM, parseVote, type JuryMember } from "../core/jury.ts";
 import { providerOf } from "./figures.ts";
@@ -22,6 +21,8 @@ export const VISITOR_GAP_SECONDS = 600;
 export const FRESH_HOURS = 24;
 export const MAX_RUNNING = 2;
 export const MAX_EVENTS = 600;
+/** A check that has not finished after this long is closed by the sweep, and its half-read site is removed. */
+export const STALE_MINUTES = 20;
 export const EXTRACT_MODEL = "claude-haiku-5-5";
 const JURY_PAIR_LIMIT = 20;
 
@@ -88,6 +89,23 @@ export async function addSpend(db: Db, credits: number, now: () => number = Date
     ON CONFLICT (day) DO UPDATE SET credits_used = budget.credits_used + EXCLUDED.credits_used`;
 }
 
+/**
+ * Closes checks that were queued or running for more than STALE_MINUTES (the background function stopped, or never started) and
+ * removes the site rows they made that were never published, so a stopped check cannot lock its domain. Returns how many it closed.
+ */
+export async function sweepStaleChecks(db: Db, now: () => number = Date.now): Promise<{ closed: number; sitesRemoved: number }> {
+  const cutoff = new Date(now() - STALE_MINUTES * 60_000).toISOString();
+  const [r] = await db.sql<{ closed: number; removed: number }>`
+    WITH s AS (
+      UPDATE live_checks SET status = 'failed', error = 'the check did not finish', finished_at = NOW()
+      WHERE status IN ('queued', 'running') AND created_at < ${cutoff}::timestamptz RETURNING id, site_id
+    ), d AS (
+      DELETE FROM sites WHERE id IN (SELECT site_id FROM s WHERE site_id IS NOT NULL) AND published_at IS NULL AND import_batch IS NULL RETURNING id
+    )
+    SELECT (SELECT count(*) FROM s)::int AS closed, (SELECT count(*) FROM d)::int AS removed`;
+  return { closed: r?.closed ?? 0, sitesRemoved: r?.removed ?? 0 };
+}
+
 export type StartResult =
   | { kind: "started"; id: number; domain: string }
   | { kind: "joined"; id: number; domain: string }
@@ -109,7 +127,8 @@ export async function startCheck(
   const why = await refusal(t.baseUrl, { fetchImpl: o.fetchImpl ?? fetch, resolve: o.resolve });
   if (why) return { kind: "refused", reason: "invalid", error: `that address cannot be checked: ${why}` };
 
-  const [running] = await db.sql<{ id: number }>`SELECT id FROM live_checks WHERE domain = ${t.host} AND status IN ('queued', 'running') AND created_at > ${new Date(now() - 20 * 60_000).toISOString()} ORDER BY id DESC LIMIT 1`;
+  await sweepStaleChecks(db, now);
+  const [running] = await db.sql<{ id: number }>`SELECT id FROM live_checks WHERE domain = ${t.host} AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1`;
   if (running) return { kind: "joined", id: running.id, domain: t.host };
 
   const [site] = await db.sql<{ id: number; published: boolean; last_scan_at: Date | string | null; kind: string | null }>`
@@ -122,15 +141,18 @@ export async function startCheck(
     if (site.kind && (site.kind !== "live" || fresh)) return { kind: "saved", domain: t.host };
   }
 
-  const budget = await budgetToday(db, now);
-  if (!budget.open) return { kind: "refused", reason: "budget", budget, error: `Today's live-check budget is used up (${budget.usedCredits} of ${budget.capCredits} credits). New checks start again tomorrow. Every saved edition can still be opened.` };
-  const [n] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM live_checks WHERE status IN ('queued', 'running') AND created_at > ${new Date(now() - 20 * 60_000).toISOString()}`;
-  if (n.n >= MAX_RUNNING) return { kind: "refused", reason: "busy", error: "Two checks are running right now. Try again in a minute." };
-  if (!(await allowRequest(db, o.bucket, 1, VISITOR_GAP_SECONDS, now))) {
-    return { kind: "refused", reason: "visitor", retryAfter: VISITOR_GAP_SECONDS, error: "One live check per visitor every 10 minutes. Saved editions can be opened at any time." };
+  // The budget, the number running, the visitor's gap and the insert happen in one database function under a lock, so two requests
+  // that arrive together cannot both pass. The visitor's gap is a sliding window: ten minutes from that visitor's last start.
+  const [d] = await db.sql<{ out_outcome: string; out_id: number; out_used: number }>`
+    SELECT * FROM start_live_check(${t.host}, ${t.baseUrl}, ${o.bucket}, ${new Date(now()).toISOString()}::timestamptz, ${MAX_RUNNING}::int, ${DAILY_CREDIT_CAP}::double precision, ${VISITOR_GAP_SECONDS}::int, ${STALE_MINUTES * 60}::int)`;
+  if (d.out_outcome === "joined") return { kind: "joined", id: d.out_id, domain: t.host };
+  if (d.out_outcome === "budget") {
+    const budget = await budgetToday(db, now);
+    return { kind: "refused", reason: "budget", budget, error: `Today's live-check budget is used up (${budget.usedCredits} of ${budget.capCredits} credits). New checks start again tomorrow. Every saved edition can still be opened.` };
   }
-  const [row] = await db.sql<{ id: number }>`INSERT INTO live_checks (domain, base_url, bucket, status) VALUES (${t.host}, ${t.baseUrl}, ${o.bucket}, 'queued') RETURNING id`;
-  return { kind: "started", id: row.id, domain: t.host };
+  if (d.out_outcome === "busy") return { kind: "refused", reason: "busy", error: "Two checks are running right now. Try again in a minute." };
+  if (d.out_outcome === "visitor") return { kind: "refused", reason: "visitor", retryAfter: VISITOR_GAP_SECONDS, error: "One live check per visitor every 10 minutes. Saved editions can be opened at any time." };
+  return { kind: "started", id: d.out_id, domain: t.host };
 }
 
 async function emit(db: Db, checkId: number, kind: "stage" | "gateway" | "note", body: Record<string, unknown>): Promise<void> {
@@ -176,12 +198,21 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
   if (!claimed) return { status: "skipped", credits: 0, usd: 0, calls: 0 };
   let usd = 0;
   let calls = 0;
+  let createdSite = false;
+  // Every gateway call is paid for the moment it returns: the money goes into the day's budget then, so a check that fails halfway
+  // has still been counted.
+  const pay = async (model: string, r: ModelCallResult) => {
+    const cost = costUsd(model, r.tokensIn, r.tokensOut);
+    usd += cost;
+    await addSpend(db, creditsFor(cost), now);
+  };
   const stage = async (s: string, text: string) => {
     await db.sql`UPDATE live_checks SET stage = ${s} WHERE id = ${checkId}`;
     await emit(db, checkId, "stage", { stage: s, text });
   };
   try {
     // The site row is made first and stays unpublished until the check ends, so a half-read site is never listed.
+    createdSite = (await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${claimed.domain}`).length === 0;
     const [pre] = await db.sql<{ id: number }>`
       INSERT INTO sites (domain, source, base_url, published_at) VALUES (${claimed.domain}, 'sitemap', ${claimed.base_url}, NULL)
       ON CONFLICT (domain) DO UPDATE SET base_url = sites.base_url RETURNING id`;
@@ -210,12 +241,11 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
       call: async (system, user, maxTokens) => {
         const r = await deps.callExtract(system, user, maxTokens);
         calls++;
+        await pay(EXTRACT_MODEL, r);
         await emit(db, checkId, "gateway", { provider: providerOf(EXTRACT_MODEL), model: EXTRACT_MODEL, purpose: "read the numbers in a snippet", ok: r.ok, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut, verdict: r.ok ? "facts returned" : "call failed" });
         return r;
       },
     });
-    usd += ex.spentUsdThisRun;
-    await addSpend(db, creditsFor(ex.spentUsdThisRun), now);
     if (ex.pagesPending > 0) {
       const text = `The budget for this check ran out before the numbers on ${ex.pagesPending} more page${ex.pagesPending === 1 ? "" : "s"} were read, so this edition covers the rest.`;
       await db.sql`UPDATE live_checks SET note = ${text} WHERE id = ${checkId}`;
@@ -229,19 +259,18 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     const juryUsd = Math.max(0, Math.min(CHECK_USD_CAP - usd, (DAILY_CREDIT_CAP - budget2.usedCredits) / 180));
     if (juryUsd > 0.001) {
       await stage("jury", "Three models from Anthropic, OpenAI and Google vote on each pair, through Netlify AI Gateway");
-      const jr = await runJury(db, siteId, EXTRACT_MODEL, {
+      await runJury(db, siteId, EXTRACT_MODEL, {
         members: JURY_MEMBERS, budgetUsd: juryUsd, limit: JURY_PAIR_LIMIT, deadline: deps.deadline, sleep: deps.sleep, scanKind: "live",
         call: async (member, system, user, maxTokens) => {
           const r = await deps.callJury(member, system, user, maxTokens);
           calls++;
+          await pay(member.model, r);
           const vote = system === JURY_SYSTEM;
           const w = vote && r.ok ? verdictWords(r.text) : { verdict: r.ok ? "fix wording written" : "call failed", reason: null };
           await emit(db, checkId, "gateway", { provider: providerOf(member.model), model: member.model, purpose: vote ? "vote on a pair" : "write fix wording", ok: r.ok, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut, verdict: w.verdict, reason: w.reason });
           return r;
         },
       });
-      usd += jr.spentUsdThisRun;
-      await addSpend(db, creditsFor(jr.spentUsdThisRun), now);
     } else {
       await emit(db, checkId, "note", { text: "The day's credit budget ran out before the jury could vote, so the pairs found are listed without a verdict." });
       const summary = await store.crawlSummary(db, siteId);
@@ -257,7 +286,14 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     const message = (e instanceof Error ? e.message : "the check failed").slice(0, 200);
     await db.sql`UPDATE live_checks SET status = 'failed', error = ${message}, cost_usd = ${usd}, credits = ${Number(creditsFor(usd).toFixed(3))}, calls = ${calls}, finished_at = NOW() WHERE id = ${checkId}`;
     await emit(db, checkId, "note", { text: `The check stopped: ${message}` }).catch(() => undefined);
-    await addSpend(db, 0, now);
+    // A failed check must not lock its domain: the half-read site it made is removed (a site that was already published is left alone).
+    if (createdSite) {
+      try {
+        await db.sql`WITH d AS (DELETE FROM sites WHERE domain = ${claimed.domain} AND published_at IS NULL AND import_batch IS NULL RETURNING id) UPDATE live_checks SET site_id = NULL WHERE id = ${checkId} AND EXISTS (SELECT 1 FROM d)`;
+      } catch {
+        /* the hourly sweep removes it */
+      }
+    }
     return { status: "failed", credits: creditsFor(usd), usd, calls };
   }
 }
