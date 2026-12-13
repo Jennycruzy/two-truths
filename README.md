@@ -221,7 +221,7 @@ Migrations are in `netlify/database/migrations`. In our own testing, each pull r
 
 ## Privacy
 
-No account and no personal data. The app stores the docs pages it reads and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret and different each day) and the number of requests in the current minute. These counts are deleted within two hours; the address itself is never stored. Company names appear as text only; quotes are short, word for word, and link to the live page.
+No account and no personal data. The app stores the docs pages it reads and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret and different each day) and the number of requests in the current minute. These counts are deleted within two hours. A card report is counted under the same kind of hash without the date, so one reader counts once and cannot report again after midnight, and a live check keeps its hash for the ten-minute wait; for an IPv6 address only the first 64 bits are used. The address itself is never stored. Company names appear as text only; quotes are short, word for word, and link to the live page.
 
 ## Run it locally
 

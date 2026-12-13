@@ -111,7 +111,7 @@ const themes = [
     </main>
     <footer class="site-footer">
       <div class="wrap">
-        <p class="privacy"><strong>Privacy.</strong> No account and no personal data. We store the docs pages we read and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret, and different each day) and the number of requests in the current minute. These counts are deleted within two hours. The address itself is never stored.</p>
+        <p class="privacy"><strong>Privacy.</strong> No account and no personal data. We store the docs pages we read and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret, and different each day) and the number of requests in the current minute. These counts are deleted within two hours. A report that a card is not a clash, and a live check you start, are counted under the same kind of hash without the date, so one reader counts once and the ten-minute wait between checks holds across midnight; those rows are kept with the report or the check. For an IPv6 address only the first 64 bits are used. The address itself is never stored.</p>
         <p>Company names appear as text only. Quotes are short, word for word, and link to the live page.</p>
       </div>
     </footer>
