@@ -135,7 +135,8 @@ if (root) {
         else finish();
       });
       reveal.append(next);
-      next.focus();
+      next.focus({ preventScroll: true });
+      reveal.scrollIntoView({ block: "nearest", behavior: "auto" });
       if (!reduced) animate(reveal, { opacity: [0, 1], y: [8, 0] }, { duration: 0.3 });
     };
     yes.addEventListener("click", () => void pick("clash"));
@@ -169,6 +170,8 @@ if (root) {
     actions.append(share, again, check);
     box.append(strip, actions);
     stage.append(box);
+    // bring the result to the top of the screen, below the sticky header
+    box.scrollIntoView({ block: "start", behavior: "auto" });
   }
 
   if (deck.length > 0) showRound();

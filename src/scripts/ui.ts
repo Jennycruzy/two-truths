@@ -54,3 +54,13 @@ if (!reduced && matchMedia("(hover: hover)").matches) {
     });
   });
 }
+
+// The sticky header's height, so anything scrolled into view stops below it (see scroll-padding in ui.css).
+(() => {
+  const header = document.querySelector<HTMLElement>(".site-header");
+  if (!header) return;
+  const set = () => document.documentElement.style.setProperty("--header-h", `${header.offsetHeight}px`);
+  set();
+  window.addEventListener("resize", set);
+  if ("ResizeObserver" in window) new ResizeObserver(set).observe(header);
+})();

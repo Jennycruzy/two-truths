@@ -3,11 +3,14 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  backdrop-filter: blur(14px) saturate(1.2);
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  /* solid, so nothing shows through either row of the header */
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+
+/* The header's height (set by a small script, with a safe default) keeps every scroll target and anchor out from under it. */
+html { scroll-padding-top: calc(var(--header-h, 124px) + 12px); }
+.g-final, .g-reveal, [data-hud], [data-live-run], [id] { scroll-margin-top: calc(var(--header-h, 124px) + 12px); }
 
 .site-header .wrap {
   display: flex;
