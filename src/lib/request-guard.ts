@@ -5,13 +5,25 @@
 const json = (status: number, error: string) =>
   new Response(JSON.stringify({ ok: false, error }), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
-/** True when the Origin header names this site. */
-export function sameSiteOrigin(request: Request, siteUrl: URL): boolean {
+/** The origins this deploy answers on: the request's own, and the ones Netlify names for the deploy. The Host header is not used. */
+function ownOrigins(siteUrl: URL, env: Record<string, string | undefined>): Set<string> {
+  const out = new Set<string>([siteUrl.origin]);
+  for (const v of [env.URL, env.DEPLOY_PRIME_URL, env.DEPLOY_URL]) {
+    try {
+      if (v) out.add(new URL(v).origin);
+    } catch {
+      /* not an address */
+    }
+  }
+  return out;
+}
+
+/** True when the Origin header is exactly one of this site's own origins: same scheme, host and port. */
+export function sameSiteOrigin(request: Request, siteUrl: URL, env: Record<string, string | undefined> = process.env): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return false;
   try {
-    const o = new URL(origin);
-    return o.origin === siteUrl.origin || o.host === (request.headers.get("host") ?? siteUrl.host);
+    return ownOrigins(siteUrl, env).has(new URL(origin).origin);
   } catch {
     return false;
   }
@@ -20,8 +32,8 @@ export function sameSiteOrigin(request: Request, siteUrl: URL): boolean {
 export const isJson = (request: Request): boolean => /^application\/json\s*(;|$)/i.test(request.headers.get("content-type") ?? "");
 
 /** A response that turns the request away, or null when it may go on. `needJson` is false for a route that also takes a form post. */
-export function guardPost(request: Request, siteUrl: URL, needJson = true): Response | null {
-  if (!sameSiteOrigin(request, siteUrl)) return json(403, "this request must come from a page of this site");
+export function guardPost(request: Request, siteUrl: URL, needJson = true, env: Record<string, string | undefined> = process.env): Response | null {
+  if (!sameSiteOrigin(request, siteUrl, env)) return json(403, "this request must come from a page of this site");
   if (needJson && !isJson(request)) return json(415, "send the request as application/json");
   return null;
 }

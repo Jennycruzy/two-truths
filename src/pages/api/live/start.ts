@@ -16,7 +16,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress }) => {
   if (!body || typeof body.url !== "string") return json(400, { ok: false, error: "paste the address of a docs site" });
   try {
     const db = openDb();
-    const r = await startCheck(db, { input: body.url, bucket: callerBucket("live", clientAddress) });
+    const r = await startCheck(db, { input: body.url, bucket: callerBucket("live", clientAddress, Date.now, process.env.RATE_SALT, { stable: true }) });
     if (r.kind === "saved") return json(200, { ok: true, saved: true, domain: r.domain, edition: `/app/site/${r.domain}` });
     if (r.kind === "refused") {
       const status = r.reason === "invalid" ? 400 : r.reason === "busy" ? 503 : 429;

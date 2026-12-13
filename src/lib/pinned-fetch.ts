@@ -28,6 +28,23 @@ export function safeLookup(
 
 const agent = new Agent({ connect: { lookup: (h: string, o: never, cb: Callback) => safeLookup(h, o, cb) } as never });
 
-/** Same call as fetch; every connection it opens goes through safeLookup. */
-export const pinnedFetch = ((input: unknown, init?: Record<string, unknown>) => undiciFetch(input as never, { ...init, dispatcher: agent } as never)) as unknown as typeof fetch;
+/** Node never calls the lookup for an address written as numbers, so a private IP literal is refused here, before anything connects. */
+export function literalRefusal(input: unknown): string | null {
+  let host: string;
+  try {
+    host = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : (input as { url: string }).url).hostname;
+  } catch {
+    return null;
+  }
+  const bare = host.replace(/^\[|\]$/g, "");
+  const literal = /^\d{1,3}(\.\d{1,3}){3}$/.test(bare) || bare.includes(":");
+  return literal && isPrivateAddress(bare) ? "private address" : null;
+}
+
+/** Same call as fetch; every connection it opens goes through safeLookup, and a private IP literal is refused outright. */
+export const pinnedFetch = (async (input: unknown, init?: Record<string, unknown>) => {
+  const why = literalRefusal(input);
+  if (why) throw new Error(why);
+  return undiciFetch(input as never, { ...init, dispatcher: agent } as never);
+}) as unknown as typeof fetch;
 (pinnedFetch as unknown as { checksDns: boolean }).checksDns = true;

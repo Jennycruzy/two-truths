@@ -4,7 +4,7 @@ interface Side { title: string; url: string; before: string; hit: string; after:
 interface Round { id: number; site: string; question: string; a: Side; b: Side }
 interface Answer {
   ok: boolean; correct: boolean; truth: "clash" | "not_clash"; headline: string; explanation: string;
-  sides: { title: string; url: string; value: string }[]; stats: { plays: number; spotted: number; percent: number | null }; handChecked: boolean; error?: string;
+  sides: { title: string; url: string; value: string }[]; stats: { plays: number; spotted: number; percent: number | null }; handChecked: boolean; error?: string; withdrawn?: boolean;
 }
 
 const root = document.querySelector<HTMLElement>("[data-game]");
@@ -80,6 +80,23 @@ if (root) {
       try {
         const res = await fetch("/api/play/answer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clash: r.id, pick: choice }) });
         a = (await res.json()) as Answer;
+        if (a.withdrawn) {
+          // the round was taken out after this deck was dealt: say so, do not score it, and move on
+          reveal.hidden = false;
+          reveal.textContent = "";
+          reveal.className = "g-reveal";
+          reveal.append(el("p", "g-why", a.error ?? "This round was withdrawn."));
+          const skip = el("button", "btn btn-primary", at + 1 < deck.length ? "Next round" : "See my result");
+          skip.type = "button";
+          skip.addEventListener("click", () => {
+            deck.splice(at, 1);
+            if (at < deck.length) showRound();
+            else finish();
+          });
+          reveal.append(skip);
+          skip.focus();
+          return;
+        }
         if (!a.ok) throw new Error(a.error ?? "no answer");
       } catch {
         reveal.hidden = false;

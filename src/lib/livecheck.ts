@@ -91,7 +91,9 @@ export async function addSpend(db: Db, credits: number, now: () => number = Date
 
 /**
  * Closes checks that were queued or running for more than STALE_MINUTES (the background function stopped, or never started) and
- * removes the site rows they made that were never published, so a stopped check cannot lock its domain. Returns how many it closed.
+ * removes the unpublished site rows of those checks. It also removes any other unpublished site (not part of an import)
+ * that has no queued or running check and no check that ended in the last STALE_MINUTES: a check that failed can leave its half-read
+ * site behind when its own clean-up fails, and that row would refuse the domain for good ("being updated right now").
  */
 export async function sweepStaleChecks(db: Db, now: () => number = Date.now): Promise<{ closed: number; sitesRemoved: number }> {
   const cutoff = new Date(now() - STALE_MINUTES * 60_000).toISOString();
@@ -103,7 +105,11 @@ export async function sweepStaleChecks(db: Db, now: () => number = Date.now): Pr
       DELETE FROM sites WHERE id IN (SELECT site_id FROM s WHERE site_id IS NOT NULL) AND published_at IS NULL AND import_batch IS NULL RETURNING id
     )
     SELECT (SELECT count(*) FROM s)::int AS closed, (SELECT count(*) FROM d)::int AS removed`;
-  return { closed: r?.closed ?? 0, sitesRemoved: r?.removed ?? 0 };
+  const orphans = await db.sql<{ id: number }>`
+    DELETE FROM sites st WHERE st.published_at IS NULL AND st.import_batch IS NULL
+      AND NOT EXISTS (SELECT 1 FROM live_checks lc WHERE lc.domain = st.domain AND (lc.status IN ('queued', 'running') OR COALESCE(lc.finished_at, lc.created_at) > ${cutoff}::timestamptz))
+    RETURNING st.id`;
+  return { closed: r?.closed ?? 0, sitesRemoved: (r?.removed ?? 0) + orphans.length };
 }
 
 export type StartResult =
