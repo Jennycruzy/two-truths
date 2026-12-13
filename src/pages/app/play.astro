@@ -3,12 +3,12 @@ import Base from "../../layouts/Base.astro";
 import "../../styles/landing.css";
 import { openDb } from "../../lib/db";
 import { loadLandingCard } from "../../lib/landing";
-import { DEFAULT_ROUNDS, eligibleRounds, pickDeck, type GameRound } from "../../lib/game";
+import { cachedRounds, DEFAULT_ROUNDS, pickDeck, type GameRound } from "../../lib/game";
 
 let deck: GameRound[] = [];
 try {
   const db = openDb();
-  const rounds = await eligibleRounds(db);
+  const rounds = await cachedRounds(db);
   // The landing page shows one clash up front; the first round is never that one, so Play does not start with an answer already given.
   const card = await loadLandingCard(db).catch(() => null);
   const shown = new Set([card?.a.url, card?.b.url].filter(Boolean) as string[]);

@@ -1048,3 +1048,7 @@ table.tracker td, table.tracker th { white-space: normal; }
 .fix-opts a { overflow-wrap: anywhere; }
 
 .columns { margin: 6px 0 0; font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+
+.g-other { color: var(--accent); font-weight: 600; }
+
+.tag-live { display: block; margin-top: 2px; font-size: 0.78rem; color: var(--muted); }

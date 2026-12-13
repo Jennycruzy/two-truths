@@ -9,6 +9,8 @@ async function seed(reds: number, greys: number, o: { greyAgreeing?: number; dom
   const d = await testDb();
   const domain = o.domain ?? "t.test";
   const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url, published_at) VALUES (${domain}, 'llms', ${"https://" + domain}, NOW()) RETURNING id`;
+  // a census edition: every card of it is reviewed, so it may be dealt
+  await d.sql`INSERT INTO scans (site_id, kind, ended, pages_read, pages_skipped, facts, reds, greys, credits_used) VALUES (${site.id}, 'census', NOW(), 1, 0, 1, 0, 0, 0)`;
   const ids: { id: number; kind: string }[] = [];
   const total = reds + greys;
   for (let i = 0; i < total; i++) {

@@ -5,6 +5,7 @@ import type { Db } from "./db.ts";
 import { listClashes, type ClashView } from "./store.ts";
 import { groupReds, isSolidRed, plainTitle, sideLine, valueText } from "./clash-view.ts";
 import { splitAtValue } from "./quote-view.ts";
+import { cachedJson } from "./cache.ts";
 
 export type Truth = "clash" | "not_clash";
 
@@ -48,9 +49,15 @@ function sideOf(c: ClashView, which: "a" | "b"): RoundSide {
 
 const lineLength = (c: ClashView) => Math.max(sideLine(c.a).line.length, sideLine(c.b).line.length);
 
-function toEligible(c: ClashView, site: string): Eligible | null {
+/**
+ * A round is dealt only from a card somebody reviewed: any card of a census site (the editions that were read in full and checked), or
+ * a card of another site that a person marked checked by hand or ruled not a clash. A live-check card that nobody has reviewed is never used.
+ */
+export const isReviewed = (c: Pick<ClashView, "handChecked" | "checkedNotClash">, censusSite: boolean): boolean => censusSite || c.handChecked || c.checkedNotClash;
+
+function toEligible(c: ClashView, site: string, censusSite: boolean): Eligible | null {
   const truth: Truth | null = isSolidRed(c) ? "clash" : isStrongGrey(c) ? "not_clash" : null;
-  if (!truth || lineLength(c) > MAX_LINE) return null;
+  if (!truth || lineLength(c) > MAX_LINE || !isReviewed(c, censusSite)) return null;
   // a card whose two sides show the same words says nothing to compare
   if (sideLine(c.a).line.trim() === sideLine(c.b).line.trim()) return null;
   return { truth, view: c, round: { id: c.id, site, question: plainTitle(c), a: sideOf(c, "a"), b: sideOf(c, "b") } };
@@ -58,18 +65,26 @@ function toEligible(c: ClashView, site: string): Eligible | null {
 
 /** Every round the game can deal, from all published sites. */
 export async function eligibleRounds(db: Db): Promise<Eligible[]> {
-  const sites = await db.sql<{ id: number; domain: string }>`SELECT id, domain FROM sites WHERE published_at IS NOT NULL ORDER BY id`;
+  const sites = await db.sql<{ id: number; domain: string; census: boolean }>`
+    SELECT s.id, s.domain, EXISTS (SELECT 1 FROM scans sc WHERE sc.site_id = s.id AND sc.kind = 'census' AND sc.import_batch IS NULL) AS census
+    FROM sites s WHERE s.published_at IS NOT NULL AND s.import_batch IS NULL ORDER BY s.id`;
   const out: Eligible[] = [];
   for (const s of sites) {
     const all = await listClashes(db, s.id);
     const reds = groupReds(all.filter(isSolidRed)).map((g) => g.lead);
     for (const c of [...reds, ...all.filter((c) => c.verdict === "grey")]) {
-      const e = toEligible(c, s.domain);
+      const e = toEligible(c, s.domain, s.census);
       if (e) out.push(e);
     }
   }
   return out;
 }
+
+export const ROUNDS_CACHE_MS = 5 * 60_000;
+
+/** The rounds the game can deal, kept for five minutes so a page load does not read every site's cards. */
+export const cachedRounds = async (db: Db, now: () => number = Date.now): Promise<{ round: GameRound; truth: Truth }[]> =>
+  cachedJson(db, "game-rounds", ROUNDS_CACHE_MS, async () => (await eligibleRounds(db)).map((e) => ({ round: e.round, truth: e.truth })), { now, timeoutMs: 8000 });
 
 const shuffle = <T>(xs: T[], rng: () => number): T[] => {
   const a = [...xs];
@@ -84,7 +99,7 @@ const shuffle = <T>(xs: T[], rng: () => number): T[] => {
  * A deck of `n` rounds (5 to 10, or fewer when fewer exist): about half clashes and half cards that are not, in a random order.
  * The first round is never one that `avoidFirst` names, so a page that shows a clash up front does not give away round one.
  */
-export function pickDeck(rounds: Eligible[], n: number, rng: () => number = Math.random, avoidFirst: (r: GameRound) => boolean = () => false): GameRound[] {
+export function pickDeck(rounds: { round: GameRound; truth: Truth }[], n: number, rng: () => number = Math.random, avoidFirst: (r: GameRound) => boolean = () => false): GameRound[] {
   const want = Math.max(MIN_ROUNDS, Math.min(MAX_ROUNDS, Math.floor(n) || DEFAULT_ROUNDS));
   const reds = shuffle(rounds.filter((r) => r.truth === "clash"), rng);
   const greys = shuffle(rounds.filter((r) => r.truth === "not_clash"), rng);
@@ -126,12 +141,12 @@ export interface Answer {
 /** Stores one play (no personal data: the card, the pick and whether it was right) and returns the answer. Null for a card that is not in the game. */
 export async function answerRound(db: Db, clashId: number, pick: string): Promise<Answer | null> {
   if (pick !== "clash" && pick !== "not_clash") return null;
-  const [row] = await db.sql<{ site_id: number; domain: string }>`
-    SELECT pr.site_id, s.domain FROM clashes c JOIN pairs pr ON pr.id = c.pair_id JOIN sites s ON s.id = pr.site_id
+  const [row] = await db.sql<{ site_id: number; domain: string; census: boolean }>`
+    SELECT pr.site_id, s.domain, EXISTS (SELECT 1 FROM scans sc WHERE sc.site_id = s.id AND sc.kind = 'census' AND sc.import_batch IS NULL) AS census FROM clashes c JOIN pairs pr ON pr.id = c.pair_id JOIN sites s ON s.id = pr.site_id
     WHERE c.id = ${clashId} AND c.import_batch IS NULL AND pr.import_batch IS NULL AND s.published_at IS NOT NULL`;
   if (!row) return null;
   const [view] = await listClashes(db, row.site_id, { offset: 0, limit: 1, id: clashId });
-  const e = view ? toEligible(view, row.domain) : null;
+  const e = view ? toEligible(view, row.domain, row.census) : null;
   if (!e) return null;
   const correct = pick === e.truth;
   await db.sql`INSERT INTO plays (clash_id, picked, correct) VALUES (${clashId}, ${pick}, ${correct})`;

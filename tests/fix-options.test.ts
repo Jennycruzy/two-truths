@@ -18,7 +18,7 @@ const rum = {
 describe("which page should change", () => {
   it("gives each page's own line with only its number swapped, so the column and the scope stay", () => {
     const [a, b] = fixOptions(backups);
-    expect(a).toMatchObject({ page: "A", scope: "Free", url: "https://d.test/backup", wording: "Free · On-schedule backup retention: 7 days" });
+    expect(a).toMatchObject({ page: "A", scope: null, url: "https://d.test/backup", wording: "Free · On-schedule backup retention: 7 days" });
     expect(b).toMatchObject({ page: "B", scope: "Free plan", wording: "3 databases, 20 active branches, 3-day backup retention" });
   });
 
@@ -48,7 +48,7 @@ describe("where the question is shown", () => {
     expect(JSON.stringify(j)).not.toContain("3-day backup retention (most recently");
     const md = clashMarkdown(view, "https://x.test", "d.test", { state: "red, checked by hand" });
     expect(md).toContain("## Which page should change?");
-    expect(md).toContain("- Page A (Free): Free · On-schedule backup retention: 7 days");
+    expect(md).toContain("- Page A: Free · On-schedule backup retention: 7 days");
     expect(md).not.toContain("3-day backup retention (most recently");
   });
 

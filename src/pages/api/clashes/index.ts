@@ -3,7 +3,7 @@ import { openDb } from "../../../lib/db";
 import { listClashes } from "../../../lib/store";
 import { allowRequest, callerBucket } from "../../../lib/ratelimit";
 import { findSite } from "../../../lib/site-lookup";
-import { isSolidRed } from "../../../lib/clash-view";
+import { groupReds } from "../../../lib/clash-view";
 import { clashJson } from "../../../lib/agent-view";
 import { approvedFixes } from "../../../lib/engagement";
 
@@ -24,11 +24,15 @@ export const GET: APIRoute = async ({ url, clientAddress }) => {
     const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0) || 0);
     const limit = Math.min(PAGE_MAX, Math.max(1, Number(url.searchParams.get("limit") ?? PAGE_MAX) || PAGE_MAX));
     const all = url.searchParams.get("all") === "1";
-    const shown = (await listClashes(db, site.id)).filter((c) => all || isSolidRed(c));
+    // red cards are grouped the way the page groups them (cards that share one fact are one card), so the total is the page's red card count
+    const everything = await listClashes(db, site.id);
+    const groups = groupReds(everything);
+    const shown = [...groups.map((g) => g.lead), ...(all ? everything.filter((c) => c.verdict === "grey") : [])];
+    const sharing = new Map(groups.map((g) => [g.lead.id, g.members.map((m) => m.id)]));
     const page = shown.slice(offset, offset + limit);
     const clashes = [];
-    for (const c of page) clashes.push(clashJson(c, url.origin, site.domain, await approvedFixes(db, c.id)));
-    return new Response(JSON.stringify({ site: site.domain, scope: all ? "all red and grey cards" : "red cards checked by hand or agreed by 3 of 3 models", total: shown.length, offset, limit, next: offset + limit < shown.length ? offset + limit : null, clashes }, null, 2), { headers });
+    for (const c of page) clashes.push({ ...clashJson(c, url.origin, site.domain, await approvedFixes(db, c.id)), sameCardAs: sharing.get(c.id) ?? [c.id] });
+    return new Response(JSON.stringify({ site: site.domain, scope: all ? "red cards (as the check page groups them) and grey cards" : "red cards, as the check page groups them: cards that share one fact are one card", total: shown.length, offset, limit, next: offset + limit < shown.length ? offset + limit : null, clashes }, null, 2), { headers });
   } catch (err) {
     console.error("clashes failed", err);
     return fail(500, "the cards could not be read right now");

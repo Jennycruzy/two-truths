@@ -29,7 +29,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
   <section class="page-head wrap">
     <p class="eyebrow">Census</p>
     <h1>Every site read, and what came back.</h1>
-    <p class="lede">Each row is a docs site the engine has read in full. Pages it could not read are counted with the reason, never skipped quietly.</p>
+    <p class="lede">Each row is a docs site the engine has read. A census site is read in full; a live check, which a visitor starts from the check page, reads the 30 pages most likely to state limits and prices, and says so on its row. Pages it could not read are counted with the reason, never skipped quietly.</p>
   </section>
   <section class="wrap" style="padding-bottom: 80px">
     {sites.length > 0 ? (
@@ -43,19 +43,21 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                 <th class="num">Read</th>
                 <th class="num">Not read</th>
                 <th class="num">Facts</th>
-                <th class="num">Red cards, checked by hand</th>
+                <th class="num">Red cards</th>
+                <th class="num">Red cards checked by hand</th>
                 <th class="num">Pairs with different numbers</th>
               </tr>
             </thead>
             <tbody>
               {sites.map((s) => (
                 <tr>
-                  <td data-label="Site"><span class="mono">{s.domain}</span></td>
+                  <td data-label="Site"><span class="mono">{s.domain}</span>{s.edition === "live" && <span class="tag-live">{n(s.read)} pages, live check</span>}</td>
                   <td class="num" data-label="Pages listed">{n(s.listed)}</td>
                   <td class="num" data-label="Read">{n(s.read)}</td>
                   <td class="num" data-label="Not read">{n(s.notRead)}</td>
                   <td class="num" data-label="Facts">{n(s.facts)}</td>
-                  <td class="num" data-label="Red cards, checked by hand">{n(s.cards.red)}, {n(s.cards.redCheckedByHand)}</td>
+                  <td class="num" data-label="Red cards">{n(s.cards.red)}</td>
+                  <td class="num" data-label="Red cards checked by hand">{n(s.cards.redCheckedByHand)}</td>
                   <td class="num" data-label="Pairs with different numbers">{n(s.pairs.strict + s.pairs.loose + s.pairs.candidate)}</td>
                 </tr>
               ))}
@@ -74,7 +76,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
         ))}
       </div>
     ) : (
-      <div class="card panel"><p class="lede">No site has been read in full yet.</p></div>
+      <div class="card panel"><p class="lede">No site has been read yet.</p></div>
     )}
   </section>
 </Base>

@@ -179,7 +179,10 @@ export function fixOptions(c: Pick<ClashView, "a" | "b">): FixOption[] {
       if (m) after = after.slice(m[0].length);
       replacement = valueText(other);
     }
-    out.push({ page, title: mine.title ?? "Page", url: mine.url, scope: mine.scope, wording: `${q.before}${replacement}${after}` });
+    const wording = `${q.before}${replacement}${after}`;
+    // the scope is shown beside the wording only when the wording does not already carry it ("Free · Retention: 7 days" needs no "Free" next to it)
+    const carries = !!mine.scope && fold(wording).includes(fold(mine.scope.replace(/\s+plan$/i, "")));
+    out.push({ page, title: mine.title ?? "Page", url: mine.url, scope: carries ? null : mine.scope, wording });
   }
   return out;
 }

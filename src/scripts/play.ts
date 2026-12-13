@@ -56,7 +56,9 @@ if (root) {
     drawHud();
     stage.textContent = "";
     const q = el("p", "g-question");
-    q.append(el("span", "mono g-site", r.site), document.createTextNode(` · ${r.question}`));
+    // a round from any site other than Netlify's says so, in words
+    const own = r.site === "docs.netlify.com";
+    q.append(el("span", own ? "mono g-site" : "mono g-site g-other", own ? r.site : `From ${r.site}, not Netlify`), document.createTextNode(` · ${r.question}`));
     const pair = el("div", "g-pair");
     const cards = [quote(r.a, "A"), quote(r.b, "B")];
     pair.append(...cards);

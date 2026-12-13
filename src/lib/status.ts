@@ -10,6 +10,8 @@ import { siteFigures, siteFunnel, totalFigures, type Figure, type SiteCards, typ
 export interface SiteStatus {
   domain: string;
   source: string;
+  /** "census": read in full for the census. "live": a capped live check a visitor started (up to 30 pages). */
+  edition: "census" | "live";
   listed: number;
   read: number;
   notRead: number;
@@ -73,13 +75,15 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
       FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${s.id} AND c.import_batch IS NULL AND pr.import_batch IS NULL`;
     const usage = await store.juryUsage(db, s.id);
     const juryUsd = sumCostUsd(usage).usd;
+    const [ce] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM scans WHERE site_id = ${s.id} AND kind = 'census' AND import_batch IS NULL`;
+    const isCensus = ce.n > 0;
     const clashes = await store.listClashes(db, s.id);
     const groups = groupReds(clashes);
     const checked = groups.filter((g) => g.members.every((m) => m.handChecked)).length;
     const cards: SiteCards = { red: groups.length, redCheckedByHand: checked, redNotYetChecked: groups.length - checked, grey: clashes.filter((c) => c.verdict === "grey").length };
     const pairs = { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording };
     out.push({
-      domain: s.domain, source: s.source, ...summary, facts: f.n, pairs, cards,
+      domain: s.domain, source: s.source, edition: isCensus ? "census" : "live", ...summary, facts: f.n, pairs, cards,
       figures: siteFigures({ listed: summary.listed, read: summary.read, notRead: summary.notRead, snippets: summary.snippets, facts: f.n, pairs, cards }),
       funnel: siteFunnel({ facts: f.n, pairsDifferent: pairs.strict + pairs.loose + pairs.candidate, redPairs: j.reds, cards }),
       jury: j.reds + j.greys > 0 ? { redPairs: j.reds, strongRedPairs: j.strong, greyPairs: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,

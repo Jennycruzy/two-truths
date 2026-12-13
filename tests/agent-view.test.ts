@@ -79,7 +79,7 @@ describe("cards for agents", () => {
     expect(api).toContain("allowRequest(db, callerBucket(\"clashes\"");
     expect(api).toContain("PAGE_MAX = 100");
     expect(api).toContain("findSite");
-    expect(api).toContain("isSolidRed");
+    expect(api).toContain("groupReds");
     expect(readFileSync("src/pages/app/site/[domain]/clash/[id].md.ts", "utf8")).toContain("findSite");
   });
 });
