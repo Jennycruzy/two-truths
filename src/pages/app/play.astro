@@ -21,11 +21,11 @@ try {
 const deckJson = JSON.stringify(deck).replace(/</g, "\\u003c");
 Astro.response.headers.set("Cache-Control", "no-store");
 ---
-<Base title="Play" current="play" description="Netlify's docs, 2026 in review: two pages, two answers. Eight rounds: is it a clash or not?">
+<Base title="Play" current="play" description="Docs in 2026: two pages, two answers. Eight rounds: is it a clash or not?">
   <section class="page-head wrap">
     <p class="eyebrow">Play</p>
-    <h1>Netlify's docs, 2026 in review: two pages, two answers.</h1>
-    <p class="lede">Each round shows two quotes from one company's docs. Decide: do the pages give two different answers to the same question, or are they about different things? Every round is a real pair from the saved editions, checked by hand or by three models.</p>
+    <h1>Docs in 2026: two pages, two answers.</h1>
+    <p class="lede">Each round shows two quotes from one company's docs; the rounds come from several companies' docs sites. Decide: do the pages give two different answers to the same question, or are they about different things? Every round is a real pair from the saved editions, checked by hand or by three models.</p>
   </section>
   <section class="wrap" style="padding-bottom: 80px">
     {deck.length > 0 ? (

@@ -123,7 +123,7 @@ describe("an answer", () => {
     expect(b).toMatchObject({ correct: false, truth: "not_clash", headline: "Not a clash" });
     expect(b!.explanation).toContain("Different plans.");
     for (let i = 0; i < MIN_PLAYS_FOR_PERCENT; i++) await answerRound(d, red, i < 3 ? "clash" : "not_clash");
-    expect(await playStats(d, red)).toEqual({ plays: 6, spotted: 4, percent: 67 });
+    expect(await playStats(d, red)).toEqual({ plays: 21, spotted: 4, percent: 19 });
     expect((await d.sql`SELECT picked, correct FROM plays WHERE clash_id = ${grey}`)).toEqual([{ picked: "clash", correct: false }]);
     await d.close();
   }, 60000);
@@ -142,7 +142,7 @@ describe("an answer", () => {
 describe("the page and route", () => {
   it("the play page frames the game, never opens on the landing clash, and the answer route is limited", () => {
     const page = readFileSync("src/pages/app/play.astro", "utf8");
-    expect(page).toContain("Netlify's docs, 2026 in review: two pages, two answers.");
+    expect(page).toContain("Docs in 2026: two pages, two answers.");
     expect(page).toContain("loadLandingCard");
     expect(page).toContain("pickDeck");
     expect(readFileSync("src/pages/api/play/answer.ts", "utf8")).toContain("allowRequest");

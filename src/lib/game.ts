@@ -11,6 +11,8 @@ export type Truth = "clash" | "not_clash";
 
 export interface RoundSide {
   title: string;
+  /** What a player needs beside the quote: the plan, region or model it is about, and the table column it sits in. */
+  context: string;
   url: string;
   before: string;
   hit: string;
@@ -40,11 +42,57 @@ export const DEFAULT_ROUNDS = 8;
 export const isStrongGrey = (c: Pick<ClashView, "verdict" | "checkedNotClash" | "voted" | "agreeing">): boolean =>
   c.checkedNotClash || (c.verdict === "grey" && c.voted >= 3 && c.agreeing === 0);
 
+/** Markdown escapes that survive in a stored quote ("\\$5", "1\\.5") are shown as the characters they stand for. */
+export const unescapeMd = (t: string): string => t.replace(/\\([\\`*_{}\[\]()#+\-.!$|<>~])/g, "$1");
+
+const LOCALE_PATH = /^\/(?:ja|zh|zh-cn|zh-tw|zh-hans|zh-hant|ko|fr|de|es|pt|pt-br|ru|it|tr|id|vi|ar|hi|pl|nl|th|sv|uk|cs|he|fa)(?:\/|$)/i;
+/** A page in another language than English: a locale folder in its address, or a quote written mostly in other scripts. */
+export function isTranslated(url: string, quote: string): boolean {
+  try {
+    if (LOCALE_PATH.test(new URL(url).pathname)) return true;
+  } catch {
+    /* an address that does not parse is judged by its quote */
+  }
+  const letters = quote.match(/\p{L}/gu) ?? [];
+  if (letters.length < 12) return false;
+  const latin = quote.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  if (latin / letters.length < 0.6) return true;
+  // Latin script in a language that is not English: three or more common words of another language and none of English
+  const words = quote.toLowerCase().match(/[a-zàâçéèêëîïôûùüÿñáíóúãõäöß]+/g) ?? [];
+  const other = words.filter((w) => ["der", "die", "das", "und", "nicht", "pour", "les", "des", "une", "est", "avec", "para", "los", "las", "una", "por", "que", "con", "não", "uma", "dei", "della", "gli", "och", "att", "het", "een"].includes(w)).length;
+  const english = words.filter((w) => ["the", "and", "is", "are", "of", "to", "for", "with", "per", "on", "in", "you", "your"].includes(w)).length;
+  return other >= 3 && english === 0;
+}
+
+const isRow = (quote: string) => quote.split(" | ").length >= 3;
+
+/** Two different rows of one table (two models, two regions, two tiers): they differ because they are different things, so they are never dealt. */
+export const fromDifferentRows = (c: Pick<ClashView, "a" | "b">): boolean =>
+  c.a.url === c.b.url && isRow(c.a.quote) && isRow(c.b.quote) && c.a.quote.trim() !== c.b.quote.trim();
+
+function contextOf(s: ClashView["a"]): string {
+  const one = sideLine(s);
+  const parts: string[] = [];
+  if (s.scope) parts.push(s.scope);
+  if (one.columns) parts.push(`table: ${one.columns}`);
+  return unescapeMd(parts.join(" · "));
+}
+
 function sideOf(c: ClashView, which: "a" | "b"): RoundSide {
   const s = c[which];
   const one = sideLine(s);
   const q = splitAtValue(one.line, s.value);
-  return { title: s.title ?? "Page", url: s.url, before: q.before, hit: q.hit ?? "", after: q.after };
+  return { title: s.title?.trim() || shortPage(s.url), context: contextOf(s), url: s.url, before: unescapeMd(q.before), hit: unescapeMd(q.hit ?? ""), after: unescapeMd(q.after) };
+}
+
+/** A page's name when it has no title: the last words of its address. */
+function shortPage(url: string): string {
+  try {
+    const last = new URL(url).pathname.split("/").filter(Boolean).pop() ?? new URL(url).hostname;
+    return last.replace(/[-_]+/g, " ").replace(/\.\w+$/, "");
+  } catch {
+    return url;
+  }
 }
 
 const lineLength = (c: ClashView) => Math.max(sideLine(c.a).line.length, sideLine(c.b).line.length);
@@ -60,6 +108,7 @@ export const isReviewed = (c: Pick<ClashView, "handChecked" | "checkedNotClash" 
 function toEligible(c: ClashView, site: string, censusSite: boolean): Eligible | null {
   const truth: Truth | null = isSolidRed(c) ? "clash" : isStrongGrey(c) ? "not_clash" : null;
   if (!truth || lineLength(c) > MAX_LINE || !isReviewed(c, censusSite)) return null;
+  if (fromDifferentRows(c) || isTranslated(c.a.url, c.a.quote) || isTranslated(c.b.url, c.b.quote)) return null;
   // a card whose two sides show the same words says nothing to compare
   if (sideLine(c.a).line.trim() === sideLine(c.b).line.trim()) return null;
   return { truth, view: c, round: { id: c.id, site, question: plainTitle(c), a: sideOf(c, "a"), b: sideOf(c, "b") } };
@@ -123,7 +172,8 @@ export interface PlayStats {
   percent: number | null;
 }
 
-export const MIN_PLAYS_FOR_PERCENT = 5;
+/** Below this many plays a round shows no play count and no percentage. */
+export const MIN_PLAYS_FOR_PERCENT = 20;
 
 export async function playStats(db: Db, clashId: number): Promise<PlayStats> {
   const [r] = await db.sql<{ plays: number; right: number }>`SELECT count(*)::int AS plays, (count(*) FILTER (WHERE correct))::int AS right FROM plays WHERE clash_id = ${clashId}`;
@@ -138,6 +188,26 @@ export interface Answer {
   sides: { title: string; url: string; value: string }[];
   stats: PlayStats;
   handChecked: boolean;
+  /** The card this round was dealt from, so a result screen can link to it. */
+  card: string;
+  site: string;
+}
+
+const sentence = (t: string) => t.trim().replace(/[\s.]*$/, ".");
+
+/**
+ * The explanation of a round, written from the card's own reason. A clash says what each page says. A card that is not a clash gives
+ * the reason it was ruled out (a person's note, the rule's note or the first model's reason); with none, it names what differs
+ * between the two sides. It never adds a fixed sentence that could contradict the reason.
+ */
+export function explain(truth: Truth, c: ClashView): string {
+  if (truth === "clash") {
+    return `Both pages are live. One says ${valueText(c.a)} and the other says ${valueText(c.b)}, about the same thing. ${c.handChecked ? "A person checked both pages by hand." : "All three models agreed it is the same fact."}`;
+  }
+  const reason = c.checkedNotClash ? c.checkNote : c.greyNote ?? c.votes.find((v) => !v.sameFact && v.reason)?.reason ?? c.votes.find((v) => v.reason)?.reason ?? null;
+  if (reason) return sentence(unescapeMd(reason));
+  if (c.a.scope && c.b.scope && c.a.scope !== c.b.scope) return `Page A is about ${c.a.scope} and page B about ${c.b.scope}, so ${valueText(c.a)} and ${valueText(c.b)} answer different questions.`;
+  return `${valueText(c.a)} and ${valueText(c.b)} describe different things.`;
 }
 
 /** Stores one play (no personal data: the card, the pick and whether it was right) and returns the answer. Null for a card that is not in the game. */
@@ -154,10 +224,7 @@ export async function answerRound(db: Db, clashId: number, pick: string): Promis
   await db.sql`INSERT INTO plays (clash_id, picked, correct) VALUES (${clashId}, ${pick}, ${correct})`;
   const c = e.view;
   const reason = c.checkedNotClash ? c.checkNote : c.greyNote ?? c.votes.find((v) => v.reason)?.reason ?? null;
-  const explanation =
-    e.truth === "clash"
-      ? `Both pages are live. One says ${valueText(c.a)} and the other says ${valueText(c.b)}, about the same thing. ${c.handChecked ? "A person checked both pages by hand." : "All three models agreed it is the same fact."}`
-      : `${reason ? `${reason.replace(/\.?$/, ".")} ` : ""}The numbers differ (${valueText(c.a)} and ${valueText(c.b)}), but the pages are not answering the same question.`.trim();
+  const explanation = explain(e.truth, c);
   return {
     correct,
     truth: e.truth,
@@ -166,5 +233,7 @@ export async function answerRound(db: Db, clashId: number, pick: string): Promis
     sides: [c.a, c.b].map((s) => ({ title: s.title ?? "Page", url: s.url, value: valueText(s) })),
     stats: await playStats(db, clashId),
     handChecked: c.handChecked || c.checkedNotClash,
+    card: `/app/site/${row.domain}/clash/${clashId}`,
+    site: row.domain,
   };
 }

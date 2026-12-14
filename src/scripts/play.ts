@@ -1,10 +1,10 @@
 import { animate, stagger } from "motion";
 
-interface Side { title: string; url: string; before: string; hit: string; after: string }
+interface Side { title: string; context: string; url: string; before: string; hit: string; after: string }
 interface Round { id: number; site: string; question: string; a: Side; b: Side }
 interface Answer {
   ok: boolean; correct: boolean; truth: "clash" | "not_clash"; headline: string; explanation: string;
-  sides: { title: string; url: string; value: string }[]; stats: { plays: number; spotted: number; percent: number | null }; handChecked: boolean; error?: string; withdrawn?: boolean;
+  sides: { title: string; url: string; value: string }[]; stats: { plays: number; spotted: number; percent: number | null }; handChecked: boolean; card: string; site: string; error?: string; withdrawn?: boolean;
 }
 
 const root = document.querySelector<HTMLElement>("[data-game]");
@@ -19,6 +19,7 @@ if (root) {
   let streak = 0;
   let best = 0;
   const marks: boolean[] = [];
+  const played: { round: Round; picked: "clash" | "not_clash"; answer: Answer }[] = [];
 
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") => {
     const e = document.createElement(tag);
@@ -48,6 +49,14 @@ if (root) {
     if (side.hit) q.append(el("mark", "hl", side.hit));
     q.append(document.createTextNode(side.after));
     f.append(q);
+    // what a player needs to answer: the page, and the plan, region, model or table column the quote is about
+    const meta = el("figcaption", "g-meta");
+    const page = el("a", "g-page", side.title);
+    page.href = side.url;
+    page.rel = "noopener";
+    meta.append(page);
+    if (side.context) meta.append(el("span", "g-context", side.context));
+    f.append(meta);
     return f;
   }
 
@@ -105,6 +114,7 @@ if (root) {
         return;
       }
       marks.push(a.correct);
+      played.push({ round: r, picked: choice, answer: a });
       if (a.correct) {
         score++;
         streak++;
@@ -126,7 +136,10 @@ if (root) {
         src.append(li);
       });
       reveal.append(src);
-      reveal.append(el("p", "g-stat mono", a.stats.percent === null ? "Be among the first to play this one." : `${a.stats.percent}% of players spotted this one (${a.stats.plays.toLocaleString("en-US")} plays).`));
+      if (a.stats.percent !== null) reveal.append(el("p", "g-stat mono", `${a.stats.percent}% of players spotted this one (${a.stats.plays.toLocaleString("en-US")} plays).`));
+      const open = el("a", "g-cardlink", "Open this card");
+      open.href = a.card;
+      reveal.append(open);
       const next = el("button", "btn btn-primary", at + 1 < deck.length ? "Next round" : "See my result");
       next.type = "button";
       next.addEventListener("click", () => {
@@ -149,7 +162,26 @@ if (root) {
     const verdict = score === deck.length ? "A perfect read." : score >= Math.ceil(deck.length * 0.7) ? "You read docs like an agent that checks." : score >= Math.ceil(deck.length / 2) ? "Better than a coin toss." : "Docs are hard to read. That is the point.";
     const box = el("div", "g-final");
     box.append(el("p", "eyebrow", "Your result"), el("h2", "g-score", `${score} of ${deck.length}`), el("p", "lede", `${verdict} Best streak: ${best}.`));
-    const text = `Netlify's docs, 2026 in review: two pages, two answers. I got ${score} of ${deck.length} (best streak ${best}). ${location.origin}/app/play`;
+    const text = `Docs in 2026: two pages, two answers. I got ${score} of ${deck.length} (best streak ${best}). ${location.origin}/app/play`;
+    // what the deck showed, and how players did on these rounds once enough plays are stored
+    const clashes = played.filter((x) => x.answer.truth === "clash").length;
+    const sites = new Set(played.map((x) => x.answer.site)).size;
+    box.append(el("p", "g-deckline", `This deck: ${clashes} real clash${clashes === 1 ? "" : "es"} and ${played.length - clashes} pair${played.length - clashes === 1 ? "" : "s"} that only look like one, from ${sites} docs site${sites === 1 ? "" : "s"}.`));
+    const rated = played.filter((x) => x.answer.stats.percent !== null);
+    if (rated.length === played.length && played.length > 0) {
+      const avg = Math.round(rated.reduce((n, x) => n + (x.answer.stats.percent ?? 0), 0) / rated.length);
+      const mine = Math.round((score / deck.length) * 100);
+      box.append(el("p", "g-deckline mono", `Players get ${avg}% of these rounds right. You got ${mine}%.`));
+    }
+    const list = el("ol", "g-recap");
+    for (const x of played) {
+      const li = el("li", x.answer.correct ? "win" : "miss");
+      const link = el("a", "", x.round.question);
+      link.href = x.answer.card;
+      li.append(link, el("span", "g-recap-pick mono", ` You said ${x.picked === "clash" ? "a clash" : "not a clash"}. Right answer: ${x.answer.truth === "clash" ? "a clash" : "not a clash"}.`));
+      list.append(li);
+    }
+    box.append(list);
     const strip = el("p", "g-share-text mono", text);
     const actions = el("div", "g-actions");
     const share = el("button", "btn btn-primary", "Copy my result");
