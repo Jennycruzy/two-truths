@@ -6,6 +6,7 @@ import { findSite } from "../../../lib/site-lookup";
 import { groupReds } from "../../../lib/clash-view";
 import { clashJson } from "../../../lib/agent-view";
 import { approvedFixes } from "../../../lib/engagement";
+import { cachedEngineStatus } from "../../../lib/status";
 
 const PAGE_MAX = 100;
 const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" };
@@ -30,9 +31,11 @@ export const GET: APIRoute = async ({ url, clientAddress }) => {
     const shown = [...groups.map((g) => g.lead), ...(all ? everything.filter((c) => c.verdict === "grey") : [])];
     const sharing = new Map(groups.map((g) => [g.lead.id, g.members.map((m) => m.id)]));
     const page = shown.slice(offset, offset + limit);
+    // the same figures as the landing strip, the census page and the status JSON: all four read them from the engine status
+    const figures = (await cachedEngineStatus(db).catch(() => null))?.totalFigures ?? [];
     const clashes = [];
     for (const c of page) clashes.push({ ...clashJson(c, url.origin, site.domain, await approvedFixes(db, c.id)), sameCardAs: sharing.get(c.id) ?? [c.id] });
-    return new Response(JSON.stringify({ site: site.domain, scope: all ? "red cards (as the check page groups them) and grey cards" : "red cards, as the check page groups them: cards that share one fact are one card", total: shown.length, offset, limit, next: offset + limit < shown.length ? offset + limit : null, clashes }, null, 2), { headers });
+    return new Response(JSON.stringify({ site: site.domain, scope: all ? "red cards (as the check page groups them) and grey cards" : "red cards, as the check page groups them: cards that share one fact are one card", total: shown.length, figures, offset, limit, next: offset + limit < shown.length ? offset + limit : null, clashes }, null, 2), { headers });
   } catch (err) {
     console.error("clashes failed", err);
     return fail(500, "the cards could not be read right now");

@@ -25,6 +25,8 @@ try {
     clashes = await listClashes(db, site.id);
     ({ scans, notRead } = await siteDesk(db, site.id));
     crawl = await crawlSummary(db, site.id);
+    // a plan read stores only the pages it read; the count of what the docs list is the site's own
+    if (site.readPlan && crawl) crawl = { ...crawl, listed: Math.max(crawl.listed, site.pageCount ?? 0) };
     scan = await lastScan(db, site.id);
     tracked = fixRows(await listTracked(db, site.domain).catch(() => []), site.domain);
   }
@@ -64,6 +66,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
           <dl class="kv">
             <div><dt>last scan</dt><dd>{when ? seenLabel(when) : "never"}</dd></div>
             {crawl && <div><dt>pages listed</dt><dd>{n(crawl.listed)}</dd></div>}
+            {site.readPlan && <div><dt>pages chosen</dt><dd>{site.readPlan}</dd></div>}
             {crawl && <div><dt>pages read</dt><dd>{n(crawl.read)}</dd></div>}
             {crawl && crawl.notRead > 0 && <div><dt>pages not read</dt><dd>{n(crawl.notRead)}</dd></div>}
             <div><dt>red cards</dt><dd class="red-n">{n(groups.length)}</dd></div>
@@ -117,7 +120,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
 
         <div class="card panel" id="pages">
           <h2>Pages read and not read</h2>
-          {crawl && <p class="lede" style="font-size:0.95rem">{n(crawl.read)} of {n(crawl.listed)} listed pages were read{crawl.notRead > 0 ? `; ${n(crawl.notRead)} could not be, and each one is listed with its reason.` : "."}</p>}
+          {crawl && <p class="lede" style="font-size:0.95rem">{n(crawl.read)} of {n(crawl.listed)} listed pages were read{site!.readPlan ? ` (${site!.readPlan})` : ""}{crawl.notRead > 0 ? `; ${n(crawl.notRead)} could not be, and each one is listed with its reason.` : "."}</p>}
           {[...byReason.entries()].map(([code, pages]) => (
             <details class="not-read">
               <summary><span class="mono">{code}</span> <span class="mono count">{pages.length}</span></summary>

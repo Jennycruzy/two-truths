@@ -153,7 +153,9 @@ describe("the census", () => {
     expect(sites.find((s) => s.domain === "docs.netlify.com")!.edition).toBe("census");
     expect(sites.find((s) => s.domain === "small.example.com")!.edition).toBe("live");
     const src = readFileSync("src/pages/app/census.astro", "utf8");
-    expect(src).toContain("pages, live check");
+    expect(src).toContain("pagesLabel(s)");
+    expect(readFileSync("src/lib/census-view.ts", "utf8")).toContain("pages, live check");
+    expect(src).toContain('data-label="Red cards checked by hand"');
     expect(src).not.toContain("}, {n(s.cards.redCheckedByHand)}");
     expect(src).not.toContain("read in full yet");
     expect(src).not.toMatch(/has read in full\./);

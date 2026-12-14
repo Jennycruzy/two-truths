@@ -101,7 +101,7 @@ describe("the numbers on a page and in the JSON", () => {
     expect(check).toContain("Grey means different numbers, but not the same fact");
     const census = readFileSync("src/pages/app/census.astro", "utf8");
     expect(census).toContain("Red cards checked by hand");
-    expect(census).toContain("pages, live check");
+    expect(census).toContain("pagesLabel(s)");
     expect(census).not.toContain("Pairs with different values");
   });
 });

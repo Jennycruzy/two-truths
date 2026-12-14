@@ -3,10 +3,16 @@ import Base from "../../layouts/Base.astro";
 import "../../styles/landing.css";
 import { openDb } from "../../lib/db";
 import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
+import { pagesLabel, sortSites } from "../../lib/census-view";
+import type { Figure } from "../../lib/numbers";
 
 let sites: SiteStatus[] = [];
+let headline: Figure[] = [];
 try {
-  sites = (await cachedEngineStatus(openDb())).sites;
+  const db = openDb();
+  const status = await cachedEngineStatus(db);
+  sites = sortSites(status.sites);
+  headline = status.totalFigures ?? [];
 } catch {
   sites = [];
 }
@@ -29,9 +35,16 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
   <section class="page-head wrap">
     <p class="eyebrow">Census</p>
     <h1>Every site read, and what came back.</h1>
-    <p class="lede">Each row is a docs site the engine has read. A census site is read in full; a live check, which a visitor starts from the check page, reads the 30 pages most likely to state limits and prices, and says so on its row. Pages it could not read are counted with the reason, never skipped quietly.</p>
+    <p class="lede">Each row is a docs site the engine has read. A site small enough is read in full. A big one is read by plan: the pages most likely to state limits, prices and quotas, and the pages of any clash already known, and its row says how many pages were read of how many are listed. A live check, which a visitor starts from the check page, reads 30 pages and says so. Pages it could not read are counted with the reason, never skipped quietly.</p>
   </section>
   <section class="wrap" style="padding-bottom: 80px">
+    {headline.length > 0 && (
+      <dl class="census-figures" aria-label="Across every site read">
+        {headline.map((f) => (
+          <div class="stat"><dt>{f.label}</dt><dd>{f.value.toLocaleString("en-US")}</dd></div>
+        ))}
+      </dl>
+    )}
     {sites.length > 0 ? (
       <div class="stack">
         <div class="card panel table-wrap">
@@ -39,26 +52,24 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
             <thead>
               <tr>
                 <th>Site</th>
-                <th class="num">Pages listed</th>
-                <th class="num">Read</th>
+                <th>Pages read</th>
                 <th class="num">Not read</th>
                 <th class="num">Facts</th>
                 <th class="num">Red cards</th>
                 <th class="num">Red cards checked by hand</th>
-                <th class="num">Pairs with different numbers</th>
+                <th class="num">Grey cards</th>
               </tr>
             </thead>
             <tbody>
               {sites.map((s) => (
                 <tr>
-                  <td data-label="Site"><span class="mono">{s.domain}</span>{s.edition === "live" && <span class="tag-live">{n(s.read)} pages, live check</span>}</td>
-                  <td class="num" data-label="Pages listed">{n(s.listed)}</td>
-                  <td class="num" data-label="Read">{n(s.read)}</td>
+                  <td data-label="Site"><a class="mono" href={`/app/site/${s.domain}`}>{s.domain}</a></td>
+                  <td data-label="Pages read">{pagesLabel(s)}</td>
                   <td class="num" data-label="Not read">{n(s.notRead)}</td>
                   <td class="num" data-label="Facts">{n(s.facts)}</td>
                   <td class="num" data-label="Red cards">{n(s.cards.red)}</td>
                   <td class="num" data-label="Red cards checked by hand">{n(s.cards.redCheckedByHand)}</td>
-                  <td class="num" data-label="Pairs with different numbers">{n(s.pairs.strict + s.pairs.loose + s.pairs.candidate)}</td>
+                  <td class="num" data-label="Grey cards">{n(s.cards.grey)}</td>
                 </tr>
               ))}
             </tbody>

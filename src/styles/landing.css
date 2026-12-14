@@ -1052,3 +1052,19 @@ table.tracker td, table.tracker th { white-space: normal; }
 .g-other { color: var(--accent); font-weight: 600; }
 
 .tag-live { display: block; margin-top: 2px; font-size: 0.78rem; color: var(--muted); }
+
+.census-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+  margin: 0 0 28px;
+}
+.census-figures .stat dt {
+  font-size: 0.85rem;
+  color: var(--muted, #5b6470);
+}
+.census-figures .stat dd {
+  margin: 4px 0 0;
+  font-size: 1.9rem;
+  font-weight: 600;
+}
