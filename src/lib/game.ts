@@ -50,10 +50,12 @@ function sideOf(c: ClashView, which: "a" | "b"): RoundSide {
 const lineLength = (c: ClashView) => Math.max(sideLine(c.a).line.length, sideLine(c.b).line.length);
 
 /**
- * A round is dealt only from a card somebody reviewed: any card of a census site (the editions that were read in full and checked), or
- * a card of another site that a person marked checked by hand or ruled not a clash. A live-check card that nobody has reviewed is never used.
+ * A round is dealt only from a card somebody reviewed. A red card needs a person's hand check, on any site: a census edition's red
+ * cards wait for it like every other. A grey card of a census edition (read and judged in full by the three models) is dealt without one;
+ * a grey card of another site needs a person to have ruled it not a clash. A live-check card nobody has reviewed is never used.
  */
-export const isReviewed = (c: Pick<ClashView, "handChecked" | "checkedNotClash">, censusSite: boolean): boolean => censusSite || c.handChecked || c.checkedNotClash;
+export const isReviewed = (c: Pick<ClashView, "handChecked" | "checkedNotClash" | "verdict">, censusSite: boolean): boolean =>
+  c.handChecked || c.checkedNotClash || (censusSite && c.verdict === "grey");
 
 function toEligible(c: ClashView, site: string, censusSite: boolean): Eligible | null {
   const truth: Truth | null = isSolidRed(c) ? "clash" : isStrongGrey(c) ? "not_clash" : null;

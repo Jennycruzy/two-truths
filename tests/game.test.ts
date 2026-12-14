@@ -5,7 +5,7 @@ import { answerRound, eligibleRounds, isStrongGrey, MIN_PLAYS_FOR_PERCENT, pickD
 import * as store from "../src/lib/store.ts";
 
 /** A site with `reds` red cards and `greys` grey cards; every card has its own two quotes on two pages. */
-async function seed(reds: number, greys: number, o: { greyAgreeing?: number; domain?: string } = {}) {
+async function seed(reds: number, greys: number, o: { greyAgreeing?: number; domain?: string; checkReds?: boolean } = {}) {
   const d = await testDb();
   const domain = o.domain ?? "t.test";
   const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url, published_at) VALUES (${domain}, 'llms', ${"https://" + domain}, NOW()) RETURNING id`;
@@ -23,6 +23,8 @@ async function seed(reds: number, greys: number, o: { greyAgreeing?: number; dom
     const [c] = await d.sql<{ id: number }>`INSERT INTO clashes (pair_id, verdict, strength, agreeing, voted, fix_tokens_in, fix_tokens_out, grey_note) VALUES (${pr.id}, ${red ? "red" : "grey"}, ${red ? "3of3" : null}, ${red ? 3 : o.greyAgreeing ?? 0}, 3, 1, 1, ${red ? null : "Different plans."}) RETURNING id`;
     ids.push({ id: c.id, kind: red ? "clash" : "not_clash" });
   }
+  // a red card is dealt only after a person checked it by hand, on a census edition too
+  if (o.checkReds !== false) for (const x of ids.filter((i) => i.kind === "clash")) await store.handCheck(d, x.id, { action: "confirm" });
   return { d, site: site.id, ids };
 }
 
@@ -37,14 +39,23 @@ describe("which cards are in the game", () => {
     await d.close();
   }, 60000);
 
-  it("leaves out a grey that the models did not all rule out, a red nobody confirmed, and a card under re-check", async () => {
-    const { d, ids } = await seed(2, 2, { greyAgreeing: 1 });
-    expect((await eligibleRounds(d)).map((r) => r.truth)).toEqual(["clash", "clash"]);
-    await d.sql`UPDATE clashes SET strength = '2of3', agreeing = 2 WHERE id = ${ids[0].id}`;
-    expect((await eligibleRounds(d)).map((r) => r.round.id)).toEqual([ids[1].id]);
+  it("leaves out a grey that the models did not all rule out, and a red nobody checked", async () => {
+    const { d, ids } = await seed(2, 2, { greyAgreeing: 1, checkReds: false });
+    expect(await eligibleRounds(d)).toEqual([]);
     await store.handCheck(d, ids[0].id, { action: "confirm" });
-    await d.sql`INSERT INTO flags (clash_id, bucket) VALUES (${ids[1].id}, 'a'), (${ids[1].id}, 'b')`;
     expect((await eligibleRounds(d)).map((r) => r.round.id)).toEqual([ids[0].id]);
+    await d.close();
+  }, 60000);
+
+  it("deals a red card of a census edition only once it is checked by hand, and joins it to the deck by itself then", async () => {
+    const { d, ids } = await seed(2, 1, { checkReds: false });
+    // the two reds are awaiting a hand check: only the grey card is dealt, and an unchecked red cannot be answered
+    expect((await eligibleRounds(d)).map((r) => [r.round.id, r.truth])).toEqual([[ids[2].id, "not_clash"]]);
+    expect(await answerRound(d, ids[0].id, "clash")).toBeNull();
+    await store.handCheck(d, ids[0].id, { action: "confirm" });
+    expect((await eligibleRounds(d)).map((r) => r.round.id).sort()).toEqual([ids[0].id, ids[2].id].sort());
+    expect((await answerRound(d, ids[0].id, "clash"))?.correct).toBe(true);
+    expect(await answerRound(d, ids[1].id, "clash")).toBeNull();
     await d.close();
   }, 60000);
 

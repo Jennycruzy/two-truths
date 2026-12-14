@@ -52,7 +52,7 @@ describe("/api/clashes counts red cards as the page does", () => {
 describe("the game deals only reviewed rounds", () => {
   it("uses every card of a census site, and from another site only cards a person checked", async () => {
     const d = await testDb();
-    await seedSite(d, "docs.netlify.com", "census");
+    await seedSite(d, "docs.netlify.com", "census", { handChecked: true });
     const unchecked = await seedSite(d, "live.example.com", "live");
     const checked = await seedSite(d, "other.example.com", "live", { handChecked: true });
     const rounds = await eligibleRounds(d);
@@ -66,8 +66,13 @@ describe("the game deals only reviewed rounds", () => {
     expect(await answerRound(d, unchecked.red1, "clash")).toBeNull();
     expect(await d.sql`SELECT 1 FROM plays WHERE clash_id = ${unchecked.red1}`).toHaveLength(0);
     expect(await answerRound(d, checked.red1, "clash")).not.toBeNull();
-    expect(isReviewed({ handChecked: false, checkedNotClash: false }, false)).toBe(false);
-    expect(isReviewed({ handChecked: false, checkedNotClash: false }, true)).toBe(true);
+    const none = { handChecked: false, checkedNotClash: false };
+    expect(isReviewed({ ...none, verdict: "red" }, false)).toBe(false);
+    // a red card of a census edition waits for the hand check like any other; a grey card of one does not
+    expect(isReviewed({ ...none, verdict: "red" }, true)).toBe(false);
+    expect(isReviewed({ ...none, verdict: "grey" }, true)).toBe(true);
+    expect(isReviewed({ ...none, verdict: "grey" }, false)).toBe(false);
+    expect(isReviewed({ handChecked: true, checkedNotClash: false, verdict: "red" }, false)).toBe(true);
     await d.close();
   }, 60000);
 
