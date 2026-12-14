@@ -10,18 +10,47 @@ Two Truths reads a docs site and finds the places where two pages give different
 
 ## What it has found
 
+<!-- census:start -->
+**25 docs sites checked: 1,119 pages read, 7,745 facts extracted.** 23 of them are saved census editions with 20 red cards between them: 2 checked by hand against the live pages, 18 waiting for that check and not claimed as clashes yet. 623 more pairs had different numbers but were ruled not the same fact (grey).
+
+| Site | Red cards | Checked by hand | Grey cards | Facts | Pages read |
+|---|---|---|---|---|---|
+| [developers.cloudflare.com](https://twotruths-docs.netlify.app/app/site/developers.cloudflare.com) | 4 | 0 | 56 | 569 | 41 of 9,522 |
+| [neon.com](https://twotruths-docs.netlify.app/app/site/neon.com) | 4 | 0 | 29 | 623 | 52 of 1,148 |
+| [docs.deno.com](https://twotruths-docs.netlify.app/app/site/docs.deno.com) | 3 | 0 | 22 | 169 | 25 of 795 |
+| [appwrite.io](https://twotruths-docs.netlify.app/app/site/appwrite.io) | 2 | 0 | 21 | 339 | 25 of 771 |
+| [docs.netlify.com](https://twotruths-docs.netlify.app/app/site/docs.netlify.com) | 2 | 2 | 223 | 1,640 | all 450 |
+| [www.prisma.io](https://twotruths-docs.netlify.app/app/site/www.prisma.io) | 2 | 0 | 0 | 89 | 26 of 734 |
+| [clerk.com](https://twotruths-docs.netlify.app/app/site/clerk.com) | 1 | 0 | 0 | 29 | 27 of 2,738 |
+| [docs.railway.com](https://twotruths-docs.netlify.app/app/site/docs.railway.com) | 1 | 0 | 18 | 275 | 32 of 313 |
+| [posthog.com](https://twotruths-docs.netlify.app/app/site/posthog.com) | 1 | 0 | 7 | 141 | 27 of 2,813 |
+| [bun.com](https://twotruths-docs.netlify.app/app/site/bun.com) | 0 | 0 | 0 | 30 | 25 of 1,391 |
+| [docs.expo.dev](https://twotruths-docs.netlify.app/app/site/docs.expo.dev) | 0 | 0 | 9 | 135 | 25 of 2,009 |
+| [docs.fly.io](https://twotruths-docs.netlify.app/app/site/docs.fly.io) | 0 | 0 | 40 | 419 | 25 of 948 |
+| [docs.github.com](https://twotruths-docs.netlify.app/app/site/docs.github.com) | 0 | 0 | 14 | 409 | 28 of 113 |
+| [docs.sentry.io](https://twotruths-docs.netlify.app/app/site/docs.sentry.io) | 0 | 0 | 17 | 360 | 25 of 11,180 |
+| [docs.temporal.io](https://twotruths-docs.netlify.app/app/site/docs.temporal.io) | 0 | 0 | 13 | 96 | 26 of 145 |
+| [platform.claude.com](https://twotruths-docs.netlify.app/app/site/platform.claude.com) | 0 | 0 | 40 | 170 | 25 of 5,714 |
+| [render.com](https://twotruths-docs.netlify.app/app/site/render.com) | 0 | 0 | 40 | 811 | 25 of 246 |
+| [resend.com](https://twotruths-docs.netlify.app/app/site/resend.com) | 0 | 0 | 7 | 134 | 25 of 430 |
+| [supabase.com](https://twotruths-docs.netlify.app/app/site/supabase.com) | 0 | 0 | 0 | 149 | 25 of 3,272 |
+| [trigger.dev](https://twotruths-docs.netlify.app/app/site/trigger.dev) | 0 | 0 | 16 | 121 | 25 of 454 |
+| [upstash.com](https://twotruths-docs.netlify.app/app/site/upstash.com) | 0 | 0 | 10 | 61 | 25 of 1,533 |
+| [vercel.com](https://twotruths-docs.netlify.app/app/site/vercel.com) | 0 | 0 | 40 | 536 | 25 of 2,633 |
+| [www.inngest.com](https://twotruths-docs.netlify.app/app/site/www.inngest.com) | 0 | 0 | 1 | 120 | 25 of 383 |
+
+Netlify's docs were read in full: 450 pages, and the filter kept 148,208 of 2,677,957 characters (1 in 18).
+<!-- census:end -->
+
+The last column is pages read of pages the site's docs list. A site too big to read in full is read by plan, and its row on the census page says so: the docs pages whose address mentions pricing, limits, quotas and the like, up to a cap for each site, plus the pages of any clash already known for that company. Every red card stays marked as waiting until a person has opened both live pages. The table is written from the engine status by `scripts/sync-readme-census.ts`.
+
+How it does on the answer key of known clashes (replayed from recorded model answers, no model called):
+
 | | Result |
 |---|---|
-| Netlify docs pages read | 450 of 450 (105 listed in `llms.txt`, 441 in the sitemap, 450 together) |
-| Text kept after the filter | 148,208 of 2,677,957 characters (1 in 18) |
-| Facts extracted and verified | 1,640 |
-| Red cards | 3 pairs, shown as 2 cards because two of them share a fact, all checked by hand against the live pages |
-| Pairs of facts with different numbers | 226 (94 strict, 120 loose, 12 candidate); most are grey, which means different numbers but not the same fact |
-| Grey (different scope or wording, or inside a stated range) | 223 |
-| Answer key: clashes found by the pair stage | 14 of 14 in scope |
-| Answer key: clashes red after the jury | 11 of 14 in scope |
-| Answer key: look-alike pairs raised as false alarms | 0 of 10, at both stages |
-| Model cost of a full check of docs.netlify.com | about $0.52, or about 94 credits: $0.29 (52 credits) to read and extract, and about $0.23 (42 credits) for the jury, at the measured $0.00103 a pair |
+| Clashes found by the pair stage | 14 of 14 in scope |
+| Clashes red after the jury | 11 of 14 in scope |
+| Look-alike pairs raised as false alarms | 0 of 10, at both stages |
 
 The numbers on the live check page are read from the database when the page loads. `/api/engine/status` gives the same numbers as JSON.
 
