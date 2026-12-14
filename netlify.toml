@@ -6,4 +6,4 @@
   ignore = "test \"$CONTEXT\" = production && test \"$ALLOW_PROD_BUILD\" != 1"
 
 [build.environment]
-  NODE_VERSION = "22"
+  NODE_VERSION = "24"
