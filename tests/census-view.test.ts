@@ -13,7 +13,7 @@ describe("pagesLabel", () => {
   });
   it("is honest about a crawl that stopped half way and about a site with no pages", () => {
     expect(pagesLabel({ edition: "census", listed: 100, read: 40, plan: null })).toBe("40 pages read (of 100 listed)");
-    expect(pagesLabel({ edition: "census", listed: 0, read: 0, plan: null })).toBe("All 0 pages");
+    expect(pagesLabel({ edition: "census", listed: 0, read: 0, plan: null })).toBe("All 0 pages read");
   });
 });
 
