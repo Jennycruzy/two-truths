@@ -273,4 +273,20 @@ describe("the votes on file are exactly the votes behind the verdict", () => {
     }
     await d.close();
   }, 30000);
+
+  it("stores a pair once when the same two facts are lined up twice in one run", async () => {
+    const d = await testDb();
+    const [s] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source, base_url) VALUES ('dupe.test', 'llms', 'https://dupe.test') RETURNING id`;
+    const [p] = await d.sql<{ id: number }>`INSERT INTO pages (site_id, url, status, sha256, title) VALUES (${s.id}, 'https://dupe.test/a', 'read', 'x', 'A') RETURNING id`;
+    const fact = async (q: string) => (await d.sql<{ id: number }>`INSERT INTO facts (page_id, page_sha, subject, attribute, quote, quote_offset, model, value_text, qualifier, dimension, unit_norm) VALUES (${p.id}, 'x', 'S', 'a', ${q}, 0, 'm', '1', 'exact', 'count', 'x') RETURNING id`)[0].id;
+    const a = { id: await fact("one") } as never as import("../src/core/pair.ts").PairFact;
+    const b = { id: await fact("two") } as never as import("../src/core/pair.ts").PairFact;
+    const same = [
+      { a, b, kind: "differs" as const, level: "strict" as const, note: "first" },
+      { a: b, b: a, kind: "differs" as const, level: "loose" as const, note: "second" },
+    ];
+    expect((await store.replacePairs(d, s.id, same)).stored).toBe(1);
+    expect((await d.sql<{ n: string; level: string }>`SELECT note AS n, match_level AS level FROM pairs`)).toEqual([{ n: "first", level: "strict" }]);
+    await d.close();
+  }, 30000);
 });

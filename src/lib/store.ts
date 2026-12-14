@@ -291,9 +291,14 @@ export async function clearUnjudgedPairs(db: Db, siteId: number): Promise<void> 
  */
 /** `keepOthers`: for a run that stopped early, add what was found and leave the stored pairs that were not reached alone. */
 export async function replacePairs(db: Db, siteId: number, pairs: PairCandidate[], opts: { keepOthers?: boolean } = {}): Promise<{ stored: number }> {
-  const rows = pairs.map((p) => {
+  // the same two facts can be lined up twice (by two keys); one statement may not write a pair twice, so the first one found is kept
+  const seen = new Set<string>();
+  const rows = pairs.flatMap((p) => {
     const [x, y] = Number(p.a.id) < Number(p.b.id) ? [p.a, p.b] : [p.b, p.a];
-    return { a: Number(x.id), b: Number(y.id), differs: p.kind === "differs", kind: p.kind, level: p.level, note: p.note };
+    const key = `${Number(x.id)}:${Number(y.id)}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{ a: Number(x.id), b: Number(y.id), differs: p.kind === "differs", kind: p.kind, level: p.level, note: p.note }];
   });
   const [r] = await db.sql<{ stored: number }>`
     WITH input AS (
