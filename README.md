@@ -19,7 +19,7 @@ Two Truths reads a docs site and finds the places where two pages give different
 ## What it has found
 
 <!-- census:start -->
-**26 docs sites checked: 1,149 pages read, 7,791 facts extracted.** 23 of them are saved census editions with 9 red cards between them: 9 checked by hand against the live pages. 631 more pairs had different numbers but were ruled not the same fact (grey).
+**31 docs sites checked: 1,253 pages read, 8,485 facts extracted.** 23 of them are saved census editions with 9 red cards between them: 9 checked by hand against the live pages. 631 more pairs had different numbers but were ruled not the same fact (grey).
 
 | Site | Red cards | Checked by hand | Grey cards | Facts | Pages read |
 |---|---|---|---|---|---|
