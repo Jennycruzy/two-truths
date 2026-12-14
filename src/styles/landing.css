@@ -1092,3 +1092,18 @@ table.tracker td, table.tracker th { white-space: normal; }
 .g-recap-pick { color: var(--muted); font-size: 0.82rem; }
 .caption { font-size: 0.8rem; color: var(--muted); margin: 10px 0 0; overflow-wrap: anywhere; }
 .live-saved { display: grid; gap: 10px; margin-top: 14px; }
+
+/* phone: long intros fold behind "More", the model table fits, clean sites are one compact list */
+.more { display: inline; }
+.more summary { display: inline; cursor: pointer; color: var(--accent); }
+.more[open] summary { display: block; margin-bottom: 4px; }
+@media (min-width: 761px) { .more > summary { display: none; } .more > span { display: inline; } .more:not([open]) > span { display: inline; } }
+@media (max-width: 760px) {
+  .more:not([open]) > span { display: none; }
+  table.tracker { width: 100%; table-layout: auto; }
+  table.tracker td, table.tracker th { padding: 6px 6px; font-size: 0.8rem; overflow-wrap: anywhere; word-break: break-word; }
+  table.tracker td:first-child { min-width: 0; }
+}
+.clean-list { display: grid; gap: 6px; padding-left: 0; list-style: none; margin: 8px 0 0; }
+.clean-list li { overflow-wrap: anywhere; }
+.fix-card { white-space: nowrap; }

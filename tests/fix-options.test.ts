@@ -53,7 +53,7 @@ describe("where the question is shown", () => {
   });
 
   it("the card page and the check page ask the question and do not show a stored sentence", () => {
-    for (const f of ["src/pages/app/site/[domain]/clash/[id].astro", "src/pages/app/check.astro"]) {
+    for (const f of ["src/pages/app/site/[domain]/clash/[id].astro", "src/components/RedCard.astro"]) {
       const src = readFileSync(f, "utf8");
       expect(src, f).toContain("Which page should change?");
       expect(src, f).toContain("fixOptions");
@@ -67,7 +67,7 @@ describe("small labels", () => {
     const one = sideLine(rum.a);
     expect(one.columns).toBe("Feature | Free | Personal | Pro");
     expect(sideLine(rum.b).columns).toBeNull();
-    for (const f of ["src/pages/app/site/[domain]/clash/[id].astro", "src/pages/app/check.astro"]) expect(readFileSync(f, "utf8"), f).toContain("Table columns:");
+    for (const f of ["src/pages/app/site/[domain]/clash/[id].astro", "src/components/RedCard.astro"]) expect(readFileSync(f, "utf8"), f).toContain("Table columns:");
   });
 
   it("the card page does not repeat the fact title under the headline", () => {

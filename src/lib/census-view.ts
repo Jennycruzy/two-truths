@@ -22,3 +22,23 @@ export function sortSites<T extends { domain: string; cards: { red: number } }>(
 export function fixesOf(domain: string, fixes: FixRow[]): FixRow[] {
   return fixes.filter((f) => f.site === domain);
 }
+
+/** A number as a fix lists it: no thousands commas, no trailing zeros ("1,000,000" and "1000000" are one). */
+export const numToken = (text: string | null | undefined): string | null => {
+  const m = /\d[\d,]*(?:\.\d+)?/.exec(text ?? "");
+  return m ? String(Number(m[0].replace(/,/g, ""))) : null;
+};
+
+/** A red card as the status lists it: the ids of the cards it stands for, and the numbers of each. */
+export interface RedRef {
+  id: number;
+  ids: number[];
+  pairs: [string | null, string | null][];
+}
+
+/** The red card a fix is about: the one whose numbers are the two the fix lists, in either order. */
+export function cardOfFix(f: Pick<FixRow, "values">, reds: RedRef[]): RedRef | null {
+  if (!f.values) return null;
+  const want = [...f.values].map((v) => numToken(v)).sort().join("|");
+  return reds.find((r) => r.pairs.some(([a, b]) => [a, b].sort().join("|") === want)) ?? null;
+}

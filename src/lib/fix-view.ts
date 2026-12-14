@@ -28,6 +28,8 @@ export interface FixRow {
   /** The state in words: from the tracker once it has read GitHub, from the list until then. */
   line: string;
   live: boolean;
+  /** The two numbers of the clash this fix is about. */
+  values: [string, string] | null;
 }
 
 /** The fixes of the data file with the state the tracker has stored; without a tracker answer the list's own wording stands. */
@@ -36,6 +38,6 @@ export function fixRows(tracked: TrackedFix[], domain?: string): FixRow[] {
   return UPSTREAM.filter((f) => !domain || f.site === domain).map((f) => {
     const t = by.get(f.key);
     const live = !!t?.checkedAt;
-    return { site: f.site, where: f.where, what: f.what, url: f.url, label: f.label, line: live && t ? fixLine({ kind: t.kind, state: t.state, review: t.review, mergedAt: t.mergedAt }) : f.state, live };
+    return { site: f.site, where: f.where, what: f.what, url: f.url, label: f.label, line: live && t ? fixLine({ kind: t.kind, state: t.state, review: t.review, mergedAt: t.mergedAt }) : f.state, live, values: f.values ?? null };
   });
 }

@@ -9,7 +9,11 @@
     "label": "cloudflare-docs #36318",
     "url": "https://github.com/cloudflare/cloudflare-docs/pull/36318",
     "repo": "cloudflare/cloudflare-docs",
-    "number": 36318
+    "number": 36318,
+    "values": [
+      "1000",
+      "10000"
+    ]
   },
   {
     "key": "cloudflare/cloudflare-docs#36317",
@@ -21,7 +25,11 @@
     "label": "cloudflare-docs #36317",
     "url": "https://github.com/cloudflare/cloudflare-docs/pull/36317",
     "repo": "cloudflare/cloudflare-docs",
-    "number": 36317
+    "number": 36317,
+    "values": [
+      "3",
+      "64"
+    ]
   },
   {
     "key": "prisma/web#9106",
@@ -33,7 +41,11 @@
     "label": "prisma/web #9106",
     "url": "https://github.com/prisma/web/pull/9106",
     "repo": "prisma/web",
-    "number": 9106
+    "number": 9106,
+    "values": [
+      "5",
+      "50"
+    ]
   },
   {
     "key": "cloudflare/cloudflare-docs#36344",
@@ -45,7 +57,11 @@
     "label": "cloudflare-docs #36344",
     "url": "https://github.com/cloudflare/cloudflare-docs/pull/36344",
     "repo": "cloudflare/cloudflare-docs",
-    "number": 36344
+    "number": 36344,
+    "values": [
+      "1",
+      "10"
+    ]
   },
   {
     "key": "cloudflare/cloudflare-docs#36345",
@@ -57,7 +73,11 @@
     "label": "cloudflare-docs #36345",
     "url": "https://github.com/cloudflare/cloudflare-docs/pull/36345",
     "repo": "cloudflare/cloudflare-docs",
-    "number": 36345
+    "number": 36345,
+    "values": [
+      "1000000",
+      "100000"
+    ]
   },
   {
     "key": "cloudflare/cloudflare-docs#36346",
@@ -81,7 +101,11 @@
     "label": "clerk-docs #3554",
     "url": "https://github.com/clerk/clerk-docs/pull/3554",
     "repo": "clerk/clerk-docs",
-    "number": 3554
+    "number": 3554,
+    "values": [
+      "100",
+      "2000"
+    ]
   },
   {
     "key": "temporalio/documentation#5959",
@@ -105,7 +129,11 @@
     "label": "posthog.com #23572",
     "url": "https://github.com/PostHog/posthog.com/pull/23572",
     "repo": "PostHog/posthog.com",
-    "number": 23572
+    "number": 23572,
+    "values": [
+      "0.000015",
+      "0.00005"
+    ]
   },
   {
     "key": "superfly/docs#2734",
@@ -127,7 +155,11 @@
     "state": "Reported",
     "kind": "forum",
     "label": "Station feedback post",
-    "url": "https://station.railway.com/feedback/pricing-page-and-docs-disagree-hobby-re-0e6e83ad"
+    "url": "https://station.railway.com/feedback/pricing-page-and-docs-disagree-hobby-re-0e6e83ad",
+    "values": [
+      "5",
+      "6"
+    ]
   },
   {
     "key": "netlify-backup-feedback",
@@ -137,6 +169,10 @@
     "state": "Reported",
     "kind": "form",
     "label": "Docs feedback form and a community forum post",
-    "url": null
+    "url": null,
+    "values": [
+      "3",
+      "7"
+    ]
   }
 ]

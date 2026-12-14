@@ -5,6 +5,7 @@ import { creditsFor, hasPrice, sumCostUsd } from "./extract.ts";
 import * as store from "./store.ts";
 import { groupReds, uniqueCards } from "./clash-view.ts";
 import type { ClashView } from "./store.ts";
+import { numToken, type RedRef } from "./census-view.ts";
 import { getCensusNumbers } from "./landing.ts";
 import { siteFigures, siteFunnel, totalFigures, type Figure, type SiteCards, type Totals } from "./numbers.ts";
 
@@ -27,6 +28,8 @@ export interface SiteStatus {
   pairs: { total: number; strict: number; loose: number; candidate: number; unitWording: number };
   /** The cards as the pages show them (cards that share one fact are one card). The same numbers are listed in `figures`. */
   cards: SiteCards;
+  /** The red cards, with the numbers on each side, so a fix can be tied to its card. */
+  redRefs: RedRef[];
   /** The numbers the check page shows for this site, with their labels. */
   figures: Figure[];
   /** From facts to red cards: how many are left after each step. */
@@ -92,6 +95,7 @@ export async function siteStatus(db: Db, s: { id: number; domain: string; source
   const pairs = { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording };
   return {
     domain: s.domain, source: s.source, edition: isCensus ? "census" : "live", plan: s.read_plan ?? null, ...summary, facts: f.n, pairs, cards,
+    redRefs: groups.map((g) => ({ id: g.lead.id, ids: g.members.map((m) => m.id), pairs: g.members.map((m) => [numToken(m.a.value), numToken(m.b.value)] as [string | null, string | null]) })),
     figures: siteFigures({ listed: summary.listed, read: summary.read, notRead: summary.notRead, snippets: summary.snippets, facts: f.n, pairs, cards }),
     funnel: siteFunnel({ facts: f.n, pairsDifferent: pairs.strict + pairs.loose + pairs.candidate, redPairs: j.reds, greyPairs: j.greys, datedPairs: j.dated, waiting: j.waiting, cards }),
     jury: j.reds + j.greys > 0 ? { redPairs: j.reds, strongRedPairs: j.strong, greyPairs: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,

@@ -1,0 +1,98 @@
+---
+// One red card, the way every page shows it: the check page lists them and the card page opens one. Both pass the same group of
+// cards, so the quotes, the "N pages say X · M say Y" line, the votes and the fix status are the same wherever a card is shown.
+import { agreeLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../lib/quote-view";
+import { fixOptions, groupHeadline, sideLine, type ClashGroup } from "../lib/clash-view";
+import type { ClashView } from "../lib/store";
+import type { FixRow } from "../lib/fix-view";
+import { JURY_MEMBERS, STRONG_MEMBERS } from "../core/jury";
+
+interface Props {
+  g: ClashGroup;
+  domain: string;
+  /** "checked", "awaiting" or "red". */
+  st: string;
+  /** The tracked fixes that are about this card. */
+  fixes?: FixRow[];
+  /** The card page already has the card's title as its heading. */
+  heading?: boolean;
+}
+const { g, domain, st, fixes = [], heading = true } = Astro.props;
+const c = g.lead;
+const order = ["claude", "gpt", "gemini"];
+const strongModels = new Set(STRONG_MEMBERS.map((m) => m.model));
+const currentModels = new Set(JURY_MEMBERS.map((m) => m.model));
+const sortedVotes = (x: ClashView) =>
+  [...x.votes].filter((v) => (x.escalated ? strongModels.has(v.model) : currentModels.has(v.model))).sort((p, q) => order.indexOf(juryId(p.model)) - order.indexOf(juryId(q.model)));
+const dateOf = (iso: string | null) => (iso ? seenLabel(iso).replace(/,.*$/, "") : "");
+const plain = (x: ClashView) => `${x.subject}: ${x.attribute}${x.a.scope && x.a.scope === x.b.scope ? ` (${x.a.scope})` : ""}`;
+---
+<article class:list={["card", "clash", st === "awaiting" ? "awaiting-card" : "red-card"]}>
+                <header>
+                  <p class="eyebrow">
+                    {st === "awaiting" ? "Red — awaiting hand check" : st === "checked" ? `Checked by hand${c.handCheckedAt ? ` · ${dateOf(c.handCheckedAt)}` : ""}` : c.strength === "3of3" ? "Strong: 3 of 3 models agree" : `${agreeLabel(c.agreeing, c.voted)} models agree`}
+                    {st !== "checked" && st !== "awaiting" ? "" : ` · ${c.strength === "3of3" ? "3 of 3" : agreeLabel(c.agreeing, c.voted)} models agree`}
+                  </p>
+                  {heading && <h3><a class="card-link" href={`/app/site/${domain}/clash/${c.id}`}>{plain(c)}</a></h3>}
+                  <p class="vs mono">{groupHeadline(g)}</p>
+                </header>
+                <div class="sides">
+                  {[g.majority, g.minority].map((sides) => (
+                    <div class="side-col">
+                      {sides.map((x) => {
+                        const one = sideLine(x);
+                        const q = splitAtValue(one.line, x.value);
+                        return (
+                          <figure class="side">
+                            <blockquote>{q.before}{q.hit && <mark class="hl">{q.hit}</mark>}{q.after}</blockquote>
+                            {one.whole && (
+                              <details class="whole"><summary>The whole table row</summary><q>{one.whole}</q></details>
+                            )}
+                            {one.columns && <p class="columns mono">Table columns: {one.columns}{x.scope ? ` · this value is for: ${x.scope}` : ""}</p>}
+                            <figcaption>
+                              <span class="title">{x.title ?? "Page"}</span>
+                              <a class="mono" href={x.url} rel="noopener">{shortUrl(x.url)}</a>
+                            </figcaption>
+                          </figure>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+                <ul class="votes">
+                  {sortedVotes(c).map((v) => (
+                    <li class={`vote vote-${juryId(v.model)}`}>
+                      <span class="who">{JURY_LABEL[juryId(v.model)]}</span>
+                      <span class="said">{v.sameFact && v.sameScope && v.conflict ? "same fact, same scope, conflict" : !v.sameFact ? "not the same fact" : !v.sameScope ? "different scope" : "no conflict"}</span>
+                      <span class="why">{v.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+                <ol class="decided" aria-label="Who decided what">
+                  <li><b>Code</b> found every quote on its page, word for word.</li>
+                  <li><b>Code</b> worked out that the values differ: {groupHeadline(g)}.</li>
+                  <li><b>The models</b> judged whether it is the same fact in the same scope: {agreeLabel(c.agreeing, c.voted)} said yes{c.escalated ? " (the stronger jury, after the first three split)" : ""}.</li>
+                  {st === "checked" && <li><b>A person</b> checked the live pages by hand{c.handCheckedAt ? ` on ${dateOf(c.handCheckedAt)}` : ""}.</li>}
+                </ol>
+                {fixOptions(c).length > 0 && (
+                  <div class="fix" id={`which-${c.id}`}>
+                    <h3 class="fix-q">Which page should change?</h3>
+                    <p class="fix-text">The docs do not say which page is current, so that is a question for the people who own them. If a page is the one to change, its line would read:</p>
+                    <ul class="fix-opts">
+                      {fixOptions(c).map((o) => (
+                        <li><span class="mono">Page {o.page}{o.scope ? ` · ${o.scope}` : ""}</span><q>{o.wording}</q></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                              {fixes.length > 0 && (
+                  <div class="fix-status" id="fix-status">
+                    <h3 class="fix-q">Fix status</h3>
+                    <ul class="fix-list">
+                      {fixes.map((f) => (
+                        <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span> <span class="g-note">{f.where}</span></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </article>

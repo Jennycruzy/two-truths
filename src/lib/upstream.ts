@@ -11,6 +11,8 @@ export interface UpstreamFix {
   kind: "pr" | "forum" | "form";
   label: string;
   url: string | null;
+  /** The two numbers the pages disagreed on, so the fix can be tied to its card. */
+  values?: [string, string];
   repo?: string;
   number?: number;
 }

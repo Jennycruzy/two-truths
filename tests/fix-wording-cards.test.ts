@@ -135,3 +135,12 @@ describe("twin cards are one card", () => {
     }
   });
 });
+
+describe("one card, one rendering", () => {
+  it("the check page and the card page both render a red card through the same component", () => {
+    for (const f of ["src/pages/app/check.astro", "src/pages/app/site/[domain]/clash/[id].astro"]) expect(readFileSync(f, "utf8"), f).toContain("<RedCard");
+    const comp = readFileSync("src/components/RedCard.astro", "utf8");
+    expect(comp).toContain("groupHeadline(g)");
+    expect(comp).toContain("Fix status");
+  });
+});

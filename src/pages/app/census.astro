@@ -5,7 +5,7 @@ import { openDb } from "../../lib/db";
 import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
-import { fixesOf, pagesLabel, sortSites } from "../../lib/census-view";
+import { cardOfFix, fixesOf, pagesLabel, sortSites } from "../../lib/census-view";
 import type { Figure } from "../../lib/numbers";
 
 let sites: SiteStatus[] = [];
@@ -20,6 +20,10 @@ try {
 } catch {
   sites = [];
 }
+// a site with no red card and no fix is a clean result: listed in one compact line, not as a row of zeros
+const hasFix = (s: SiteStatus) => fixesOf(s.domain, fixes).length > 0;
+const rows = sites.filter((s) => s.cards.red > 0 || hasFix(s));
+const clean = sites.filter((s) => s.cards.red === 0 && !hasFix(s));
 const reasonLabel: Record<string, string> = {
   not_found: "not found (404)",
   http_error: "server error",
@@ -39,7 +43,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
   <section class="page-head wrap">
     <p class="eyebrow">Census</p>
     <h1>Every site read, and what came back.</h1>
-    <p class="lede">Each row is a docs site the engine has read. A site small enough is read in full. A big one is read by plan: the pages most likely to state limits, prices and quotas, and the pages of any clash already known, and its row says how many pages were read of how many are listed. A live check, which a visitor starts from the check page, reads 30 pages and says so. Pages it could not read are counted with the reason, never skipped quietly.</p>
+    <div class="lede">Each row is a docs site the engine has read with at least one red card or fix. <details class="more"><summary>More</summary><span>A site small enough is read in full. A big one is read by plan: the pages most likely to state limits, prices and quotas, and the pages of any clash already known, and its row says how many pages were read of how many are listed. A live check, which a visitor starts from the check page, reads 30 pages and says so. Pages it could not read are counted with the reason, never skipped quietly.</span></details></div>
   </section>
   <section class="wrap" style="padding-bottom: 80px">
     {headline.length > 0 && (
@@ -66,7 +70,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
               </tr>
             </thead>
             <tbody>
-              {sites.map((s) => (
+              {rows.map((s) => (
                 <tr>
                   <td data-label="Site"><a class="mono" href={`/app/site/${s.domain}`}>{s.domain}</a></td>
                   <td data-label="Pages read">{pagesLabel(s)}</td>
@@ -79,7 +83,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                     {fixesOf(s.domain, fixes).length > 0 ? (
                       <ul class="fix-cell">
                         {fixesOf(s.domain, fixes).map((f) => (
-                          <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span></li>
+                          <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span> {cardOfFix(f, s.redRefs) ? <a class="fix-card" href={`/app/site/${s.domain}/clash/${cardOfFix(f, s.redRefs)!.id}`}>card {cardOfFix(f, s.redRefs)!.id}</a> : <span class="g-note">fix tracked from an earlier read{f.line.startsWith("Merged") ? ": merged, so this read finds no card for it" : ": this read finds no red card for it"}</span>}</li>
                         ))}
                       </ul>
                     ) : "none"}
@@ -89,6 +93,17 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
             </tbody>
           </table>
         </div>
+        {clean.length > 0 && (
+          <div class="card panel" id="clean-sites">
+            <h2>Clean sites <span class="mono count">{clean.length}</span></h2>
+            <p class="lede" style="font-size:0.95rem">Read in full or by plan, with no red card and no fix to report.</p>
+            <ul class="clean-list">
+              {clean.map((s) => (
+                <li><a class="mono" href={`/app/site/${s.domain}`}>{s.domain}</a> <span class="g-note">{pagesLabel(s)} · {n(s.cards.grey)} grey card{s.cards.grey === 1 ? "" : "s"}{s.notRead > 0 ? ` · ${n(s.notRead)} not read` : ""}</span></li>
+              ))}
+            </ul>
+          </div>
+        )}
         {sites.filter((s) => s.notRead > 0).map((s) => (
           <div class="card panel">
             <h2>Pages not read on <span class="mono">{s.domain}</span></h2>
