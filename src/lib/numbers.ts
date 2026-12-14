@@ -67,15 +67,22 @@ export function totalFigures(t: Totals): Figure[] {
 }
 
 /**
- * From facts to red cards, one step at a time. Most pairs with different numbers are grey ("different numbers, but not the same
- * fact"), so the first line of a site is what survives the steps, not the number of pairs.
+ * From facts to red cards, one step at a time, and the steps add up: every pair with different numbers is in exactly one of the
+ * named buckets (set aside as a dated page, called the same fact by the models, grey, waiting for the jury), and a last line holds
+ * any pair that is in none, so the lines are always the whole.
  */
-export function siteFunnel(i: { facts: number; pairsDifferent: number; redPairs: number; datedPages?: number; cards: SiteCards }): Figure[] {
+export function siteFunnel(i: { facts: number; pairsDifferent: number; redPairs: number; greyPairs: number; datedPairs: number; waiting: number; cards: SiteCards }): Figure[] {
+  const otherGrey = Math.max(0, i.greyPairs - i.datedPairs);
+  const rest = i.pairsDifferent - i.datedPairs - i.redPairs - otherGrey - i.waiting;
   return [
     { key: "factsExtracted", label: "Facts extracted", value: i.facts },
     { key: "pairsDifferentNumbers", label: "Pairs of facts with different numbers", value: i.pairsDifferent },
-    ...((i.datedPages ?? 0) > 0 ? [{ key: "datedPage", label: "Set aside as a dated page (a blog post or changelog entry, not a current rival)", value: i.datedPages! }] : []),
-    { key: "pairsSameFactSameScope", label: "Pairs the models call the same fact in the same scope", value: i.redPairs },
+    ...(i.datedPairs > 0 ? [{ key: "datedPage", label: "of those, set aside as a dated page (a blog post or changelog entry, not a current rival)", value: i.datedPairs }] : []),
+    { key: "pairsGrey", label: "of those, grey: different numbers, not the same fact", value: otherGrey },
+    { key: "pairsSameFactSameScope", label: "of those, called the same fact in the same scope by the models", value: i.redPairs },
+    ...(i.waiting > 0 ? [{ key: "pairsWaiting", label: "of those, still waiting for the jury", value: i.waiting }] : []),
+    ...(rest > 0 ? [{ key: "pairsOther", label: "of those, changed since the last jury run", value: rest }] : []),
+    { key: "redCards", label: "Red cards a reader sees (pairs about one claim are one card)", value: i.cards.red },
     { key: "redCardsCheckedByHand", label: "Red cards checked by hand", value: i.cards.redCheckedByHand },
   ];
 }

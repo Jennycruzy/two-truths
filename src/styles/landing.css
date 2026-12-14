@@ -1090,4 +1090,5 @@ table.tracker td, table.tracker th { white-space: normal; }
 .g-recap li.win::marker { color: #3ddc97; }
 .g-recap li.miss::marker { color: #ff6b6b; }
 .g-recap-pick { color: var(--muted); font-size: 0.82rem; }
+.caption { font-size: 0.8rem; color: var(--muted); margin: 10px 0 0; overflow-wrap: anywhere; }
 .live-saved { display: grid; gap: 10px; margin-top: 14px; }

@@ -87,11 +87,40 @@ describe("the numbers on a page and in the JSON", () => {
     await d.sql`UPDATE clashes SET hand_checked = TRUE WHERE verdict = 'red'`;
     const status = await engineStatus(d);
     const s = status.sites[0];
-    expect(s.funnel.map((f) => [f.key, f.value])).toEqual([["factsExtracted", 4], ["pairsDifferentNumbers", 3], ["pairsSameFactSameScope", 2], ["redCardsCheckedByHand", 1]]);
+    const v = Object.fromEntries(s.funnel.map((f) => [f.key, f.value]));
+    expect(v.factsExtracted).toBe(4);
+    expect(v.pairsDifferentNumbers).toBe(3);
+    expect(v.pairsSameFactSameScope).toBe(2);
+    expect(v.redCards).toBe(1);
+    expect(v.redCardsCheckedByHand).toBe(1);
+    // the steps add up: pairs = dated + grey + red + waiting + the rest
+    const buckets = ["datedPage", "pairsGrey", "pairsSameFactSameScope", "pairsWaiting", "pairsOther"].reduce((n, k) => n + (v[k] ?? 0), 0);
+    expect(buckets).toBe(v.pairsDifferentNumbers);
     const keys = s.figures.map((f) => f.key);
     expect(keys.indexOf("pairsDifferentNumbers")).toBeGreaterThan(keys.indexOf("redCardsCheckedByHand"));
     expect(status.totalFigures.map((f) => f.key)).toEqual(["sites", "pagesRead", "facts", "redCardsCheckedByHand"]);
     expect(status.totals.pairs).toBe(3);
+    await d.close();
+  }, 60000);
+
+  it("every page's figures for one site are the same: the status, the site page's own read, the funnel and the census row", async () => {
+    const { d } = await seed();
+    const { siteStatus } = await import("../src/lib/status.ts");
+    const { listClashes } = await import("../src/lib/store.ts");
+    const status = await engineStatus(d);
+    const s = status.sites[0];
+    const [row] = await d.sql<{ id: number; domain: string; source: string; read_plan: string | null; page_count: number | null }>`SELECT id, domain, source, read_plan, page_count FROM sites WHERE domain = ${s.domain}`;
+    const own = await siteStatus(d, row, await listClashes(d, row.id));
+    expect(own!.figures).toEqual(s.figures);
+    expect(own!.funnel).toEqual(s.funnel);
+    expect(own!.cards).toEqual(s.cards);
+    const redCards = (k: string) => [...s.figures, ...s.funnel].filter((f) => f.key === k).map((f) => f.value);
+    expect(new Set(redCards("redCardsCheckedByHand")).size).toBeLessThanOrEqual(1);
+    expect(s.cards.red).toBe(s.funnel.find((f) => f.key === "redCards")!.value);
+    for (const f of ["src/pages/app/site/[domain]/index.astro", "src/pages/app/check.astro", "src/pages/app/census.astro"]) {
+      const src = readFileSync(f, "utf8");
+      expect(src, f).toMatch(/siteStatus|cachedEngineStatus|censusRows|sortSites/);
+    }
     await d.close();
   }, 60000);
 

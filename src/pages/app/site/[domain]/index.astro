@@ -6,6 +6,7 @@ import { crawlSummary, lastScan, listClashes, siteDesk, type ClashView, type Des
 import { listTracked } from "../../../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../../../lib/fix-view";
 import { findSite } from "../../../../lib/site-lookup";
+import { siteStatus, type SiteStatus } from "../../../../lib/status";
 import { creditsLabel, seenLabel, shortUrl } from "../../../../lib/quote-view";
 import { cardState, groupHeadline, groupReds, notClashNote, plainTitle, uniqueCards, valueText, type ClashGroup } from "../../../../lib/clash-view";
 
@@ -17,6 +18,7 @@ let notRead: DeskPage[] = [];
 let crawl: Awaited<ReturnType<typeof crawlSummary>> | null = null;
 let scan: Awaited<ReturnType<typeof lastScan>> = null;
 let tracked: FixRow[] = [];
+let st: SiteStatus | null = null;
 let failed = false;
 try {
   const db = openDb();
@@ -28,6 +30,8 @@ try {
     // a plan read stores only the pages it read; the count of what the docs list is the site's own
     if (site.readPlan && crawl) crawl = { ...crawl, listed: Math.max(crawl.listed, site.pageCount ?? 0) };
     scan = await lastScan(db, site.id);
+    // the figures of this page are worked out from the cards listed on it, by the same function the census and the JSON use
+    st = await siteStatus(db, { id: site.id, domain: site.domain, source: site.source, read_plan: site.readPlan ?? null, page_count: site.pageCount ?? null }, clashes);
     tracked = fixRows(await listTracked(db, site.domain).catch(() => []), site.domain);
   }
 } catch {
@@ -65,15 +69,20 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
           <h2>At a glance</h2>
           <dl class="kv">
             <div><dt>last scan</dt><dd>{when ? seenLabel(when) : "never"}</dd></div>
-            {crawl && <div><dt>pages listed</dt><dd>{n(crawl.listed)}</dd></div>}
-            {site.readPlan && <div><dt>pages chosen</dt><dd>{site.readPlan}</dd></div>}
-            {crawl && <div><dt>pages read</dt><dd>{n(crawl.read)}</dd></div>}
-            {crawl && crawl.notRead > 0 && <div><dt>pages not read</dt><dd>{n(crawl.notRead)}</dd></div>}
-            <div><dt>red cards</dt><dd class="red-n">{n(groups.length)}</dd></div>
-            <div><dt>grey</dt><dd>{n(greys.length)}</dd></div>
+            {(st?.figures ?? []).map((f) => <div><dt>{f.label}</dt><dd class:list={{ "red-n": f.key === "redCardsCheckedByHand" }}>{n(f.value)}</dd></div>)}
             {scan && scan.credits > 0 && <div><dt>last scan cost</dt><dd>{creditsLabel(scan.credits)}</dd></div>}
           </dl>
+          {site.readPlan && <p class="caption">Pages chosen: {site.readPlan}</p>}
         </div>
+
+        {st && (
+          <div class="card panel" id="funnel">
+            <h2>From pairs to red cards</h2>
+            <ol class="funnel">
+              {st.funnel.map((f) => <li><span class="funnel-n mono">{n(f.value)}</span><span class="funnel-l">{f.label}</span></li>)}
+            </ol>
+          </div>
+        )}
 
         <div class="stack" aria-label="Red cards">
           <h2 class="cards-title">Red cards <span class="mono count">{groups.length}</span></h2>
@@ -134,12 +143,13 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
         </div>
 
         <div class="card panel" id="history">
-          <h2>Scan history</h2>
+          <h2>Past runs</h2>
+          <p class="caption">Each row is what that run found when it ran. The figures above are the current state of the site, so a run can differ from them.</p>
           {scans.length === 0 && <p class="lede" style="font-size:0.95rem">No scans yet.</p>}
           {scans.length > 0 && (
             <div class="table-scroll">
               <table class="history">
-                <thead><tr><th>When</th><th>Kind</th><th>Pages read</th><th>Skipped</th><th>Facts</th><th>Red</th><th>Grey</th></tr></thead>
+                <thead><tr><th>When</th><th>Kind</th><th>Pages read</th><th>Skipped</th><th>Facts</th><th>This run found: red pairs</th><th>This run found: grey pairs</th></tr></thead>
                 <tbody>
                   {scans.map((s) => (
                     <tr><td>{seenLabel(s.ended ?? s.started)}</td><td>{kindLabel[s.kind] ?? s.kind}</td><td>{n(s.pagesRead)}</td><td>{n(s.pagesSkipped)}</td><td>{n(s.facts)}</td><td>{n(s.reds)}</td><td>{n(s.greys)}</td></tr>
