@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fixOptions, groupReds, twinKey, uniqueCards } from "../src/lib/clash-view.ts";
+import { showText } from "../src/lib/quote-view.ts";
 import { canonUnit } from "../src/core/position.ts";
 import type { ClashSide, ClashView } from "../src/lib/store.ts";
 
@@ -69,7 +70,7 @@ describe("fix wording over every recorded card", () => {
         lines++;
         const [mine, other] = o.page === "A" ? [c.a, c.b] : [c.b, c.a];
         const line = o.wording;
-        const old = mine.quote.includes(" | ") ? null : mine.quote;
+        const old = mine.quote.includes(" | ") ? null : showText(mine.quote);
         const was = old ?? line;
         if (old) {
           const [x, y] = [nums(old), nums(line)];
@@ -77,7 +78,7 @@ describe("fix wording over every recorded card", () => {
           const moved = y.map((n, i) => (n === x[i] ? -1 : i)).filter((i) => i >= 0);
           expect(moved.length, `card ${c.id} ${o.page}: ${line}`).toBe(1);
           const i = moved[0];
-          expect(y[i], `card ${c.id}`).toBe((other.value ?? "").match(/\d[\d,.]*[kKmM]?/)?.[0]);
+          expect(y[i].replace(/,/g, ""), `card ${c.id}`).toBe((other.value ?? "").match(/\d[\d,.]*[kKmM]?/)?.[0]?.replace(/,/g, ""));
           // the unit that follows the replaced number in the original is the fact's own unit
           const at = old.indexOf(x[i]);
           const stem = canonUnit(mine.unit ?? "");
@@ -164,14 +165,14 @@ describe("the R2 card", () => {
         const mine = o.page === "A" ? c.a : c.b;
         if (mine.quote.includes(" | ")) continue;
         lines++;
-        const [x, y] = [nums(mine.quote), nums(o.wording)];
+        const [x, y] = [nums(showText(mine.quote)), nums(o.wording)];
         expect(y.length, `card ${c.id}`).toBe(x.length);
         const moved = y.map((n, i) => (n === x[i] ? -1 : i)).filter((i) => i >= 0);
         expect(moved.length, `card ${c.id}: ${o.wording}`).toBeLessThanOrEqual(1);
         // the number that moved is the first occurrence of the fact's own value, unless an earlier one is a threshold
         if (moved.length === 1 && mine.value && x.filter((n) => n === nums(mine.value!)[0]).length > 1) {
           const first = (x as string[]).indexOf(String(nums(String(mine.value))[0]));
-          const before = mine.quote.slice(0, mine.quote.indexOf(x[moved[0]]));
+          const before = showText(mine.quote).slice(0, showText(mine.quote).indexOf(x[moved[0]]));
           expect(moved[0] === first || /(above|over|more than|exceed)/i.test(before), `card ${c.id}: ${o.wording}`).toBe(true);
         }
       }

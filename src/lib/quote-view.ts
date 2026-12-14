@@ -56,8 +56,10 @@ export interface ValueSplit {
 export function splitAtValue(quote: string, value: string | null): ValueSplit {
   const v = (value ?? "").trim();
   if (v) {
-    const at = quote.toLowerCase().indexOf(v.toLowerCase());
-    if (at >= 0) return { before: quote.slice(0, at), hit: quote.slice(at, at + v.length), after: quote.slice(at + v.length) };
+    for (const w of new Set([v, showText(v)])) {
+      const at = quote.toLowerCase().indexOf(w.toLowerCase());
+      if (at >= 0) return { before: quote.slice(0, at), hit: quote.slice(at, at + w.length), after: quote.slice(at + w.length) };
+    }
   }
   return { before: quote, hit: "", after: "" };
 }
@@ -110,3 +112,16 @@ export function clip(text: string, max: number, keep?: string | null): string {
   }
   return `${start > 0 ? "\u2026" : ""}${t.slice(start, end).trim()}${end < t.length ? "\u2026" : ""}`;
 }
+
+/**
+ * Numbers as a reader expects to see them: "5000000" is "5,000,000" and "5 %" is "5%". Only numbers of five digits or more in running text (a port such as 8000 or a year stays as written; a value with its unit takes four). Anything glued to a letter, a dot or a dash is left too:
+ * anything glued to a letter, a dot or a dash (an id, a version, a date). Used wherever text is shown; the stored text is not changed.
+ */
+export function fmtNumbers(t: string, minDigits = 5): string {
+  return t
+    .replace(/(\d)\s+%/g, "$1%")
+    .replace(/(?<![\w.,/-])(\$?)(\d{4,})(?![\w]|[.,]\d)/g, (m, d: string, n: string) => (n.length < minDigits || /^(19|20)\d\d$/.test(n) ? m : d + n.replace(/\B(?=(\d{3})+$)/g, ",")));
+}
+
+/** Text as a reader sees it: no Markdown escapes, numbers with their separators. */
+export const showText = (t: string): string => fmtNumbers(unescapeMd(t));

@@ -4,8 +4,8 @@
 import type { Db } from "./db.ts";
 import { listClashes, type ClashView } from "./store.ts";
 import { groupReds, uniqueCards, isSolidRed, pageLabel, plainTitle, sideLine, valueText } from "./clash-view.ts";
-import { splitAtValue, unescapeMd } from "./quote-view.ts";
-export { unescapeMd };
+import { showText, splitAtValue, unescapeMd } from "./quote-view.ts";
+export { unescapeMd, showText };
 import { cachedJson } from "./cache.ts";
 
 export type Truth = "clash" | "not_clash";
@@ -74,7 +74,7 @@ function contextOf(s: ClashView["a"]): string {
   const parts: string[] = [];
   if (s.scope) parts.push(s.scope);
   if (one.columns) parts.push(`table: ${one.columns}`);
-  return unescapeMd(parts.join(" · "));
+  return showText(parts.join(" · "));
 }
 
 /** A footnote marker left after a number in a table cell ("10 GB 3", "5 minutes[1]", "30 days¹") is not part of the quote. */
@@ -104,7 +104,7 @@ function sideOf(c: ClashView, which: "a" | "b"): RoundSide {
   const s = c[which];
   const one = sideLine(s);
   const q = splitAtValue(stripFootnotes(one.line), s.value);
-  return { title: pageLabel(s.title, s.url), context: contextOf(s), url: s.url, before: unescapeMd(q.before), hit: unescapeMd(q.hit ?? ""), after: unescapeMd(q.after) };
+  return { title: pageLabel(s.title, s.url), context: contextOf(s), url: s.url, before: showText(q.before), hit: showText(q.hit ?? ""), after: showText(q.after) };
 }
 
 /** A page's name when it has no title: the last words of its address. */
@@ -265,7 +265,7 @@ export function explain(truth: Truth, c: ClashView): string {
     return `Both pages are live. One says ${valueText(c.a)} and the other says ${valueText(c.b)}, about the same thing. ${c.handChecked ? "A person checked both pages by hand." : "All three models agreed it is the same fact."}`;
   }
   const reason = c.checkedNotClash ? c.checkNote : c.greyNote ?? c.votes.find((v) => !v.sameFact && v.reason)?.reason ?? c.votes.find((v) => v.reason)?.reason ?? null;
-  if (reason) return sentence(unescapeMd(reason));
+  if (reason) return sentence(showText(reason));
   if (c.a.scope && c.b.scope && c.a.scope !== c.b.scope) return `Page A is about ${c.a.scope} and page B about ${c.b.scope}, so ${valueText(c.a)} and ${valueText(c.b)} answer different questions.`;
   return `${valueText(c.a)} and ${valueText(c.b)} describe different things.`;
 }

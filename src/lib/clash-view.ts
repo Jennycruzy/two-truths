@@ -1,6 +1,6 @@
 // How a stored clash is shown: one fact per quote, duplicate cards grouped, and the state a card is in
 // (full red, awaiting a hand check, checked by hand, grey).
-import { unescapeMd } from "./quote-view.ts";
+import { fmtNumbers, showText, unescapeMd } from "./quote-view.ts";
 import type { ClashSide, ClashView } from "./store.ts";
 import { canonUnit, foldQuote, placeFacts } from "../core/position.ts";
 import { normalizeUnit, parseValueText } from "../core/units.ts";
@@ -22,9 +22,15 @@ export interface OneFact {
  * and that cell. A quote that is not a row is already one fact and is returned as it is.
  */
 export function oneFact(rawQuote: string, rawHeader: string | null | undefined, value: string | null, scope: string | null): OneFact {
-  // escapes the Markdown source carries ("\\$15") are not shown; the stored quote keeps them
-  const quote = unescapeMd(rawQuote);
-  const tableHeader = rawHeader == null ? rawHeader : unescapeMd(rawHeader);
+  // escapes the Markdown source carries ("\\$15") are not shown, and numbers get their separators; the stored quote keeps its text
+  const f = factLine(showText(rawQuote), rawHeader == null ? rawHeader : showText(rawHeader), value == null ? value : showText(value), scope);
+  return f;
+}
+
+/** The same, on text as it is stored: used to find where a number sits, never shown. */
+export const storedLine = (quote: string, header: string | null | undefined, value: string | null, scope: string | null): OneFact => factLine(quote, header, value, scope);
+
+function factLine(quote: string, tableHeader: string | null | undefined, value: string | null, scope: string | null): OneFact {
   const cells = cellsOf(quote);
   const v = fold(value ?? "");
   const columns = tableHeader && cellsOf(tableHeader).length >= 2 ? cellsOf(tableHeader).join(" | ") : null;
@@ -173,7 +179,7 @@ export const plainTitle = (c: Pick<ClashView, "subject" | "attribute" | "a" | "b
 
 /** "7 days" from a side's value and unit, without saying the unit twice. */
 export const valueText = (x: { value: string | null; unit: string | null }): string => {
-  const value = unescapeMd((x.value ?? "").trim());
+  const value = fmtNumbers(unescapeMd((x.value ?? "").trim()), 4);
   const unit = (x.unit ?? "").trim();
   // money is written as money: "100.00" in USD is "$100.00", and "1 USD" is "$1"
   const usd = /^(?:USD|US\$|\$|US dollars?|dollars?)$/i;
@@ -256,7 +262,7 @@ const unitKind = (unit: string | null, norm: string | null | undefined): string 
  */
 function swapOwnNumber(c: Pick<ClashView, "a" | "b"> & { attribute?: string; subject?: string }, mine: ClashSide, other: ClashSide): string | null {
   if (mine.value == null || other.value == null) return null;
-  const line = sideLine(mine).line;
+  const line = storedLine(mine.quote, mine.tableHeader, mine.value, mine.scope).line;
   const token = numberToken(other.value);
   const want = parseValueText(mine.value);
   if (!token || !want) return null;
@@ -330,7 +336,7 @@ export function fixOptions(c: Pick<ClashView, "a" | "b"> & { attribute?: string;
     if (!wording) continue;
     // the scope is shown beside the wording only when the wording does not already carry it ("Free · Retention: 7 days" needs no "Free" next to it)
     const carries = !!mine.scope && fold(wording).includes(fold(mine.scope.replace(/\s+plan$/i, "")));
-    out.push({ page, title: mine.title ?? "Page", url: mine.url, scope: carries ? null : mine.scope, wording });
+    out.push({ page, title: mine.title ?? "Page", url: mine.url, scope: carries ? null : mine.scope, wording: showText(wording) });
   }
   return out;
 }

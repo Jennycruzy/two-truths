@@ -6,7 +6,7 @@ import { decide, decideWithEscalation, JURY_PROMPT_VERSION, needsEscalation, pai
 import { withinStatedRange } from "../core/within.ts";
 import { datedNote, datedReason } from "../core/dated.ts";
 import { judgePair, writeFix, type JuryDeps } from "./jury.ts";
-import { clip, unescapeMd } from "./quote-view.ts";
+import { clip, showText } from "./quote-view.ts";
 import { MODEL_KEY, costUsd, creditsFor, requirePrices, sumCostUsd, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
 import type { Db } from "./db.ts";
 import * as store from "./store.ts";
@@ -555,7 +555,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
         ruleGreys++;
         judged++;
         greys++;
-        if (opts.onPair) await opts.onPair({ a: `${unescapeMd(item.pair.a.value)} ${item.pair.a.unit}`.trim(), b: `${unescapeMd(item.pair.b.value)} ${item.pair.b.unit}`.trim(), verdict: "grey", why: dated });
+        if (opts.onPair) await opts.onPair({ a: `${showText(item.pair.a.value)} ${item.pair.a.unit}`.trim(), b: `${showText(item.pair.b.value)} ${item.pair.b.unit}`.trim(), verdict: "grey", why: dated });
         return;
       }
       // A value inside a stated range or list of options is not a contradiction of it.
@@ -594,7 +594,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
       }
       await store.saveClash(db, item.pairId, verdict, fix, { escalated: verdict.escalated });
       judged++;
-      if (opts.onPair) await opts.onPair({ a: `${unescapeMd(item.pair.a.value)} ${item.pair.a.unit}`.trim() + ` \u00b7 ${clip(unescapeMd(item.pair.a.quote), 100, unescapeMd(item.pair.a.value))}`, b: `${unescapeMd(item.pair.b.value)} ${item.pair.b.unit}`.trim() + ` \u00b7 ${clip(unescapeMd(item.pair.b.quote), 100, unescapeMd(item.pair.b.value))}`, verdict: verdict.verdict === "red" ? "red" : "grey", why: clip(unescapeMd(recs.map((r) => r.vote?.reason).find((x) => x) ?? ""), 160), missing: recs.filter((r) => !r.vote && !r.error?.includes("budget")).map((r) => r.member.label) });
+      if (opts.onPair) await opts.onPair({ a: `${showText(item.pair.a.value)} ${item.pair.a.unit}`.trim() + ` \u00b7 ${clip(showText(item.pair.a.quote), 100, showText(item.pair.a.value))}`, b: `${showText(item.pair.b.value)} ${item.pair.b.unit}`.trim() + ` \u00b7 ${clip(showText(item.pair.b.quote), 100, showText(item.pair.b.value))}`, verdict: verdict.verdict === "red" ? "red" : "grey", why: clip(showText(recs.map((r) => r.vote?.reason).find((x) => x) ?? ""), 160), missing: recs.filter((r) => !r.vote && !r.error?.includes("budget")).map((r) => r.member.label) });
       if (verdict.verdict === "red") {
         reds++;
         if (verdict.strength === "3of3") strong++;
