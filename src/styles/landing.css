@@ -1153,3 +1153,15 @@ table.tracker td, table.tracker th { white-space: normal; }
 .gw-page .gw-head, .gw-note .gw-what { color: var(--muted); }
 .live-pairs .gw-red .gw-head { color: var(--red); }
 .live-pairs { margin-top: 12px; }
+
+/* five steps: one row of five on a wide screen, three and two (both rows full) on a tablet, one column on a phone */
+.steps { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 1100px) {
+  .steps { grid-template-columns: repeat(6, 1fr); }
+  .steps .step { grid-column: span 2; }
+  .steps .step:nth-child(n + 4) { grid-column: span 3; }
+}
+@media (max-width: 640px) {
+  .steps { grid-template-columns: 1fr; }
+  .steps .step, .steps .step:nth-child(n + 4) { grid-column: auto; }
+}

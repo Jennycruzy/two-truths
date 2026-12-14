@@ -44,7 +44,8 @@ const edition = scan?.kind !== "live";
 const groups = groupReds(clashes);
 const stateOf = (g: ClashGroup) => (g.members.some((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
 const greys = uniqueCards(clashes.filter((c) => c.verdict === "grey"));
-const when = site?.lastScanAt ?? scan?.ended ?? null;
+// one time per run, from the run's start, on this whole page
+const when = scans[0]?.started ?? site?.lastScanAt ?? scan?.ended ?? null;
 const n = (x: number) => x.toLocaleString("en-US");
 const byReason = new Map<string, DeskPage[]>();
 for (const p of notRead) byReason.set(p.reasonCode, [...(byReason.get(p.reasonCode) ?? []), p]);
@@ -60,7 +61,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
   <section class="page-head wrap">
     <p class="eyebrow">Site desk</p>
     <h1>{site ? site.domain : "This site could not be read right now."}</h1>
-    {site && <p class="lede">{when ? `Last scan ${seenLabel(when)}.` : "Not scanned yet."} <a href={`/app/site/${site.domain}/feed.xml`}>RSS feed of the red cards</a>.</p>}
+    {site && <p class="lede">{when ? `Read on ${seenLabel(when)}.` : "Not scanned yet."} <a href={`/app/site/${site.domain}/feed.xml`}>RSS feed of the red cards</a>.</p>}
   </section>
   {site && (
     <section class="wrap" style="padding-bottom: 80px">
@@ -68,7 +69,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
         <div class="card panel">
           <h2>At a glance</h2>
           <dl class="kv">
-            <div><dt>last scan</dt><dd>{when ? seenLabel(when) : "never"}</dd></div>
+            <div><dt>read on</dt><dd>{when ? seenLabel(when) : "never"}</dd></div>
             {(st?.figures ?? []).map((f) => <div><dt>{f.label}</dt><dd class:list={{ "red-n": f.key === "redCardsCheckedByHand" }}>{n(f.value)}</dd></div>)}
             {scan && scan.credits > 0 && <div><dt>last scan cost</dt><dd>{creditsLabel(scan.credits)}</dd></div>}
           </dl>
@@ -152,7 +153,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
                 <thead><tr><th>When</th><th>Kind</th><th>Pages read</th><th>Skipped</th><th>Facts</th><th>This run found: red pairs</th><th>This run found: grey pairs</th></tr></thead>
                 <tbody>
                   {scans.map((s) => (
-                    <tr><td>{seenLabel(s.ended ?? s.started)}</td><td>{kindLabel[s.kind] ?? s.kind}</td><td>{n(s.pagesRead)}</td><td>{n(s.pagesSkipped)}</td><td>{n(s.facts)}</td><td>{n(s.reds)}</td><td>{n(s.greys)}</td></tr>
+                    <tr><td>{seenLabel(s.started)}</td><td>{kindLabel[s.kind] ?? s.kind}</td><td>{n(s.pagesRead)}</td><td>{n(s.pagesSkipped)}</td><td>{n(s.facts)}</td><td>{n(s.reds)}</td><td>{n(s.greys)}</td></tr>
                   ))}
                 </tbody>
               </table>

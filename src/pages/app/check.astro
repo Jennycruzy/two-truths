@@ -5,7 +5,7 @@ import { openDb } from "../../lib/db";
 import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listClashes, lastScan, type ClashView } from "../../lib/store";
 import { agreeLabel, creditsLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../lib/quote-view";
-import { budgetToday, type Budget } from "../../lib/livecheck";
+import { budgetToday, EXTRACT_MODEL, type Budget } from "../../lib/livecheck";
 import { CHIP_POOL, pickChips, recentlyChecked, type Chip } from "../../lib/live-sites";
 import { cachedFigures, providerOf, type Figures } from "../../lib/figures";
 import { listTracked } from "../../lib/fixtracker";
@@ -50,6 +50,16 @@ const stateOf = (g: ClashGroup) => (g.members.some((m) => m.handChecked) ? "chec
 const fixesFor = (g: ClashGroup) => (site ? upstream.filter((f) => f.site === site!.domain && cardOfFix(f, site!.redRefs)?.id === g.lead.id) : []);
 const greys = uniqueCards(clashes.filter((c) => c.verdict === "grey"));
 /** A model's name as a person reads it: the prompt-version suffix is dropped and the job is said in words. */
+// the models grouped by the job they do, one row each, no model twice in a row's name list
+const callsOf = (name: string, keyed: boolean) => byModel.filter((m) => (keyed ? m.model === `${name}/p1` : m.model === name)).reduce((a, m) => a + m.calls, 0);
+const jobs: { job: string; models: string; calls: number | null }[] = byModel.length === 0 ? [] : [
+  { job: "Reads facts", models: `${EXTRACT_MODEL} (Anthropic)`, calls: callsOf(EXTRACT_MODEL, true) },
+  { job: "Votes", models: JURY_MEMBERS.map((m) => `${m.label} · ${m.model} (${providerOf(m.model)})`).join("  /  "), calls: JURY_MEMBERS.reduce((a, m) => a + callsOf(m.model, false), 0) },
+  { job: "Writes the fix wording", models: `${JURY_MEMBERS[0].model} (${providerOf(JURY_MEMBERS[0].model)})`, calls: null },
+  ...(byModel.some((m) => !/\/p\d+$/.test(m.model) && !JURY_MEMBERS.some((j) => j.model === m.model))
+    ? [{ job: "Earlier runs only, not asked now", models: byModel.filter((m) => !/\/p\d+$/.test(m.model) && !JURY_MEMBERS.some((j) => j.model === m.model)).map((m) => m.model).join(", "), calls: byModel.filter((m) => !/\/p\d+$/.test(m.model) && !JURY_MEMBERS.some((j) => j.model === m.model)).reduce((a, m) => a + m.calls, 0) }]
+    : []),
+];
 const plainModel = (m: string) => (/\/p\d+$/.test(m) ? `${m.replace(/\/p\d+$/, "")} (reads the numbers)` : m);
 const order = ["claude", "gpt", "gemini"];
 const strongModels = new Set(STRONG_MEMBERS.map((m) => m.model));
@@ -123,7 +133,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
             {rejected !== null && rejected > 0 && <div><dt>Facts rejected by the quote check</dt><dd>{n(rejected)}</dd></div>}
             {scan && scan.credits > 0 && <div><dt>this check cost</dt><dd>{creditsLabel(scan.credits)}</dd></div>}
           </dl>
-          {site.jury && site.jury.waiting > 0 && <p class="lede" style="margin-top:14px;font-size:0.95rem">{n(site.jury.waiting)} pairs are still waiting for the jury.</p>}
+          {site.jury && site.jury.waiting > 0 && <p class="lede" style="margin-top:14px;font-size:0.95rem">The jury judged the {n(site.jury.redPairs + site.jury.greyPairs)} pairs most likely to be the same fact; {n(site.jury.waiting)} others were set aside unjudged.</p>}
           <p class="lede" style="margin-top:18px;font-size:0.95rem">Every number on this page is read from the database when the page loads. <a href="/api/engine/status">The same numbers as JSON.</a> <a href={`/app/site/${site.domain}`}>The site desk</a>, with the scan history and an RSS feed.</p>
         </div>
       )}
@@ -165,11 +175,11 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
             <div><dt>rows in Netlify Database</dt><dd>{n(liveFigures.rows)}</dd></div>
           </dl>
         )}
-        {byModel.length > 0 && (
+        {jobs.length > 0 && (
           <div class="table-scroll">
             <table class="history tracker">
-              <thead><tr><th>Model</th><th>Provider</th><th>Gateway calls</th></tr></thead>
-              <tbody>{byModel.map((m) => <tr><td class="mono">{plainModel(m.model)}</td><td>{m.provider}</td><td>{n(m.calls)}</td></tr>)}</tbody>
+              <thead><tr><th>Job</th><th>Model</th><th>Gateway calls</th></tr></thead>
+              <tbody>{jobs.map((j) => <tr><td>{j.job}</td><td class="mono">{j.models}</td><td>{j.calls === null ? "counted with the votes" : n(j.calls)}</td></tr>)}</tbody>
             </table>
           </div>
         )}

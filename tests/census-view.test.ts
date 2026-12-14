@@ -5,7 +5,7 @@ import type { FixRow } from "../src/lib/fix-view.ts";
 
 describe("pagesLabel", () => {
   it("says how many pages were read of how many are listed, with the plan", () => {
-    expect(pagesLabel({ edition: "census", listed: 4812, read: 120, plan: "limits, pricing and quotas pages" })).toBe("120 of 4,812 pages: limits, pricing and quotas pages");
+    expect(pagesLabel({ edition: "census", listed: 4812, read: 120, plan: "limits, pricing and quotas pages" })).toBe("120 of 4,812 pages");
   });
   it("says all pages for a site read in full, and a live check as such", () => {
     expect(pagesLabel({ edition: "census", listed: 450, read: 450, plan: null })).toBe("All 450 pages");

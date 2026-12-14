@@ -154,7 +154,14 @@ if (failed) Astro.response.status = 500;
 
         <div class="card panel" id="fixes">
           <h2>Fix</h2>
-          {fixes.length === 0 && <p class="lede" style="font-size:0.95rem">No fix is being tracked for this card yet.</p>}
+          {fixes.length === 0 && cardFixes.length === 0 && <p class="lede" style="font-size:0.95rem">No fix is being tracked for this card yet.</p>}
+          {cardFixes.length > 0 && (
+            <ul class="fix-list">
+              {cardFixes.map((f) => (
+                <li>{f.url ? <a href={f.url} rel="noopener" class="mono">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span>{f.noticeUrl && <> <a class="mono" href={f.noticeUrl} rel="noopener">closing comment</a></>}</li>
+              ))}
+            </ul>
+          )}
           {fixes.length > 0 && (
             <ul class="fix-list">
               {fixes.map((f) => (

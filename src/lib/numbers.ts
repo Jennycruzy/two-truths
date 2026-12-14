@@ -36,14 +36,14 @@ export function siteFigures(s: SiteFigureInput): Figure[] {
   optional("pagesNotRead", "Pages not read", s.notRead);
   optional("snippetsKept", "Snippets kept", s.snippets);
   optional("factsExtracted", "Facts extracted", s.facts);
+  // every count a reader sees is in cards; pairs appear only in the funnel, with the arithmetic
   if (s.cards.red + s.cards.grey > 0) {
+    out.push({ key: "redCards", label: "Red cards", value: s.cards.red });
     out.push({ key: "redCardsCheckedByHand", label: "Red cards checked by hand", value: s.cards.redCheckedByHand });
     optional("redCardsNotYetChecked", "Red cards not yet checked by hand", s.cards.redNotYetChecked);
     out.push({ key: "greyCards", label: "Grey cards: different numbers, not the same fact", value: s.cards.grey });
   }
-  // the pair count comes last: most pairs with different numbers are grey, so it is not the headline of a site
-  optional("pairsDifferentNumbers", "Pairs of facts with different numbers", pairsDifferent);
-  optional("pairsViaSynonyms", "Of those, lined up through a synonym map", s.pairs.candidate);
+  void pairsDifferent;
   return out;
 }
 
@@ -80,9 +80,10 @@ export function siteFunnel(i: { facts: number; pairsDifferent: number; redPairs:
     ...(i.datedPairs > 0 ? [{ key: "datedPage", label: "of those, set aside as a dated page (a blog post or changelog entry, not a current rival)", value: i.datedPairs }] : []),
     { key: "pairsGrey", label: "of those, grey: different numbers, not the same fact", value: otherGrey },
     { key: "pairsSameFactSameScope", label: "of those, called the same fact in the same scope by the models", value: i.redPairs },
-    ...(i.waiting > 0 ? [{ key: "pairsWaiting", label: "of those, still waiting for the jury", value: i.waiting }] : []),
+    ...(i.waiting > 0 ? [{ key: "pairsWaiting", label: `of those, set aside unjudged (the jury judged the ${i.redPairs + i.greyPairs} pairs most likely to be the same fact)`, value: i.waiting }] : []),
     ...(rest > 0 ? [{ key: "pairsOther", label: "of those, changed since the last jury run", value: rest }] : []),
-    { key: "redCards", label: "Red cards a reader sees (pairs about one claim are one card)", value: i.cards.red },
+    { key: "redCards", label: `Red cards a reader sees: the ${i.redPairs} red pairs, with pairs about one claim made one card`, value: i.cards.red },
+    { key: "greyCards", label: `Grey cards a reader sees: the ${otherGrey + i.datedPairs} grey pairs, with pairs that quote the same two lines made one card`, value: i.cards.grey },
     { key: "redCardsCheckedByHand", label: "Red cards checked by hand", value: i.cards.redCheckedByHand },
   ];
 }

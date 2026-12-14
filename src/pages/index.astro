@@ -50,7 +50,7 @@ const cards = card
 <Base current="">
   <section class="hero wrap">
     {card ? (
-      <p class="eyebrow"><span class="pulse"></span> Read from docs.netlify.com, {seenLabel(card.seenAt)}</p>
+      <p class="eyebrow"><span class="pulse"></span> Read from docs.netlify.com, {seenLabel(card.seenAt).replace(/,.*$/, "")}</p>
     ) : (
       <p class="eyebrow">Docs consistency checker</p>
     )}
@@ -92,7 +92,7 @@ const cards = card
               <figcaption class="foot src">
                 <span class="title">{q.title ?? "Netlify docs"}</span>
                 <a class="mono" href={q.url} rel="noopener">{shortUrl(q.url)}</a>
-                <span class="mono">Free plan · {q.attribute} · seen {seenLabel(q.seenAt)}</span>
+                <span class="mono">Free plan · {q.attribute} · seen {seenLabel(q.seenAt).replace(/,.*$/, "")}</span>
               </figcaption>
             </figure>
           </>

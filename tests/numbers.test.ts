@@ -37,7 +37,9 @@ describe("the numbers on a page and in the JSON", () => {
     expect(s.cards).toEqual({ red: shown.length, redCheckedByHand: 0, redNotYetChecked: shown.length, grey: 1 });
     expect(s.figures).toEqual(siteFigures({ listed: s.listed, read: s.read, notRead: s.notRead, snippets: s.snippets, facts: s.facts, pairs: s.pairs, cards: s.cards }));
     const byKey = Object.fromEntries(s.figures.map((f) => [f.key, f.value]));
-    expect(byKey).toMatchObject({ pagesListed: 4, pagesRead: 3, pagesNotRead: 1, factsExtracted: 4, pairsDifferentNumbers: 3, greyCards: 1 });
+    expect(byKey).toMatchObject({ pagesListed: 4, pagesRead: 3, pagesNotRead: 1, factsExtracted: 4, redCards: shown.length, greyCards: 1 });
+    // pairs are not in the figures a reader sees: they are counted in cards, and pairs live only in the funnel
+    expect(byKey).not.toHaveProperty("pairsDifferentNumbers");
     expect(byKey.redCardsNotYetChecked).toBe(shown.length);
     expect(status.totalFigures).toEqual(totalFigures(status.totals));
     expect(status.totals).toMatchObject({ sites: 1, pagesRead: 3, facts: 4, pairs: 3 });
@@ -97,7 +99,7 @@ describe("the numbers on a page and in the JSON", () => {
     const buckets = ["datedPage", "pairsGrey", "pairsSameFactSameScope", "pairsWaiting", "pairsOther"].reduce((n, k) => n + (v[k] ?? 0), 0);
     expect(buckets).toBe(v.pairsDifferentNumbers);
     const keys = s.figures.map((f) => f.key);
-    expect(keys.indexOf("pairsDifferentNumbers")).toBeGreaterThan(keys.indexOf("redCardsCheckedByHand"));
+    expect(keys).not.toContain("pairsDifferentNumbers");
     expect(status.totalFigures.map((f) => f.key)).toEqual(["sites", "pagesRead", "facts", "redCardsCheckedByHand"]);
     expect(status.totals.pairs).toBe(3);
     await d.close();
@@ -129,7 +131,7 @@ describe("the numbers on a page and in the JSON", () => {
     expect(check).toContain("site.funnel.map");
     expect(check).toContain("Grey means different numbers, but not the same fact");
     const census = readFileSync("src/pages/app/census.astro", "utf8");
-    expect(census).toContain("Red cards checked by hand");
+    expect(census).toContain("Red cards (checked by hand)");
     expect(census).toContain("pagesLabel(s)");
     expect(census).not.toContain("Pairs with different values");
   });

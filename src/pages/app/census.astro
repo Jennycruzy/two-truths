@@ -44,7 +44,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
   <section class="page-head wrap">
     <p class="eyebrow">Census</p>
     <h1>Every site read, and what came back.</h1>
-    <div class="lede">Each row is a docs site the engine has read with at least one red card or fix. <details class="more"><summary>More</summary><span>A site small enough is read in full. A big one is read by plan: the pages most likely to state limits, prices and quotas, and the pages of any clash already known, and its row says how many pages were read of how many are listed. A live check, which a visitor starts from the check page, reads 30 pages and says so. Pages it could not read are counted with the reason, never skipped quietly.</span></details></div>
+    <div class="lede">Each row is a docs site the engine has read with at least one red card or fix. <details class="more"><summary>More</summary><span>A site small enough is read in full. A big one is read by plan: the pricing, limits and quotas pages first, then the pages of any clash already known, so each row gives only how many pages were read of how many are listed. A live check, which a visitor starts from the check page, reads 30 pages and says so. Pages it could not read are counted with the reason, never skipped quietly.</span></details></div>
     <FixesRow rows={fixes} big />
   </section>
   <section class="wrap" style="padding-bottom: 80px">
@@ -65,8 +65,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
                 <th>Pages read</th>
                 <th class="num">Not read</th>
                 <th class="num">Facts</th>
-                <th class="num">Red cards</th>
-                <th class="num">Red cards checked by hand</th>
+                <th class="num">Red cards (checked by hand)</th>
                 <th class="num">Grey cards</th>
                 <th>Fixes</th>
               </tr>
@@ -78,14 +77,13 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
                   <td data-label="Pages read">{pagesLabel(s)}</td>
                   <td class="num" data-label="Not read">{n(s.notRead)}</td>
                   <td class="num" data-label="Facts">{n(s.facts)}</td>
-                  <td class="num" data-label="Red cards">{n(s.cards.red)}</td>
-                  <td class="num" data-label="Red cards checked by hand">{n(s.cards.redCheckedByHand)}</td>
+                  <td class="num" data-label="Red cards">{n(s.cards.red)}{s.cards.red > 0 && s.cards.redCheckedByHand < s.cards.red ? ` (${n(s.cards.redCheckedByHand)} checked)` : ""}</td>
                   <td class="num" data-label="Grey cards">{n(s.cards.grey)}</td>
                   <td data-label="Fixes">
                     {fixesOf(s.domain, fixes).length > 0 ? (
                       <ul class="fix-cell">
                         {fixesOf(s.domain, fixes).map((f) => (
-                          <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span>{f.noticeUrl && <> <a class="mono" href={f.noticeUrl} rel="noopener">closing comment</a></>} {cardOfFix(f, s.redRefs) ? <a class="fix-card" href={`/app/site/${s.domain}/clash/${cardOfFix(f, s.redRefs)!.id}`}>card {cardOfFix(f, s.redRefs)!.id}</a> : <span class="g-note">fix tracked from an earlier read{f.line.startsWith("Merged") ? ": merged, so this read finds no card for it" : ": this read finds no red card for it"}</span>}</li>
+                          <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span>{f.noticeUrl && <> <a class="mono" href={f.noticeUrl} rel="noopener">closing comment</a></>} {cardOfFix(f, s.redRefs) ? <a class="fix-card" href={`/app/site/${s.domain}/clash/${cardOfFix(f, s.redRefs)!.id}`}>card {cardOfFix(f, s.redRefs)!.id}</a> : <span class="g-note">{f.values ? `filed for the clash ${f.values[0]} against ${f.values[1]}` : "filed from an earlier read"}{f.line.startsWith("Merged") ? ", now merged, so this read no longer shows it" : s.cards.red > 0 ? "; it is not one of this site's red cards in this read" : "; this read shows no red card for it"}</span>}</li>
                         ))}
                       </ul>
                     ) : "none"}
