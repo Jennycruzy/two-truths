@@ -53,7 +53,7 @@ const kindLabel: Record<string, string> = { live: "live check", nightly: "nightl
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
 Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, stale-while-revalidate=1800");
 ---
-<Base title={site ? `${site.domain} desk` : "Site"} description={site ? `What Two Truths found in the docs of ${site.domain}: every clash, the pages it read and the ones it could not.` : "This site could not be read right now."}>
+<Base title={site ? `${site.domain} desk` : "Site"} image={site ? `/og/site/${site.domain}.png` : undefined} description={site ? `What Two Truths found in the docs of ${site.domain}: every clash, the pages it read and the ones it could not.` : "This site could not be read right now."}>
   <Fragment slot="head">
     {site && <link rel="alternate" type="application/rss+xml" title={`Red cards for ${site.domain}`} href={`/app/site/${site.domain}/feed.xml`} />}
     {!site && <meta name="robots" content="noindex" />}
