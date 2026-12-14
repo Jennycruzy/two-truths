@@ -6,6 +6,7 @@ import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listClashes, lastScan, type ClashView } from "../../lib/store";
 import { agreeLabel, creditsLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../lib/quote-view";
 import { budgetToday, type Budget } from "../../lib/livecheck";
+import { CHIP_POOL, pickChips, recentlyChecked, type Chip } from "../../lib/live-sites";
 import { cachedFigures, providerOf, type Figures } from "../../lib/figures";
 import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
@@ -18,6 +19,7 @@ let scan: Awaited<ReturnType<typeof lastScan>> = null;
 let upstream: FixRow[] = fixRows([]);
 let liveFigures: Figures | null = null;
 let liveBudget: Budget | null = null;
+let suggestions: Chip[] = [];
 let byModel: { model: string; provider: string; calls: number }[] = [];
 try {
   const db = openDb();
@@ -26,6 +28,7 @@ try {
   const sites = status.sites;
   liveFigures = await cachedFigures(db);
   liveBudget = await budgetToday(db);
+  suggestions = pickChips(CHIP_POOL, await recentlyChecked(db), 5);
   byModel = status.model.byModel.map((m) => ({ model: m.model, provider: providerOf(m.model), calls: m.calls }));
   site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
   if (site) {
@@ -41,15 +44,8 @@ try {
 // A saved edition shows a red card as "awaiting hand check" until a person has confirmed it.
 const edition = scan?.kind !== "live";
 const groups = groupReds(clashes);
-const stateOf = (g: ClashGroup) => (g.members.every((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
+const stateOf = (g: ClashGroup) => (g.members.some((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
 const greys = uniqueCards(clashes.filter((c) => c.verdict === "grey"));
-const suggestions = [
-  { host: "neon.com", note: "database plans and limits" },
-  { host: "docs.pinecone.io", note: "index and usage limits" },
-  { host: "docs.turso.tech", note: "database limits" },
-  { host: "hono.dev", note: "a small docs site" },
-  { host: "docs.railway.com", note: "plans and usage" },
-];
 const order = ["claude", "gpt", "gemini"];
 const strongModels = new Set(STRONG_MEMBERS.map((m) => m.model));
 const currentModels = new Set(JURY_MEMBERS.map((m) => m.model));
@@ -84,7 +80,8 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
         <input id="live-url" name="url" type="text" inputmode="url" autocomplete="off" placeholder="docs.example.com" maxlength="200" required />
         <button class="btn btn-primary" type="submit">Check this site</button>
       </form>
-      <p class="hint live-suggest">Or try one: {suggestions.map((x) => <button type="button" class="chip" data-suggest={x.host} title={x.note}>{x.host}</button>)}</p>
+      <p class="hint live-suggest" data-live-chips>{suggestions.length > 0 ? "Or try one nobody has checked today: " : ""}{suggestions.map((x) => <button type="button" class="chip" data-suggest={x.host} title={x.note}>{x.host}</button>)}</p>
+      <div class="live-saved" data-live-saved hidden></div>
       <p class="notice problem" data-live-msg role="alert" hidden></p>
       <div class="live-run" data-live-run hidden>
         <p class="live-line mono" data-live-line aria-live="polite"></p>
@@ -94,7 +91,8 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
         <ul class="live-log" data-live-log></ul>
         <div class="live-done" data-live-done hidden></div>
       </div>
-      <p class="hint" data-live-budget>{liveBudget ? `Today's live-check budget: ${liveBudget.usedCredits} of ${liveBudget.capCredits} credits used. One check per visitor every 10 minutes; a site checked in the last 24 hours opens its saved edition.` : ""}</p>
+      <p class="hint" data-live-budget>{liveBudget ? `Today's live-check budget: ${liveBudget.usedCredits} of ${liveBudget.capCredits} credits used.` : ""}</p>
+      <p class="hint">One check per visitor every 10 minutes; a site checked in the last 24 hours opens its saved edition and says what was called then.</p>
       <noscript><p class="hint">The live check needs JavaScript. The saved editions below work without it.</p></noscript>
     </div>
   </section>

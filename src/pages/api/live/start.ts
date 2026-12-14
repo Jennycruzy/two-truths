@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
 import { callerBucket } from "../../../lib/ratelimit";
 import { startCheck } from "../../../lib/livecheck";
+import { CHIP_POOL, pickChips, recentlyChecked, savedInfo } from "../../../lib/live-sites";
 import { guardPost } from "../../../lib/request-guard";
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
@@ -17,7 +18,11 @@ export const POST: APIRoute = async ({ request, url, clientAddress }) => {
   try {
     const db = openDb();
     const r = await startCheck(db, { input: body.url, bucket: callerBucket("live", clientAddress, Date.now, process.env.RATE_SALT, { stable: true }) });
-    if (r.kind === "saved") return json(200, { ok: true, saved: true, domain: r.domain, edition: `/app/site/${r.domain}` });
+    if (r.kind === "saved") {
+      const info = await savedInfo(db, r.domain).catch(() => null);
+      const chips = pickChips(CHIP_POOL, await recentlyChecked(db).catch(() => new Set<string>()), 5);
+      return json(200, { ok: true, saved: true, domain: r.domain, edition: `/app/site/${r.domain}`, info, chips });
+    }
     if (r.kind === "refused") {
       const status = r.reason === "invalid" ? 400 : r.reason === "busy" ? 503 : 429;
       return json(status, { ok: false, reason: r.reason, error: r.error, budget: r.budget ?? null }, r.retryAfter ? { "retry-after": String(r.retryAfter) } : {});

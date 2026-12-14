@@ -1079,3 +1079,15 @@ table.tracker td, table.tracker th { white-space: normal; }
 .fix-cell li {
   overflow-wrap: anywhere;
 }
+
+/* a round shows where each quote comes from: the page, and the plan, region, model or table column it is about */
+.g-meta { display: grid; gap: 2px; font-size: 0.85rem; color: var(--muted); min-width: 0; }
+.g-page { overflow-wrap: anywhere; }
+.g-context { overflow-wrap: anywhere; }
+.g-cardlink { font-size: 0.9rem; }
+.g-deckline { margin: 4px 0; }
+.g-recap { display: grid; gap: 8px; padding-left: 20px; margin: 12px 0; }
+.g-recap li.win::marker { color: #3ddc97; }
+.g-recap li.miss::marker { color: #ff6b6b; }
+.g-recap-pick { color: var(--muted); font-size: 0.82rem; }
+.live-saved { display: grid; gap: 10px; margin-top: 14px; }

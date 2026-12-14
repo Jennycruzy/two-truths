@@ -53,7 +53,85 @@ if (root) {
     shown++;
   }
 
+  const saved = root.querySelector<HTMLElement>("[data-live-saved]")!;
+  const chipBox = root.querySelector<HTMLElement>("[data-live-chips]")!;
+  const el = (tag: string, text: string, cls = "") => {
+    const x = document.createElement(tag);
+    x.textContent = text;
+    if (cls) x.className = cls;
+    return x;
+  };
+  const wireChip = (b: HTMLButtonElement) =>
+    b.addEventListener("click", () => {
+      input.value = b.dataset.suggest ?? "";
+      void start(input.value);
+    });
+
+  /** A site that opens as it is: say so plainly, show the calls that were made when it was checked, and offer fresh sites. */
+  function showSaved(j: { domain: string; edition: string; info: { kind: string; hoursAgo: number | null; calls: number; byModel: { model: string; provider: string; calls: number }[]; stored: { provider: string; model: string; purpose: string; verdict: string }[] } | null; chips: { host: string; note: string }[] }) {
+    run.hidden = true;
+    saved.hidden = false;
+    saved.textContent = "";
+    const i = j.info;
+    const when = i?.hoursAgo == null ? "recently" : i.hoursAgo < 1 ? "less than an hour ago" : `${Math.round(i.hoursAgo)} h ago`;
+    saved.append(el("h3", `Checked ${when}: ${n(i?.calls ?? 0)} Netlify AI Gateway calls made then, 0 new now`, "live-logtitle"));
+    saved.append(el("p", `${j.domain} was read ${when}${i?.kind === "live" ? " by a live check" : " by the census"}, so it opens as it is and makes no new calls. These are the calls that read it:`, "lede"));
+    if (i && i.byModel.length) {
+      const ul = document.createElement("ul");
+      ul.className = "live-log";
+      for (const m of i.byModel) {
+        const li = document.createElement("li");
+        li.className = `gw gw-${m.provider.toLowerCase()}`;
+        li.append(el("span", `${m.provider} · ${m.model}`, "gw-head mono"), el("span", `${n(m.calls)} calls`, "gw-meta mono"));
+        ul.append(li);
+      }
+      saved.append(ul);
+    }
+    if (i && i.stored.length) {
+      const ul = document.createElement("ul");
+      ul.className = "live-log";
+      for (const s of i.stored.slice(0, 12)) {
+        const li = document.createElement("li");
+        li.className = `gw gw-${s.provider.toLowerCase()}`;
+        li.append(el("span", `${s.provider} · ${s.model}`, "gw-head mono"), el("span", `${s.purpose}: ${s.verdict}`, "gw-what"));
+        ul.append(li);
+      }
+      saved.append(ul);
+    }
+    const open = document.createElement("a");
+    open.className = "btn btn-primary";
+    open.href = j.edition;
+    open.textContent = "Open the saved edition";
+    saved.append(open);
+    if (j.chips.length) {
+      const p = el("p", "Or watch a fresh check, with new Gateway calls: ", "hint live-suggest");
+      for (const c of j.chips) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.dataset.suggest = c.host;
+        b.title = c.note;
+        b.textContent = c.host;
+        wireChip(b);
+        p.append(b);
+      }
+      saved.append(p);
+    }
+    void refreshBudget();
+  }
+
+  async function refreshBudget() {
+    try {
+      const r = await fetch("/api/live/budget", { cache: "no-store" });
+      const j = await r.json();
+      if (j.ok) budget.textContent = `Today's live-check budget: ${j.budget.usedCredits} of ${j.budget.capCredits} credits used.`;
+    } catch {
+      /* the figure printed with the page stays */
+    }
+  }
+
   function paint(s: State) {
+    saved.hidden = true;
     run.hidden = false;
     const total = s.pagesTotal || 0;
     const reading = s.stage === "extract" || s.stage === "pair" || s.stage === "jury" || s.status === "done";
@@ -76,6 +154,7 @@ if (root) {
       stage.textContent = s.note ? `Saved as an edition with its own address. ${s.note}` : "Saved as an edition with its own address.";
       button.disabled = false;
       window.clearInterval(timer);
+      void refreshBudget();
     } else if (s.status === "failed") {
       say(`The check stopped: ${s.error ?? "it failed"}. What it had read is kept.`, true);
       button.disabled = false;
@@ -118,8 +197,8 @@ if (root) {
       const r = await fetch("/api/live/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: value }) });
       const j = await r.json();
       if (j.ok && j.saved) {
-        say("This site was checked recently. Opening its saved edition.");
-        location.href = j.edition;
+        showSaved(j);
+        button.disabled = false;
         return;
       }
       if (!j.ok) {
@@ -140,12 +219,8 @@ if (root) {
     e.preventDefault();
     void start(input.value);
   });
-  root.querySelectorAll<HTMLButtonElement>("[data-suggest]").forEach((b) =>
-    b.addEventListener("click", () => {
-      input.value = b.dataset.suggest ?? "";
-      void start(input.value);
-    }),
-  );
+  root.querySelectorAll<HTMLButtonElement>("[data-suggest]").forEach(wireChip);
+  void refreshBudget();
   const resume = /#live=(\d+)/.exec(location.hash);
   if (resume) {
     button.disabled = true;
