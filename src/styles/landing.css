@@ -392,6 +392,7 @@
 }
 
 .page-head h1 {
+  overflow-wrap: anywhere;
   font-size: clamp(2rem, 4.6vw, 3.4rem);
   line-height: 1.04;
   letter-spacing: -0.035em;
