@@ -1140,3 +1140,10 @@ table.tracker td, table.tracker th { white-space: normal; }
   .path .btn { padding: 7px 8px; font-size: 0.78rem; line-height: 1.2; text-align: left; min-height: 48px; }
   .path .pstep { flex: none; margin-right: 5px; width: 18px; height: 18px; font-size: 0.68rem; }
 }
+@media (max-width: 760px) {
+  /* on a phone the first screen keeps both readings: the numbers and the quote, with the source link; the rest is one tap away on the card */
+  .hero .proof .exact, .hero .proof .foot.src .title, .hero .proof .foot.src span.mono { display: none; }
+  .hero .proof .gap { display: none; }
+  .hero .proof .quote { padding-top: 12px; padding-bottom: 12px; }
+  .hero .proof .reading { margin-bottom: 4px; }
+}
