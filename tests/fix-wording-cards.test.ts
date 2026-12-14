@@ -170,7 +170,7 @@ describe("the R2 card", () => {
         expect(moved.length, `card ${c.id}: ${o.wording}`).toBeLessThanOrEqual(1);
         // the number that moved is the first occurrence of the fact's own value, unless an earlier one is a threshold
         if (moved.length === 1 && mine.value && x.filter((n) => n === nums(mine.value!)[0]).length > 1) {
-          const first = x.indexOf(nums(String(mine.value))[0]);
+          const first = (x as string[]).indexOf(String(nums(String(mine.value))[0]));
           const before = mine.quote.slice(0, mine.quote.indexOf(x[moved[0]]));
           expect(moved[0] === first || /(above|over|more than|exceed)/i.test(before), `card ${c.id}: ${o.wording}`).toBe(true);
         }
