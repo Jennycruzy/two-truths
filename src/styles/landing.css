@@ -1107,3 +1107,19 @@ table.tracker td, table.tracker th { white-space: normal; }
 .clean-list { display: grid; gap: 6px; padding-left: 0; list-style: none; margin: 8px 0 0; }
 .clean-list li { overflow-wrap: anywhere; }
 .fix-card { white-space: nowrap; }
+
+/* the clash itself, 3 days against 7 days, sits inside the first screen on a laptop and on a phone */
+.hero { padding-top: clamp(24px, 3.4vw, 44px); padding-bottom: clamp(28px, 4vw, 48px); }
+.hero h1 { font-size: clamp(2.2rem, 5.4vw, 4.2rem); }
+.hero .eyebrow { margin-bottom: clamp(10px, 1.6vw, 18px); }
+.hero .lede { margin-top: clamp(12px, 1.6vw, 18px); }
+.cta { margin-top: clamp(16px, 2.2vw, 26px); }
+.proof { margin-top: clamp(20px, 3vw, 36px); }
+@media (max-width: 760px) {
+  .hero { display: flex; flex-direction: column; padding-top: 20px; }
+  .hero h1 { font-size: clamp(2rem, 9.4vw, 2.6rem); }
+  .hero .proof { order: 2; margin-top: 18px; }
+  .hero .built-on { order: 3; margin-top: 22px; }
+  .hero .lede { order: 4; }
+  .hero .cta { order: 5; }
+}
