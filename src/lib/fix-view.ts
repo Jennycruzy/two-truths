@@ -40,6 +40,7 @@ export interface FixRow {
   noticeUrl: string | null;
   /** The two numbers of the clash this fix is about. */
   values: [string, string] | null;
+  links?: { label: string; url: string }[];
 }
 
 /** The fixes of the data file with the state the tracker has stored; without a tracker answer the list's own wording stands. */
@@ -48,6 +49,32 @@ export function fixRows(tracked: TrackedFix[], domain?: string): FixRow[] {
   return UPSTREAM.filter((f) => !domain || f.site === domain).map((f) => {
     const t = by.get(f.key);
     const live = !!t?.checkedAt;
-    return { site: f.site, where: f.where, what: f.what, url: f.url, label: f.label, line: live && t ? fixLine({ kind: t.kind, state: t.state, review: t.review, mergedAt: t.mergedAt, noticeUrl: t.noticeUrl ?? f.notice ?? null, url: f.url }) : f.state, live, noticeUrl: (live && t ? t.noticeUrl : null) ?? f.notice ?? null, values: f.values ?? null };
+    return { site: f.site, where: f.where, what: f.what, url: f.url, label: f.label, line: live && t ? fixLine({ kind: t.kind, state: t.state, review: t.review, mergedAt: t.mergedAt, noticeUrl: t.noticeUrl ?? f.notice ?? null, url: f.url }) : f.state, live, noticeUrl: (live && t ? t.noticeUrl : null) ?? f.notice ?? null, values: f.values ?? null, links: f.links ?? (f.url ? [{ label: f.label, url: f.url }] : []) };
   });
+}
+
+export interface FixSummaryItem {
+  state: "merged" | "accepted" | "reported";
+  /** "Cloudflare (#36318)", "Clerk", "Netlify" */
+  text: string;
+  links: { label: string; url: string }[];
+}
+
+const company = (r: FixRow): string => {
+  const m = /github\.com\/([^/]+)\//.exec(r.url ?? "")?.[1];
+  if (m) return m.charAt(0).toUpperCase() + m.slice(1);
+  const host = r.site.replace(/^(docs|developers|www)\./, "").split(".")[0];
+  return host.charAt(0).toUpperCase() + host.slice(1);
+};
+
+/** The one line of proof on the landing and at the top of the census: what is merged, what was accepted elsewhere, what was reported. Read from the tracked states, so a change of state changes the line. */
+export function fixSummary(rows: FixRow[]): FixSummaryItem[] {
+  const out: FixSummaryItem[] = [];
+  for (const r of rows) {
+    const num = /#(\d+)/.exec(r.label)?.[1];
+    if (r.line.startsWith("Merged")) out.push({ state: "merged", text: `${company(r)}${num ? ` (#${num})` : ""}`, links: r.links ?? [] });
+    else if (r.line.startsWith("Accepted")) out.push({ state: "accepted", text: company(r), links: [...(r.noticeUrl ? [{ label: "closing comment", url: r.noticeUrl }] : []), ...(r.links ?? [])] });
+    else if (r.line === "Reported") out.push({ state: "reported", text: company(r), links: r.links ?? [] });
+  }
+  return out;
 }

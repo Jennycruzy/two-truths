@@ -162,7 +162,7 @@ if (root) {
     const verdict = score === deck.length ? "A perfect read." : score >= Math.ceil(deck.length * 0.7) ? "You read docs like an agent that checks." : score >= Math.ceil(deck.length / 2) ? "Better than a coin toss." : "Docs are hard to read. That is the point.";
     const box = el("div", "g-final");
     box.append(el("p", "eyebrow", "Your result"), el("h2", "g-score", `${score} of ${deck.length}`), el("p", "lede", `${verdict} Best streak: ${best}.`));
-    const text = `Docs in 2026: two pages, two answers. I got ${score} of ${deck.length} (best streak ${best}). ${location.origin}/app/play`;
+    const text = `Docs in 2026: two pages, two answers. I got ${score} of ${deck.length} (best streak ${best}). ${location.origin}/app/play?score=${score}of${deck.length}`;
     // what the deck showed, and how players did on these rounds once enough plays are stored
     const clashes = played.filter((x) => x.answer.truth === "clash").length;
     const sites = new Set(played.map((x) => x.answer.site)).size;

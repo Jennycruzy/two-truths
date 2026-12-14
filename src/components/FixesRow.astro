@@ -1,0 +1,17 @@
+---
+// One row of proof, read from the fix tracker: merged upstream, accepted elsewhere, reported. Never written by hand.
+import { fixSummary, type FixRow } from "../lib/fix-view";
+interface Props { rows: FixRow[]; big?: boolean }
+const { rows, big = false } = Astro.props;
+const items = fixSummary(rows);
+const of = (s: string) => items.filter((i) => i.state === s);
+const merged = of("merged"), accepted = of("accepted"), reported = of("reported");
+const link = (i: { text: string; links: { label: string; url: string }[] }) => i.links;
+---
+{items.length > 0 && (
+  <p class:list={["fixes-row", { big }]} data-fixes-row>
+    {merged.length > 0 && <span class="fx fx-merged"><b>Fixes merged upstream:</b> {merged.map((i, k) => <>{k > 0 && ", "}{link(i)[0] ? <a href={link(i)[0].url} rel="noopener">{i.text}</a> : i.text}</>)}</span>}
+    {accepted.length > 0 && <span class="fx fx-accepted">{accepted.map((i, k) => <>{k > 0 && ", "}accepted by {link(i)[0] ? <a href={link(i)[0].url} rel="noopener">{i.text}</a> : i.text}</>)}</span>}
+    {reported.length > 0 && <span class="fx fx-reported">{reported.map((i, k) => <>{k > 0 && ", "}reported to {link(i)[0] ? <a href={link(i)[0].url} rel="noopener">{i.text}</a> : i.text}{link(i).slice(1).map((l) => <> <a class="mono" href={l.url} rel="noopener">{l.label}</a></>)}</>)}</span>}
+  </p>
+)}

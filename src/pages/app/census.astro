@@ -7,6 +7,7 @@ import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
 import { cardOfFix, fixesOf, pagesLabel, sortSites } from "../../lib/census-view";
 import type { Figure } from "../../lib/numbers";
+import FixesRow from "../../components/FixesRow.astro";
 
 let sites: SiteStatus[] = [];
 let headline: Figure[] = [];
@@ -37,13 +38,14 @@ const reasonLabel: Record<string, string> = {
 };
 const n = (x: number) => x.toLocaleString("en-US");
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
-Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, stale-while-revalidate=1800");
 ---
 <Base title="Census" current="census" description="Every docs site Two Truths has read, with pages read, pages it could not read, and why.">
   <section class="page-head wrap">
     <p class="eyebrow">Census</p>
     <h1>Every site read, and what came back.</h1>
     <div class="lede">Each row is a docs site the engine has read with at least one red card or fix. <details class="more"><summary>More</summary><span>A site small enough is read in full. A big one is read by plan: the pages most likely to state limits, prices and quotas, and the pages of any clash already known, and its row says how many pages were read of how many are listed. A live check, which a visitor starts from the check page, reads 30 pages and says so. Pages it could not read are counted with the reason, never skipped quietly.</span></details></div>
+    <FixesRow rows={fixes} big />
   </section>
   <section class="wrap" style="padding-bottom: 80px">
     {headline.length > 0 && (

@@ -17,6 +17,8 @@ export interface UpstreamFix {
   notice?: string;
   repo?: string;
   number?: number;
+  /** Where a report with no pull request can be read: the feedback and the forum post. */
+  links?: { label: string; url: string }[];
 }
 
 export const UPSTREAM: UpstreamFix[] = list as UpstreamFix[];

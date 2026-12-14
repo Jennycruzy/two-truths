@@ -67,10 +67,8 @@ Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate"
 Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
 if (failed) Astro.response.status = 500;
 ---
-<Base title={c ? `${title} — ${headline}` : "Card"} description={c ? `${title}: ${headline}. Both quotes word for word, with links to the pages.` : "This card could not be read right now."}>
+<Base title={c ? `${title} — ${headline}` : "Card"} image={`/og/card/${domain}/${id}.png`} description={c ? `${title}: ${headline}. Both quotes word for word, with links to the pages.` : "This card could not be read right now."}>
   <Fragment slot="head">
-    {c && <meta property="og:title" content={`${title}: ${headline}`} />}
-    {c && <meta property="og:description" content={`${domain} says two different things. Both quotes, word for word, with links to the pages.`} />}
     {c && <meta property="og:type" content="article" />}
     {c && <link rel="canonical" href={`${origin}${path}`} />}
     {c && <link rel="alternate" type="text/markdown" href={`${path}.md`} />}

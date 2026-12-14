@@ -9,6 +9,9 @@ import type { Figure } from "../lib/numbers";
 import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../lib/quote-view";
 import { crawlSummary } from "../lib/store";
 import { BUILT_ON_NETLIFY } from "../lib/figures";
+import FixesRow from "../components/FixesRow.astro";
+import { listTracked } from "../lib/fixtracker";
+import { fixRows, type FixRow } from "../lib/fix-view";
 
 const headline =
   "Two Truths finds the places where your docs give two different answers to the same question, so your readers and the AI agents reading your docs stop getting the wrong one.";
@@ -16,11 +19,17 @@ const headline =
 let card: LandingCard | null = null;
 let strip: Figure[] = [];
 let ratio = 0;
+let fixes: FixRow[] = [];
+let clashHref = "/app/census";
 try {
   const db = openDb();
   const siteUrl = Astro.url.origin;
   card = await loadLandingCard(db);
-  strip = (await cachedEngineStatus(db)).totalFigures ?? [];
+  const status = await cachedEngineStatus(db);
+  strip = status.totalFigures ?? [];
+  const first = status.sites.find((x) => x.domain === "docs.netlify.com")?.redRefs?.[0];
+  if (first) clashHref = `/app/site/docs.netlify.com/clash/${first.id}`;
+  fixes = fixRows(await listTracked(db).catch(() => []));
   const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = 'docs.netlify.com' AND published_at IS NOT NULL`;
   if (site) ratio = (await crawlSummary(db, site.id)).reductionRatio;
 } catch {
@@ -52,10 +61,15 @@ const cards = card
     )}
     <p class="built-on">{BUILT_ON_NETLIFY}</p>
     {card && <p class="lede">{headline}</p>}
-    <div class="cta">
-      <a class="btn btn-primary" data-magnetic href="/app/play">Play: two pages, two answers <span class="arrow" aria-hidden="true">→</span></a>
-      <a class="btn" data-magnetic href="/app/check">Check your docs</a>
+    <div class="path" data-path>
+      <p class="path-line">Play 8 rounds <span aria-hidden="true">→</span> open a real clash <span aria-hidden="true">→</span> check any docs site live</p>
+      <div class="cta">
+        <a class="btn btn-primary" data-magnetic href="/app/play"><span class="step">1</span> Play 8 rounds</a>
+        <a class="btn" data-magnetic href={clashHref}><span class="step">2</span> Open a real clash</a>
+        <a class="btn" data-magnetic href="/app/check"><span class="step">3</span> Check a docs site live</a>
+      </div>
     </div>
+    <FixesRow rows={fixes} />
 
     {card && (
       <div class="proof" data-proof>

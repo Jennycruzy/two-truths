@@ -19,9 +19,11 @@ try {
 }
 // JSON inside a script tag: "<" is escaped so no text in a quote can close the tag.
 const deckJson = JSON.stringify(deck).replace(/</g, "\\u003c");
+const score = /^[0-8]of8$/.exec(Astro.url.searchParams.get("score") ?? "")?.[0];
+const shareImage = score ? `/og/result/${score}.png` : "/og/play.png";
 Astro.response.headers.set("Cache-Control", "no-store");
 ---
-<Base title="Play" current="play" description="Docs in 2026: two pages, two answers. Eight rounds: is it a clash or not?">
+<Base title="Play" current="play" image={shareImage} description="Docs in 2026: two pages, two answers. Eight rounds: is it a clash or not?">
   <section class="page-head wrap">
     <p class="eyebrow">Play</p>
     <h1>Docs in 2026: two pages, two answers.</h1>
