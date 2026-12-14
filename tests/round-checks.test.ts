@@ -150,7 +150,7 @@ describe("the fix line", () => {
 });
 
 describe("the census", () => {
-  it("marks live checks with their page count and splits the red card numbers into labelled columns", async () => {
+  it("marks live checks with their page count and shows the red card numbers in one labelled column", async () => {
     const d = await testDb();
     await seedSite(d, "docs.netlify.com", "census");
     await seedSite(d, "small.example.com", "live");
@@ -160,7 +160,7 @@ describe("the census", () => {
     const src = readFileSync("src/pages/app/census.astro", "utf8");
     expect(src).toContain("pagesLabel(s)");
     expect(readFileSync("src/lib/census-view.ts", "utf8")).toContain("pages, live check");
-    expect(src).toContain('data-label="Red cards checked by hand"');
+    expect(src).toContain('data-label="Red cards"');
     expect(src).not.toContain("}, {n(s.cards.redCheckedByHand)}");
     expect(src).not.toContain("read in full yet");
     expect(src).not.toMatch(/has read in full\./);
