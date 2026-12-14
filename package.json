@@ -3,13 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.12",
+    "npm": ">=10"
+  },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
     "typecheck": "astro check",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:small": "vitest run --max-workers=1 --no-file-parallelism"
+  },
+  "allowScripts": {
+    "esbuild": true
   },
   "dependencies": {
     "@astrojs/netlify": "^8.2.15",
@@ -30,7 +38,6 @@
     "@astrojs/check": "^0.9.12",
     "@electric-sql/pglite": "^0.2.17",
     "@netlify/functions": "^7.0.0",
-    "netlify-cli": "^27.29.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }
