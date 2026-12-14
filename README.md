@@ -270,7 +270,7 @@ Each row names the code and the test. The longer ones have a document.
 
 ## Tests
 
-The suite is 66 test files and about 1,075 tests (Vitest). It needs no network, no keys and no model call: the database is an in-memory Postgres (PGlite) started inside the test, pages come from fixtures, and model answers are replayed from recordings.
+The suite is 67 test files and about 1,080 tests (Vitest). It needs no network, no keys and no model call: the database is an in-memory Postgres (PGlite) started inside the test, pages come from fixtures, and model answers are replayed from recordings.
 
 What it covers:
 
