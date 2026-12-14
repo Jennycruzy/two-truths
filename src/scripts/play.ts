@@ -60,6 +60,32 @@ if (root) {
     return f;
   }
 
+  /**
+   * The reveal, in the landing's own motion: the two numbers move toward each other and meet on the not-equal sign, which lands where they
+   * met, and then the highlighter sweeps the first number and the second. With reduced motion the finished picture is drawn at once.
+   */
+  function collide(pair: HTMLElement, cards: HTMLElement[], truth: "clash" | "not_clash") {
+    const marks = cards.map((c) => c.querySelector<HTMLElement>("mark.hl")).filter((m): m is HTMLElement => !!m);
+    if (marks.length < 2) return;
+    pair.classList.add("g-met", truth === "clash" ? "g-met-clash" : "g-met-grey");
+    const pr = pair.getBoundingClientRect();
+    const [a, b] = marks.map((m) => m.getBoundingClientRect());
+    const mx = (a.left + a.width / 2 + b.left + b.width / 2) / 2 - pr.left;
+    const my = (a.top + a.height / 2 + b.top + b.height / 2) / 2 - pr.top;
+    const neq = el("span", "g-neq mono", "≠");
+    neq.style.left = `${mx}px`;
+    neq.style.top = `${my}px`;
+    pair.append(neq);
+    if (reduced) return;
+    const ease = [0.22, 1, 0.36, 1] as const;
+    const side = Math.abs(a.top - b.top) < 14;
+    const d = side ? 22 : 12;
+    animate(marks[0], side ? { x: [0, d, 0] } : { y: [0, d, 0] }, { duration: 0.6, ease });
+    animate(marks[1], side ? { x: [0, -d, 0] } : { y: [0, -d, 0] }, { duration: 0.6, ease });
+    animate(neq, { opacity: [0, 1], scale: [0.6, 1] }, { duration: 0.35, delay: 0.5, ease });
+    marks.forEach((m, i) => animate(m, { backgroundSize: ["0% 100%", "100% 100%"] }, { duration: 0.38, delay: 0.85 + i * 0.22, ease }));
+  }
+
   function showRound() {
     const r = deck[at];
     drawHud();
@@ -85,6 +111,9 @@ if (root) {
 
     const pick = async (choice: "clash" | "not_clash") => {
       yes.disabled = no.disabled = true;
+      const mine = choice === "clash" ? yes : no;
+      mine.classList.add("picked");
+      mine.setAttribute("aria-pressed", "true");
       let a: Answer;
       try {
         const res = await fetch("/api/play/answer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clash: r.id, pick: choice }) });
@@ -111,8 +140,13 @@ if (root) {
         reveal.hidden = false;
         reveal.textContent = "The answer could not be loaded. Try this round again in a moment.";
         yes.disabled = no.disabled = false;
+        mine.classList.remove("picked");
+        mine.removeAttribute("aria-pressed");
         return;
       }
+      mine.classList.add(a.correct ? "right" : "wrong");
+      mine.append(el("span", "g-mark", a.correct ? " · your pick, right" : " · your pick, wrong"));
+      collide(pair, cards, a.truth);
       marks.push(a.correct);
       played.push({ round: r, picked: choice, answer: a });
       if (a.correct) {
@@ -182,6 +216,19 @@ if (root) {
       list.append(li);
     }
     box.append(list);
+    const beatLine = el("p", "g-deckline mono");
+    beatLine.hidden = true;
+    box.append(beatLine);
+    // the finished game is stored (the score as a share of the rounds, nothing about the player); the line shows from 20 games on
+    void fetch("/api/play/result", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ score, rounds: deck.length }) })
+      .then((r) => r.json())
+      .then((j: { ok: boolean; beat: number | null; plays: number }) => {
+        if (j.ok && j.beat !== null) {
+          beatLine.textContent = `You beat ${j.beat}% of players (${j.plays.toLocaleString("en-US")} games so far).`;
+          beatLine.hidden = false;
+        }
+      })
+      .catch(() => undefined);
     const strip = el("p", "g-share-text mono", text);
     const actions = el("div", "g-actions");
     const share = el("button", "btn btn-primary", "Copy my result");

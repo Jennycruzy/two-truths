@@ -44,7 +44,7 @@ export const isStrongGrey = (c: Pick<ClashView, "verdict" | "checkedNotClash" | 
   c.checkedNotClash || (c.verdict === "grey" && c.voted >= 3 && c.agreeing === 0);
 
 
-const LOCALE_PATH = /^\/(?:ja|zh|zh-cn|zh-tw|zh-hans|zh-hant|ko|fr|de|es|pt|pt-br|ru|it|tr|id|vi|ar|hi|pl|nl|th|sv|uk|cs|he|fa)(?:\/|$)/i;
+const LOCALE_PATH = /^\/(?:[^/]+\/){0,2}(?:ja|zh|zh-cn|zh-tw|zh-hans|zh-hant|ko|fr|de|es|pt|pt-br|ru|it|tr|id|vi|ar|hi|pl|nl|th|sv|uk|cs|he|fa)(?:\/|$)/i;
 /** A page in another language than English: a locale folder in its address, or a quote written mostly in other scripts. */
 export function isTranslated(url: string, quote: string): boolean {
   try {
@@ -58,9 +58,9 @@ export function isTranslated(url: string, quote: string): boolean {
   if (latin / letters.length < 0.6) return true;
   // Latin script in a language that is not English: three or more common words of another language and none of English
   const words = quote.toLowerCase().match(/[a-zàâçéèêëîïôûùüÿñáíóúãõäöß]+/g) ?? [];
-  const other = words.filter((w) => ["der", "die", "das", "und", "nicht", "pour", "les", "des", "une", "est", "avec", "para", "los", "las", "una", "por", "que", "con", "não", "uma", "dei", "della", "gli", "och", "att", "het", "een"].includes(w)).length;
+  const other = words.filter((w) => ["der", "die", "das", "und", "nicht", "mit", "von", "bis", "wenn", "oder", "ist", "sind", "wird", "werden", "für", "zum", "zur", "dem", "den", "ein", "eine", "wie", "auf", "im", "am", "pour", "les", "des", "une", "est", "avec", "para", "los", "las", "una", "por", "que", "con", "não", "uma", "dei", "della", "gli", "och", "att", "het", "een"].includes(w)).length;
   const english = words.filter((w) => ["the", "and", "is", "are", "of", "to", "for", "with", "per", "on", "in", "you", "your"].includes(w)).length;
-  return other >= 3 && english === 0;
+  return other >= 2 && english === 0;
 }
 
 const isRow = (quote: string) => quote.split(" | ").length >= 3;
@@ -238,6 +238,21 @@ export const MIN_PLAYS_FOR_PERCENT = 20;
 export async function playStats(db: Db, clashId: number): Promise<PlayStats> {
   const [r] = await db.sql<{ plays: number; right: number }>`SELECT count(*)::int AS plays, (count(*) FILTER (WHERE correct))::int AS right FROM plays WHERE clash_id = ${clashId}`;
   return { plays: r.plays, spotted: r.right, percent: r.plays >= MIN_PLAYS_FOR_PERCENT ? Math.round((r.right / r.plays) * 100) : null };
+}
+
+export interface ResultStats {
+  plays: number;
+  /** Whole percent of earlier players this score beat; null until enough games are stored. */
+  beat: number | null;
+}
+
+/** Stores a finished game (its score as a share of its rounds) and says how many of the earlier players it beat, once there are enough. */
+export async function recordResult(db: Db, score: number, rounds: number): Promise<ResultStats | null> {
+  if (!Number.isInteger(score) || !Number.isInteger(rounds) || rounds < 1 || rounds > 20 || score < 0 || score > rounds) return null;
+  const pct = Math.round((score / rounds) * 100);
+  const [r] = await db.sql<{ plays: number; lower: number }>`SELECT count(*)::int AS plays, (count(*) FILTER (WHERE pct < ${pct}))::int AS lower FROM game_results`;
+  await db.sql`INSERT INTO game_results (rounds, score, pct) VALUES (${rounds}, ${score}, ${pct})`;
+  return { plays: r.plays, beat: r.plays >= MIN_PLAYS_FOR_PERCENT ? Math.round((r.lower / r.plays) * 100) : null };
 }
 
 export interface Answer {
