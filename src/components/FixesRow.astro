@@ -12,6 +12,6 @@ const link = (i: { text: string; links: { label: string; url: string }[] }) => i
   <p class:list={["fixes-row", { big }]} data-fixes-row>
     {merged.length > 0 && <span class="fx fx-merged"><b>Fixes merged upstream:</b> {merged.map((i, k) => <>{k > 0 && ", "}{link(i)[0] ? <a href={link(i)[0].url} rel="noopener">{i.text}</a> : i.text}</>)}</span>}
     {accepted.length > 0 && <span class="fx fx-accepted">{accepted.map((i, k) => <>{k > 0 && ", "}accepted by {link(i)[0] ? <a href={link(i)[0].url} rel="noopener">{i.text}</a> : i.text}</>)}</span>}
-    {reported.length > 0 && <span class="fx fx-reported">{reported.map((i, k) => <>{k > 0 && ", "}reported to {link(i)[0] ? <a href={link(i)[0].url} rel="noopener">{i.text}</a> : i.text}{link(i).slice(1).map((l) => <> <a class="mono" href={l.url} rel="noopener">{l.label}</a></>)}</>)}</span>}
+    {reported.length > 0 && <span class="fx fx-reported">reported to {reported.map((i, k) => <>{k > 0 && (k === reported.length - 1 ? " and " : ", ")}{link(i)[0] ? <a href={link(i)[0].url} rel="noopener">{i.text}</a> : i.text}{link(i).slice(1).map((l) => <> <a class="mono" href={l.url} rel="noopener">{l.label}</a></>)}</>)}</span>}
   </p>
 )}
