@@ -1,5 +1,6 @@
 // Fact extraction for one page: batches the snippets that have no cached answer, asks the
 // model, retries bad JSON once, and checks every returned quote against the page text.
+import { runPool } from "./pool.ts";
 import {
   buildUserPrompt, FOLLOW_UP_NOTE, parseExtractionOutput, uncoveredFigures, verifyFact, PROMPT_VERSION, SYSTEM_PROMPT,
   type ExtractedFact, type ModelSnippet, type Rejection, type VerifiedFact,
@@ -38,6 +39,8 @@ export interface ExtractDeps {
   /** Called before each model call; returning false stops further calls (budget or deadline). */
   allowCall?(): boolean;
   sleep?(ms: number): Promise<void>;
+  /** Batches of one page asked at the same time (default one after another). */
+  batchConcurrency?: number;
 }
 
 export interface PageExtractionStats {
@@ -192,13 +195,17 @@ export async function extractPage(
     } else todo.push(s);
   }
 
-  for (const batch of makeBatches(todo)) {
-    const { answered } = await askBatch(deps, page, batch, stats);
-    for (const [hash, facts] of answered) {
-      await deps.cache.put(page.sha, hash, facts);
-      raw.set(hash, facts);
-    }
-  }
+  await runPool(
+    makeBatches(todo),
+    async (batch) => {
+      const { answered } = await askBatch(deps, page, batch, stats);
+      for (const [hash, facts] of answered) {
+        await deps.cache.put(page.sha, hash, facts);
+        raw.set(hash, facts);
+      }
+    },
+    { concurrency: deps.batchConcurrency ?? 1, delayMs: 0 },
+  );
 
   // Completeness check: a figure in the text that no fact covers is asked about once more.
   // The second answer is cached apart from the first, so a repeat run costs nothing.
@@ -219,13 +226,17 @@ export async function extractPage(
     gapTodo.push(s);
   }
   stats.followUps += gapTodo.length;
-  for (const batch of makeBatches(gapTodo)) {
-    const { answered } = await askBatch(deps, page, batch, stats, 0, gaps);
-    for (const [hash, found] of answered) {
-      await deps.cache.put(page.sha, `${hash}:follow-up`, found);
-      extra.set(hash, found);
-    }
-  }
+  await runPool(
+    makeBatches(gapTodo),
+    async (batch) => {
+      const { answered } = await askBatch(deps, page, batch, stats, 0, gaps);
+      for (const [hash, found] of answered) {
+        await deps.cache.put(page.sha, `${hash}:follow-up`, found);
+        extra.set(hash, found);
+      }
+    },
+    { concurrency: deps.batchConcurrency ?? 1, delayMs: 0 },
+  );
 
   const facts: PageExtraction["facts"] = [];
   const seen = new Set<string>();

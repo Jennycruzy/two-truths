@@ -31,7 +31,12 @@ export const FRESH_HOURS = 24;
 export const MAX_RUNNING = 2;
 export const MAX_EVENTS = 600;
 /** Pages read by the model at the same time: a small pool, so a check ends in about a minute. */
-export const EXTRACT_CONCURRENCY = 5;
+export const EXTRACT_PAGES_AT_ONCE = 2;
+export const EXTRACT_BATCHES_AT_ONCE = 3;
+/** At most this many calls are in flight at once. */
+export const EXTRACT_CONCURRENCY = EXTRACT_PAGES_AT_ONCE * EXTRACT_BATCHES_AT_ONCE;
+/** A page with more snippets than this is read from its first ones, so one huge page cannot take the whole check. */
+export const LIVE_SNIPPETS_PER_PAGE = 24;
 /** A jury is always given this many pairs to decide: when the strict rules find fewer, the closest ones are added. */
 export const MIN_JURY_PAIRS = 3;
 
@@ -44,7 +49,7 @@ const pageTitleOf = (p: { title: string | null; url: string }): string => {
 /** A check that has not finished after this long is closed by the sweep, and its half-read site is removed. */
 export const STALE_MINUTES = 20;
 export const EXTRACT_MODEL = "claude-haiku-5-5";
-const JURY_PAIR_LIMIT = 20;
+const JURY_PAIR_LIMIT = 9;
 
 /** The pages most likely to state numbers that can clash: pricing, limits and quota pages first, then the rest in the site's order. */
 export function pickFocused(plan: PagePlan[], max = MAX_PAGES): PagePlan[] {
@@ -262,7 +267,7 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     const room = Math.max(0, Math.min(CHECK_USD_CAP, (DAILY_CREDIT_CAP - budget.usedCredits) / 180, (budget.totalCapCredits - budget.totalUsedCredits) / 180));
     const extractUsd = Math.min(EXTRACT_SHARE_USD, room);
     const ex = await runExtract(db, {
-      siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep, concurrency: EXTRACT_CONCURRENCY,
+      siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep, concurrency: EXTRACT_PAGES_AT_ONCE, batchConcurrency: EXTRACT_BATCHES_AT_ONCE, maxSnippetsPerPage: LIVE_SNIPPETS_PER_PAGE,
       onPage: async (page, facts) => {
         const f = facts[0];
         await emit(db, checkId, "page", { title: pageTitleOf(page), url: page.url, facts: facts.length, example: f ? `${f.subject}: ${f.quote}`.slice(0, 110) : null });

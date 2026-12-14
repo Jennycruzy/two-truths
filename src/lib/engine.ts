@@ -152,6 +152,10 @@ export interface ExtractOptions {
   /** Read every page again. Answers already in the cache are reused, so this costs only what is new. */
   force?: boolean;
   /** Called when a page's facts are saved. */
+  /** Batches of one page asked at the same time. */
+  batchConcurrency?: number;
+  /** Read at most this many snippets of a page; a page with more is read from its first ones. */
+  maxSnippetsPerPage?: number;
   onPage?: (page: { title: string | null; url: string }, facts: ExtractedFact[]) => Promise<void> | void;
 }
 
@@ -200,7 +204,8 @@ export async function runExtract(db: Db, opts: ExtractOptions): Promise<ExtractR
     pending,
     async (page) => {
       if (!allow()) return;
-      const snippets = await store.loadSnippets(db, page.id);
+      const all = await store.loadSnippets(db, page.id);
+      const snippets = opts.maxSnippetsPerPage ? all.slice(0, opts.maxSnippetsPerPage) : all;
       const deps = {
         call: async (system: string, user: string, maxTokens: number) => {
           const r = await opts.call(system, user, maxTokens);
@@ -218,6 +223,7 @@ export async function runExtract(db: Db, opts: ExtractOptions): Promise<ExtractR
         log: (e: Parameters<typeof store.recordCall>[4]) => store.recordCall(db, runId, modelKey, page.id, e),
         allowCall: allow,
         sleep: opts.sleep,
+        batchConcurrency: opts.batchConcurrency,
       };
       const r = await extractPage(deps, { url: page.url, title: page.title, sha: page.sha }, snippets);
       await store.saveFacts(db, { id: page.id, sha: page.sha }, modelKey, r.facts, r.stats.unanswered === 0);
