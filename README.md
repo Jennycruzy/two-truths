@@ -11,32 +11,32 @@ Two Truths reads a docs site and finds the places where two pages give different
 ## What it has found
 
 <!-- census:start -->
-**25 docs sites checked: 1,119 pages read, 7,745 facts extracted.** 23 of them are saved census editions with 20 red cards between them: 2 checked by hand against the live pages, 18 waiting for that check and not claimed as clashes yet. 623 more pairs had different numbers but were ruled not the same fact (grey).
+**26 docs sites checked: 1,149 pages read, 7,791 facts extracted.** 23 of them are saved census editions with 9 red cards between them: 9 checked by hand against the live pages. 631 more pairs had different numbers but were ruled not the same fact (grey).
 
 | Site | Red cards | Checked by hand | Grey cards | Facts | Pages read |
 |---|---|---|---|---|---|
-| [developers.cloudflare.com](https://twotruths-docs.netlify.app/app/site/developers.cloudflare.com) | 4 | 0 | 56 | 569 | 41 of 9,522 |
-| [neon.com](https://twotruths-docs.netlify.app/app/site/neon.com) | 4 | 0 | 29 | 623 | 52 of 1,148 |
-| [docs.deno.com](https://twotruths-docs.netlify.app/app/site/docs.deno.com) | 3 | 0 | 22 | 169 | 25 of 795 |
-| [appwrite.io](https://twotruths-docs.netlify.app/app/site/appwrite.io) | 2 | 0 | 21 | 339 | 25 of 771 |
-| [docs.netlify.com](https://twotruths-docs.netlify.app/app/site/docs.netlify.com) | 2 | 2 | 223 | 1,640 | all 450 |
-| [www.prisma.io](https://twotruths-docs.netlify.app/app/site/www.prisma.io) | 2 | 0 | 0 | 89 | 26 of 734 |
-| [clerk.com](https://twotruths-docs.netlify.app/app/site/clerk.com) | 1 | 0 | 0 | 29 | 27 of 2,738 |
-| [docs.railway.com](https://twotruths-docs.netlify.app/app/site/docs.railway.com) | 1 | 0 | 18 | 275 | 32 of 313 |
-| [posthog.com](https://twotruths-docs.netlify.app/app/site/posthog.com) | 1 | 0 | 7 | 141 | 27 of 2,813 |
+| [developers.cloudflare.com](https://twotruths-docs.netlify.app/app/site/developers.cloudflare.com) | 2 | 2 | 47 | 569 | 41 of 9,522 |
+| [docs.netlify.com](https://twotruths-docs.netlify.app/app/site/docs.netlify.com) | 2 | 2 | 191 | 1,640 | all 450 |
+| [www.prisma.io](https://twotruths-docs.netlify.app/app/site/www.prisma.io) | 2 | 2 | 0 | 89 | 26 of 734 |
+| [clerk.com](https://twotruths-docs.netlify.app/app/site/clerk.com) | 1 | 1 | 0 | 29 | 27 of 2,738 |
+| [docs.railway.com](https://twotruths-docs.netlify.app/app/site/docs.railway.com) | 1 | 1 | 17 | 275 | 32 of 313 |
+| [posthog.com](https://twotruths-docs.netlify.app/app/site/posthog.com) | 1 | 1 | 6 | 141 | 27 of 2,813 |
+| [appwrite.io](https://twotruths-docs.netlify.app/app/site/appwrite.io) | 0 | 0 | 9 | 339 | 25 of 771 |
 | [bun.com](https://twotruths-docs.netlify.app/app/site/bun.com) | 0 | 0 | 0 | 30 | 25 of 1,391 |
-| [docs.expo.dev](https://twotruths-docs.netlify.app/app/site/docs.expo.dev) | 0 | 0 | 9 | 135 | 25 of 2,009 |
+| [docs.deno.com](https://twotruths-docs.netlify.app/app/site/docs.deno.com) | 0 | 0 | 19 | 169 | 25 of 795 |
+| [docs.expo.dev](https://twotruths-docs.netlify.app/app/site/docs.expo.dev) | 0 | 0 | 7 | 135 | 25 of 2,009 |
 | [docs.fly.io](https://twotruths-docs.netlify.app/app/site/docs.fly.io) | 0 | 0 | 40 | 419 | 25 of 948 |
 | [docs.github.com](https://twotruths-docs.netlify.app/app/site/docs.github.com) | 0 | 0 | 14 | 409 | 28 of 113 |
 | [docs.sentry.io](https://twotruths-docs.netlify.app/app/site/docs.sentry.io) | 0 | 0 | 17 | 360 | 25 of 11,180 |
-| [docs.temporal.io](https://twotruths-docs.netlify.app/app/site/docs.temporal.io) | 0 | 0 | 13 | 96 | 26 of 145 |
-| [platform.claude.com](https://twotruths-docs.netlify.app/app/site/platform.claude.com) | 0 | 0 | 40 | 170 | 25 of 5,714 |
+| [docs.temporal.io](https://twotruths-docs.netlify.app/app/site/docs.temporal.io) | 0 | 0 | 11 | 96 | 26 of 145 |
+| [neon.com](https://twotruths-docs.netlify.app/app/site/neon.com) | 0 | 0 | 129 | 623 | 52 of 1,148 |
+| [platform.claude.com](https://twotruths-docs.netlify.app/app/site/platform.claude.com) | 0 | 0 | 27 | 170 | 25 of 5,714 |
 | [render.com](https://twotruths-docs.netlify.app/app/site/render.com) | 0 | 0 | 40 | 811 | 25 of 246 |
 | [resend.com](https://twotruths-docs.netlify.app/app/site/resend.com) | 0 | 0 | 7 | 134 | 25 of 430 |
 | [supabase.com](https://twotruths-docs.netlify.app/app/site/supabase.com) | 0 | 0 | 0 | 149 | 25 of 3,272 |
-| [trigger.dev](https://twotruths-docs.netlify.app/app/site/trigger.dev) | 0 | 0 | 16 | 121 | 25 of 454 |
-| [upstash.com](https://twotruths-docs.netlify.app/app/site/upstash.com) | 0 | 0 | 10 | 61 | 25 of 1,533 |
-| [vercel.com](https://twotruths-docs.netlify.app/app/site/vercel.com) | 0 | 0 | 40 | 536 | 25 of 2,633 |
+| [trigger.dev](https://twotruths-docs.netlify.app/app/site/trigger.dev) | 0 | 0 | 15 | 121 | 25 of 454 |
+| [upstash.com](https://twotruths-docs.netlify.app/app/site/upstash.com) | 0 | 0 | 9 | 61 | 25 of 1,533 |
+| [vercel.com](https://twotruths-docs.netlify.app/app/site/vercel.com) | 0 | 0 | 25 | 536 | 25 of 2,633 |
 | [www.inngest.com](https://twotruths-docs.netlify.app/app/site/www.inngest.com) | 0 | 0 | 1 | 120 | 25 of 383 |
 
 Netlify's docs were read in full: 450 pages, and the filter kept 148,208 of 2,677,957 characters (1 in 18).
