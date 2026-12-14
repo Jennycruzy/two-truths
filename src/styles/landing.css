@@ -1165,3 +1165,16 @@ table.tracker td, table.tracker th { white-space: normal; }
   .steps { grid-template-columns: 1fr; }
   .steps .step, .steps .step:nth-child(n + 4) { grid-column: auto; }
 }
+
+/* the clash sits under the headline on every width: headline, the three steps, the proof row, then both quotes; the longer text follows */
+.hero { display: flex; flex-direction: column; }
+.hero .path { order: 1; }
+.hero .fixes-row { order: 2; }
+.hero .proof { order: 3; margin-top: clamp(14px, 1.8vw, 22px); }
+.hero .built-on { order: 4; margin-top: 28px; }
+.hero .lede { order: 5; }
+@media (min-width: 761px) {
+  .hero { padding-top: clamp(20px, 2.4vw, 32px); }
+  .hero h1 { font-size: clamp(2.6rem, 4.6vw, 3.9rem); }
+  .hero .proof .quote { padding-top: 16px; padding-bottom: 14px; }
+}

@@ -104,17 +104,15 @@ function run(root: HTMLElement) {
   });
   readings.forEach((r) => animate(r, { opacity: [0, 1], y: [8, 0] }, { duration: 0.5, ease }));
 
-  // The highlighter sweeps the first number, then the second.
-  marks.forEach((m, i) => {
-    animate(m, { backgroundSize: ["0% 100%", "100% 100%"] }, { duration: 0.38, delay: 1.0 + i * 0.2, ease });
-  });
-
-  // Both numbers pulse once.
+  // 1. The two numbers move toward each other and meet on the connector, then go back to their places.
+  const side = Math.abs(readings[0].getBoundingClientRect().top - readings[1].getBoundingClientRect().top) < 14;
   setTimeout(() => {
-    readings.forEach((r) => animate(r, { scale: [1, 1.07, 1] }, { duration: 0.4, ease }));
-  }, 1600);
+    const d = side ? 26 : 14;
+    animate(readings[0], side ? { x: [0, d, 0] } : { y: [0, d, 0] }, { duration: 0.7, ease });
+    animate(readings[1], side ? { x: [0, -d, 0] } : { y: [0, -d, 0] }, { duration: 0.7, ease });
+  }, 450);
 
-  // The red line draws between them.
+  // 2. The red line draws between them and the not-equal sign lands where they met.
   draw();
   path.style.strokeDasharray = "1";
   path.style.strokeDashoffset = "1";
@@ -122,12 +120,17 @@ function run(root: HTMLElement) {
   dots.forEach((d) => (d.style.opacity = "0"));
   setTimeout(() => {
     animate(path, { strokeDashoffset: [1, 0] }, { duration: 0.5, ease: [0.65, 0, 0.35, 1] });
-    dots.forEach((d, i) => animate(d, { opacity: [0, 1] }, { duration: 0.2, delay: i * 0.45 }));
-  }, 1700);
+    dots.forEach((d, i) => animate(d, { opacity: [0, 1] }, { duration: 0.2, delay: i * 0.3 }));
+  }, 750);
   if (badge) {
-    animate(badge, { opacity: [0, 1] }, { duration: 0.3, delay: 2.0 });
+    animate(badge, { opacity: [0, 1] }, { duration: 0.35, delay: 1.2 });
   }
-  setTimeout(settle, 2350);
+
+  // 3. Then the highlighter sweeps the first number, then the second.
+  marks.forEach((m, i) => {
+    animate(m, { backgroundSize: ["0% 100%", "100% 100%"] }, { duration: 0.38, delay: 1.55 + i * 0.22, ease });
+  });
+  setTimeout(settle, 2400);
 }
 
 if (proof) {
