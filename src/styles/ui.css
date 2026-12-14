@@ -315,3 +315,11 @@ html { scroll-padding-top: calc(var(--header-h, 124px) + 12px); }
   .live-figures { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 6px 14px; }
   .live-figures .who { display: none; }
 }
+
+/* the strip: one line on a phone that opens on tap */
+.netlify-strip .strip-one { display: none; }
+@media (max-width: 760px) {
+  .netlify-strip .strip-one { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 9px 16px; background: none; border: 0; color: var(--text); font: inherit; font-size: 0.8rem; text-align: left; cursor: pointer; }
+  .netlify-strip:has(.strip-one) .wrap { display: none; }
+  .netlify-strip.open .wrap { display: flex; }
+}
