@@ -1,0 +1,13 @@
+---
+import Base from "../layouts/Base.astro";
+import "../styles/landing.css";
+Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400");
+---
+<Base title="Privacy" description="What Two Truths stores and what it does not: no account, no personal data, no address kept.">
+  <section class="page-head wrap">
+    <p class="eyebrow">Privacy</p>
+    <h1>No account and no personal data.</h1>
+    <p class="lede">No account and no personal data. We store the docs pages we read and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret, and different each day) and the number of requests in the current minute. These counts are deleted within two hours. A report that a card is not a clash, and a live check you start, are counted under the same kind of hash without the date, so one reader counts once and the ten-minute wait between checks holds across midnight; those rows are kept with the report or the check. For an IPv6 address only the first 64 bits are used. The address itself is never stored.</p>
+  </section>
+</Base>

@@ -130,6 +130,11 @@ const cards = card
         <h3>Pair</h3>
         <p>Code lines up facts about the same thing, converts units, compares values and ranges, and keeps the pairs that disagree.</p>
       </li>
+      <li class="card step">
+        <span class="n">05</span>
+        <h3>Vote</h3>
+        <p>Three models from three providers, Anthropic Claude, OpenAI GPT and Google Gemini, each answer through Netlify AI Gateway: is this the same fact in the same scope? A pair becomes a red card only when they agree.</p>
+      </li>
     </ol>
   </section>
 
@@ -147,9 +152,10 @@ const cards = card
         </ul>
       </div>
       <div class="card role">
-        <h3>The model helps</h3>
+        <h3>The models help</h3>
         <ul>
-          <li>It reads one snippet at a time and returns the facts in it as JSON</li>
+          <li>Claude Haiku reads one snippet at a time and returns the facts in it as JSON</li>
+          <li>Claude, GPT and Gemini then vote on each pair of facts that disagree</li>
           <li>It only sees text that passed the filter</li>
           <li>Every fact it returns is checked by code before it is kept</li>
         </ul>
