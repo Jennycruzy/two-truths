@@ -43,7 +43,7 @@ describe("the Netlify figures shown on every page", () => {
 describe("Netlify at the head of the app", () => {
   it("the same sentence opens the landing hero and the README", () => {
     expect(readFileSync("src/pages/index.astro", "utf8")).toContain("BUILT_ON_NETLIFY");
-    expect(readFileSync("README.md", "utf8").split("\n").slice(0, 4).join("\n")).toContain(BUILT_ON_NETLIFY.replace("Built on Netlify:", "**Built on Netlify:**"));
+    expect(readFileSync("README.md", "utf8").split("\n").slice(0, 20).join("\n")).toContain(BUILT_ON_NETLIFY.replace("Built on Netlify:", "**Built on Netlify:**"));
   });
   it("every page carries the Powered by Netlify strip with the live figures", () => {
     const base = readFileSync("src/layouts/Base.astro", "utf8");

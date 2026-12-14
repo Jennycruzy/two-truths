@@ -1,12 +1,20 @@
 # Two Truths
 
-**Built on Netlify:** three AI models from Anthropic, OpenAI and Google vote through Netlify AI Gateway; every page, fact, vote and hand check is stored in Netlify Database.
+[![CI](https://github.com/Jennycruzy/two-truths/actions/workflows/ci.yml/badge.svg)](https://github.com/Jennycruzy/two-truths/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Two Truths reads a docs site and finds the places where two pages give different answers to the same question. Each one is shown as a red card with both quotes word for word and a link to both live pages.
+Two Truths reads a docs site and finds the places where two pages give different answers to the same question, shown as a red card with both quotes word for word and a link to both live pages.
 
-**Live app:** https://twotruths-docs.netlify.app · [Play](https://twotruths-docs.netlify.app/app/play) · [Check](https://twotruths-docs.netlify.app/app/check) · [Census](https://twotruths-docs.netlify.app/app/census)
+- **Netlify's own docs disagree**: Free-plan database backups are kept for [3 days on two pages and 7 days on a third](#found-in-netlifys-own-docs), and Real User Monitoring on the Personal plan is 24 hours on one page and [7 days on another](#found-in-netlifys-own-docs). Both were found by the engine and checked by hand on the live pages.
+- **Fixes landed upstream**: [cloudflare-docs #36318](https://github.com/cloudflare/cloudflare-docs/pull/36318) and [posthog.com #23572](https://github.com/PostHog/posthog.com/pull/23572) are merged, and [clerk-docs #3554](https://github.com/clerk/clerk-docs/pull/3554) was accepted into Clerk's internal repo. [All twelve reports and their state.](#the-same-problem-in-other-companies-docs-and-the-fixes)
+- **The census**: every docs site read so far, with its red and grey cards, facts and pages read, all written from the database. [The table.](#what-it-has-found)
+
+**Live app:** https://twotruths-docs.netlify.app · [Play](https://twotruths-docs.netlify.app/app/play) · [Check a site](https://twotruths-docs.netlify.app/app/check) · [Census](https://twotruths-docs.netlify.app/app/census)
 
 ![A red card for Netlify Database backup retention: two pages say 3 days, one page says 7 days](docs/red-card-backup.png)
+
+**Built on Netlify:** three AI models from Anthropic, OpenAI and Google vote through Netlify AI Gateway; every page, fact, vote and hand check is stored in Netlify Database.
+
+**Contents:** [What it has found](#what-it-has-found) · [Found in Netlify's docs](#found-in-netlifys-own-docs) · [Fixes](#the-same-problem-in-other-companies-docs-and-the-fixes) · [Check it in 60 seconds](#check-it-yourself-in-60-seconds) · [Live check](#live-check) · [Cards, desks and feeds](#cards-site-desks-and-feeds) · [How it works](#how-it-works) · [The red card rule](#the-red-card-rule) · [Answer key and jury](#answer-key-and-jury-choice) · [Gateway and Database](#how-it-uses-netlify-ai-gateway-and-netlify-database) · [Guarantees](#guarantees) · [Tests](#tests) · [Run it locally](#run-it-locally) · [Deploy your own](#deploy-your-own) · [Run the engine on a site](#run-the-engine-on-a-site) · [Privacy](#privacy) · [License](#license) · [Limits](#limits)
 
 ## What it has found
 
@@ -64,7 +72,7 @@ Both were found by the engine and then checked by hand on the live pages.
 - [Billing, limits, and compliance](https://docs.netlify.com/build/data-and-storage/netlify-database/billing-and-usage/), table row: `On-schedule backup retention | 3 days | 7 days | 30 days | 30 days` (column "Free")
 - [Credit-based pricing plans](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), Free column: `3 databases, 20 active branches, 7-day backup retention`
 
-**2. Real User Monitoring on the Personal plan: 24 hours or 7 days.** It was found on the engine's first full run of the Netlify docs; nobody had listed it before.
+**2. Real User Monitoring on the Personal plan: 24 hours or 7 days.** It was found on the engine's first full run of the Netlify docs.
 
 - [Credit-based pricing plans](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), Limits table, row "Real user monitoring": `Available for past 24 hours` (Personal)
 - [Real User Monitoring](https://docs.netlify.com/manage/monitoring/real-user-monitoring/): `if you have a Personal Credit-based pricing plan, then you get 7 days of Real User Monitoring.`
@@ -106,36 +114,37 @@ No keys and no account.
 
 ## Live check
 
-On the [check page](https://twotruths-docs.netlify.app/app/check) a visitor pastes a docs site address (or picks one of five suggestions) and a capped check runs now.
+On the [check page](https://twotruths-docs.netlify.app/app/check) a visitor pastes a docs site address (or picks one of two suggestions that are known to reach a vote) and a capped check runs now.
 
 - It lists the site's pages from `llms.txt` and the sitemap, picks at most 24, the ones whose address mentions pricing, limits, quotas, plans and the like first, and reads them with the same fetcher rules as every other check (robots.txt, same site only, no private addresses).
-- The page shows progress as it happens ("read 12/24 pages, 140 facts, 3 possible clashes") and every call to Netlify AI Gateway as it is made: the provider, the model, what it was asked, its answer and how long it took. Fact reading goes to Anthropic; each pair is voted on by three models from Anthropic, OpenAI and Google.
+- The page shows progress as it happens ("12 of 24 chosen pages read, 140 facts, 3 possible clashes") and every call to Netlify AI Gateway as it is made: the provider, the model, what it was asked, its answer and how long it took. Fact reading goes to Anthropic; each pair is voted on by three models from Anthropic, OpenAI and Google. A model that does not answer is asked once more; if it still fails, the row says who did not answer and the other two decide.
 - The result is saved as an edition with its own address, `/app/site/{domain}`, listed with its red and grey cards and the pages that were not read.
-- Limits, all in code (`src/lib/livecheck.ts`): one check per visitor every 10 minutes (counted by a salted hash of the address); at most two checks at once; no new check once the day's spend reaches 45 credits across all visitors, or all live checks together have spent 60 credits (`LIVE_TOTAL_CAP_CREDITS` sets the second cap), when the page says new checks are paused and every saved edition still opens; no model call is made at all unless `AI_CALLS_ENABLED=1` is set; a site checked live in the last 24 hours, and every census edition, opens as it is instead of being checked again; one check spends at most 15 credits.
-- Credits are tokens times each model's published price times 180 per dollar, from the call ledger. Checked against Netlify's AI inference bill on 14 Dec: the ledger said 414 credits and the bill said 422 (Claude Haiku 265.1 against 265.1, GPT nano 37.4 against 37.4); the gap was Gemini's thinking tokens, which are now counted as output.
-- Real cost, measured on the preview, at 30 pages (now 24) each, before pages were read side by side: a small docs site (hono.dev) cost 0.88 credits ($0.005) in 16 gateway calls; a pricing-heavy one (neon.com) cost 8.3 credits ($0.046) in 80 calls, with 10 red and 4 grey cards.
+- A suggestion always runs a fresh check. A typed address that was checked live in the last 24 hours (and every census edition) opens as it is instead of being checked again.
+- A visitor inside the 10-minute wait is never turned away with a bare refusal: the site's latest saved run opens with its whole stream and votes, with a countdown to the next fresh check, and the suggestions show the time left.
+- **Limits, all in code** (`src/lib/livecheck.ts`): 15 credits at most per check; 45 credits a day across all visitors; 60 credits in total for all live checks together (`LIVE_TOTAL_CAP_CREDITS` sets this one); one check per visitor every 10 minutes (counted by a salted hash of the address); at most two checks at once. When a cap is reached the page says new checks are paused and every saved edition still opens. No model call is made at all unless `AI_CALLS_ENABLED=1` is set.
+- **Credits** are tokens times each model's published price times 180 per dollar, from the call ledger. Checked against Netlify's AI inference bill on 14 Dec: the ledger said 414 credits and the bill said 422 (Claude Haiku 265.1 against 265.1, GPT nano 37.4 against 37.4); the gap was Gemini's thinking tokens, which are now counted as output.
+- **Measured on the deploy preview** (three providers voted in both): a first check of docs.together.ai took 48 s, 37 gateway calls and 3.91 credits; a cached re-check of the same site took 10 s, 9 calls and 0.57 credits.
 
 ## Share images and the first screen
 
-- Every page has Open Graph and Twitter image meta. The landing (`/og/home.png`, with the Netlify hook), the game (`/og/play.png`) and a finished game (`/og/result/6of8.png`, the score and the hook) have pictures drawn from plain text and the stored landing card; each card page has its own, drawn from the stored card with its two numbers (`/og/card/{site}/{id}.png`). The CDN keeps them. They are drawn from plain text with satori and sharp: no model is called.
+- Every page has Open Graph and Twitter image meta. The landing (`/og/home.png`, with the Netlify hook), the game (`/og/play.png`) and a finished game (`/og/result/6of8.png`, the score and the hook) have pictures drawn from plain text and the stored landing card; each card page has its own, drawn from the stored card with its two numbers (`/og/card/{site}/{id}.png`), and each site page has one with its domain, its red-card count and its headline clash (`/og/site/{domain}.png`). The CDN keeps them. They are drawn from plain text with satori and sharp: no model is called.
 - The landing's first screen has the clash, the three-step path (play 8 rounds, open a real clash, check a docs site live) and one row of proof read from the fix tracker (merged, accepted elsewhere, reported). The census opens with the same row, larger.
-- Model calls are off unless `AI_CALLS_ENABLED=1` is set in the site environment; the stronger jury is never asked.
 
 ## Cards, site desks and feeds
 
-Every card has its own address, and every site has a desk. Links below are on the pull request preview; the same paths work on any deploy.
+Every card has its own address, and every site has a desk. These are the production addresses; the same paths work on any deploy.
 
 | What | Address |
 |---|---|
-| A clash card: both quotes word for word with links, the three votes, hand-check status, fix wording | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183) |
-| The same card as Markdown | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183.md](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/183.md) |
-| A site desk: last scan, every card (red first, grey folded), pages read and not read with reasons, scan history | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com) |
-| RSS feed of a site's red cards | [https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/feed.xml](https://deploy-preview-5--twotruths-docs.netlify.app/app/site/docs.netlify.com/feed.xml) |
-| Clashes as JSON (hand-checked or 3-of-3 reds; `all=1` for every card; at most 100 a page; 60 requests a minute per caller) | [https://deploy-preview-5--twotruths-docs.netlify.app/api/clashes?site=docs.netlify.com](https://deploy-preview-5--twotruths-docs.netlify.app/api/clashes?site=docs.netlify.com) |
-| `llms.txt` for this site | [https://deploy-preview-5--twotruths-docs.netlify.app/llms.txt](https://deploy-preview-5--twotruths-docs.netlify.app/llms.txt) |
-| Fixes reported upstream, with live state | [https://deploy-preview-5--twotruths-docs.netlify.app/app/check#fix-tracker](https://deploy-preview-5--twotruths-docs.netlify.app/app/check#fix-tracker) |
+| A clash card: both quotes word for word with links, the three votes, hand-check status, fix wording | `https://twotruths-docs.netlify.app/app/site/{domain}/clash/{id}` (the ids are on the desk below and in the JSON) |
+| The same card as Markdown | `https://twotruths-docs.netlify.app/app/site/{domain}/clash/{id}.md` |
+| A site desk: last scan, every card (red first, grey folded), pages read and not read with reasons, past runs | [https://twotruths-docs.netlify.app/app/site/docs.netlify.com](https://twotruths-docs.netlify.app/app/site/docs.netlify.com) |
+| RSS feed of a site's red cards | [https://twotruths-docs.netlify.app/app/site/docs.netlify.com/feed.xml](https://twotruths-docs.netlify.app/app/site/docs.netlify.com/feed.xml) |
+| Clashes as JSON (hand-checked or 3-of-3 reds; `all=1` for every card; at most 100 a page; 60 requests a minute per caller) | [https://twotruths-docs.netlify.app/api/clashes?site=docs.netlify.com](https://twotruths-docs.netlify.app/api/clashes?site=docs.netlify.com) |
+| `llms.txt` for this site | [https://twotruths-docs.netlify.app/llms.txt](https://twotruths-docs.netlify.app/llms.txt) |
+| Fixes reported upstream, with live state | [https://twotruths-docs.netlify.app/app/check#fix-tracker](https://twotruths-docs.netlify.app/app/check#fix-tracker) |
 
-On a card, **Not a clash?** records one report per reader (counted by a salted one-way hash of the address, never the address); two reports from different readers hide the card until a person has looked again. **Track a fix** takes a link to a GitHub pull request or issue (github.com only); it is stored and shown only after a person approves it. A scheduled function reads the state, review decision and merge date of every tracked pull request or issue from GitHub's public API each hour, with no token, using the ETag of the last answer so an unchanged answer costs nothing against GitHub's limit. The list of upstream fixes above lives in `src/data/upstream-fixes.json`; the README table and the site both read it (`node scripts/sync-readme-fixes.ts` rewrites the table).
+On a card, **Not a clash?** records one report per reader (counted by a salted one-way hash of the address, never the address); two reports from different readers hide the card until a person has looked again. **Track a fix** takes a link to a GitHub pull request or issue (github.com only); it is stored and shown only after a person approves it. A scheduled function reads the state, review decision and merge date of every tracked pull request or issue from GitHub's public API every 6 hours, with no token, using the ETag of the last answer so an unchanged answer costs nothing against GitHub's limit. The list of upstream fixes above lives in `src/data/upstream-fixes.json`; the README table and the site both read it (`node scripts/sync-readme-fixes.ts` rewrites the table).
 
 ## How it works
 
@@ -179,7 +188,7 @@ How false alarms are kept out:
 - **Verbatim check.** A fact whose quote is not on the page, or whose value is not in its quote, is dropped before pairing.
 - **Range and option rule (`src/core/within.ts`).** A value inside a stated range, or inside an "up to" ceiling that is a list of options, is grey with no model asked. Code finds the fact's own number in its quote and reads the words right around it: "up to N" written just before it, or the fact's own range. A range, ceiling or option word in another sentence, cell or part of the quote never counts, so "Free: up to 100 projects, select any" and "Configuration options: the request body is up to 100 MB" are not lists. "Up to 100" against "50" goes to the jury unless an option word stands within three words before the ceiling. Year pairs (`2019-2025`) and ISO dates are dates, not ranges.
 - **Two of three.** One model alone cannot make a red card.
-- **Hand check.** On a saved edition a red card reads "awaiting hand check" until a person confirms it through a token-guarded route. A person can also rule a pair out; it then shows as grey with their note. A check is kept by site and, for each side, the page, the verified quote, the place in the quote where the fact's own number sits, and the number and its unit as code reads them. Code finds that place, from the quote and the fact's own unit, never from the order a model listed its facts in: when a quote holds the same number twice ("100 requests per minute and 100 MB of storage", "100 ms" and "100 s", "100 sites" and "100 s"), the fact owns the one whose unit follows it as a whole word or known alias (never the first letters of a longer word), and a unit written per month or as a rate has to match in that form. For the same number and unit twice, the column whose scope and header share whole words decides the cell of a table row (scope "Free" under "Free plan", "Pro" under "Pro plan"; "Pro" is not "Production"), and in a sentence the words that name what the number is about (subject and scope) that stand in one clause and not the other decide first, then the attribute words (generic ones such as "limit" or "timeout" carry no weight), then a subject that opens the sentence, inside the number's own clause; when the subject and the attribute point at different clauses the fact is marked instead of guessed (clauses end at a comma, semicolon, full stop, "and", "while", "whereas", "but" or a table cell, never inside a number such as 125,000 or 2.5; the words may stand before or after the number; a word that stands in every candidate clause, or in a label that opens the sentence, carries no weight). A number written "125k" or "2M" is found as the fact wrote it. When a rule changes, facts placed by the earlier rules are placed again and each hand check moves to its pair's new key (a check is copied when its old key fits several pairs; keys that swap or chain are moved as a set, from a plan that is written in one statement with the removal of the snapshot it came from and finished by the next run if a run stops part way; the only check ever removed is the same ruling repeated under one key, and a different ruling that meets another stays under its old key and is listed with the conflicts). If those still cannot tell two facts apart they are marked, and a check on one covers that one card only. No model wording is in the key, except for two facts that nothing in the text tells apart: their attribute and scope are added to those two keys. A re-read that words the attribute or scope differently still gets each check back, a check whose clash is gone is kept until the pair is found again, and a pair that was checked two different ways is set aside and listed for a person on a token-guarded route.
+- **Hand check.** On a saved edition a red card reads "awaiting hand check" until a person confirms it through a token-guarded route, and a person can rule a pair out (it then shows as grey with their note). A check is keyed by site and, for each side, the page, the verified quote, the place of the fact's own number in the quote, and that number with its unit: never by model wording. It survives a re-read, is kept when its clash is gone, and an ambiguous one is marked rather than guessed. Details, the key and the commands are in [docs/hand-checks.md](docs/hand-checks.md).
 
 ## Answer key and jury choice
 
@@ -228,48 +237,186 @@ Netlify Database holds everything the pages show:
 | `model_cache` | Cached model answers |
 | `featured` | The three quotes on the landing page |
 | `live_checks`, `live_events`, `budget` | A visitor's live check, the Netlify AI Gateway calls it made in order, and the credits spent each day |
+| `plays`, `game_results` | The game: one row per answered round, and one row per finished game (the score as a share of the rounds, nothing about the player) |
 | `flags`, `fixes` | "Not a clash?" reports (one per caller hash, closed when a person re-checks) and tracked fixes: reader links waiting for approval, and the upstream list with state, review decision and merge date from GitHub |
 | `rate_limits` | Request counts per caller: a one-way hash salted with `RATE_SALT` and the date, deleted within two hours (with no salt set, one shared count and no hash) |
-| `status_cache` | The public status, worked out about once a minute (two requests that arrive together after it expires may each work it out) |
-| `import_map` | Which row here stands for which row in the database an edition was copied from, and whether the pair's two facts swapped places on the way |
-| `import_batches`, `import_locks`, `import_page_swaps` | One row per copy: when it last sent a request, where it got to, whether it was published or abandoned; which sites a running copy holds; and the copy's version of a page the target already had, applied when the copy is published |
+| `status_cache` | The public status, worked out about once a minute |
+| `import_map`, `import_batches`, `import_locks`, `import_page_swaps` | Bookkeeping for [copying an edition](docs/copying-editions.md) from one deployment to another |
 
 Migrations are in `netlify/database/migrations`. In our own testing, each pull request ran against its own Netlify Database branch, so changes to the schema and the data were tried before reaching production.
 
 ## Guarantees
 
+Each row names the code and the test. The longer ones have a document.
+
 | Guarantee | Where | Test |
 |---|---|---|
-| A fact is kept only if its quote is on the page word for word | `src/core/facts.ts` (`verifyFact`), `src/core/text.ts` (`findQuote`) | `tests/facts.test.ts`, `tests/text.test.ts` |
-| No number on the landing card is typed by hand: it is read from the live page and stored | `src/lib/landing.ts` | `tests/landing.test.ts` |
-| A red card needs two of three models, and a single model cannot make one | `src/core/jury.ts` (`decide`) | `tests/jury.test.ts`, `tests/answer-key.test.ts` |
-| A range or option list is never turned into a clash by code: the span is read at the fact's own number, option words count only just before it, dates are not ranges, and an exception counts only on the whole number in its unit | `src/core/within.ts`, `src/core/units.ts`, `src/core/pair.ts` | `tests/within.test.ts` (four realistic look-alike cases and two random attacks), `tests/pair.test.ts` |
-| Only a person sets "checked by hand"; a check is keyed by page, quote, number position and number (no model wording; the key is the SQL function `hand_check_side3` from migration `0020`, extended by `hand_check_side4` in `0022` for the marked ones, and the code uses it through `SIDE_SQL` in `src/lib/store.ts`), survives a re-read with reworded attributes, is kept when its clash is gone, applies to every clash that shares the key, and ambiguous ones are listed on `GET /api/engine/hand-checks?conflicts=1` | `src/pages/api/engine/hand-check.ts`, `src/pages/api/engine/hand-checks.ts`, `src/lib/store.ts`, migrations `0017`, `0018`, `0020`, `0022`, `0023` and `0025` | `tests/handcheck-keys.test.ts`, `tests/own-number.test.ts`, `tests/engine.test.ts`, `tests/routes.test.ts`, `tests/clash-view.test.ts` |
-| Admin routes answer only the engine token, checked in constant time | `src/lib/token.ts` and the routes under `src/pages/api/engine` and `netlify/functions` | `tests/token.test.ts`, `tests/routes.test.ts` |
-| The public status route is paged to 100, limited per caller, and its counting queries are worked out about once a minute (two requests that arrive together after the minute may both work it out) | `src/pages/api/engine/status.ts`, `src/lib/ratelimit.ts`, `src/lib/status.ts` | `tests/routes.test.ts`, `tests/status.test.ts` |
-| The fetcher reads public addresses on the same site only (a.netlify.app and evil.netlify.app are two sites; IPv6 forms that wrap a private IPv4, including IPv4-compatible, mapped, SIIT, NAT64 and 6to4, and trailing-dot host names are refused), and follows redirects by hand | `src/lib/fetcher.ts` | `tests/fetcher.test.ts` |
-| Page views read the database only; the refresh runs every 6 hours, renews a good read after 20 hours, and after failed reads waits 1, 2, 4, 8 then 12 hours, meeting each wait at the next 6-hour tick (the stored card is kept whatever a read does, so it is never blank); the rate-limit clean-up and the refresh run apart | `src/lib/landing.ts`, `netlify/functions/landing-refresh.mts` | `tests/landing.test.ts` (simulated hourly ticks), `tests/landing-function.test.ts` |
-| Copying an edition matches rows by what they are, not by id, and writes each pair with its lower fact id first (also enforced by a constraint); a pair that swaps its two facts takes the side its fix rewords with it. Every row a copy brings in is tagged with its batch and stays out of the landing card, the census, the status route (including the paged pair list), the check page, the clash list, the jury cost and the model-call cost and credits until the last request publishes the batch, in one statement; one test reads the source of each of those queries and fails if any table a copy tags is read without the batch filter. When the target already has a page at the same address with another version, the newer of the two (by read time) is kept: a newer copy replaces the page's text and hash, with its snippets and facts, when the batch is published (the old version's facts, and the pairs, clashes, plays and flags built on them, go with it; the landing card is kept: each featured row is pointed at the copy's matching fact on the new version, and with no match it keeps its old fact), and when the target's is newer the copy's facts for that page and anything that depends on them are left out and counted as skipped in the reply. Rows the target already shows are never hidden or changed: during a copy a visitor sees exactly what was there before, and after the last request sees all of it at once. Two copies into one site cannot interleave (the second is refused), every request of a copy renews its lock, a copy that sends nothing for 30 minutes is given up and its rows removed (this happens when the next copy touches the same source or site; no scheduled job does it), a first request that fails before it wrote anything leaves no batch and no lock, so the same command can be run again at once, while one that fails after it wrote rows leaves an open copy that `--resume` continues from the first table, and a token-guarded route lists and abandons batches. The target keeps its own hand checks, a check a source brought once is not brought again (even after the target moved it to a newer key), and when the publishing answer is lost the script asks the target and reports the copy as published only if the batch is the one this run created; the source's landing reads are not brought, a copy can resume from any machine (the target keeps where the copy got to), and the same copy changes nothing the second time. One request is not a single database transaction; the batch is what makes a half copy invisible | `src/lib/transfer.ts`, `scripts/copy-edition.ts`, `src/pages/api/engine/import-batches.ts`, migrations `0014`, `0017`, `0019`, `0020`, `0021`, `0023` and `0024` | `tests/copy-edition.test.ts`, `tests/hidden-rows.test.ts`, `tests/engine.test.ts`, `tests/handcheck-keys.test.ts`, `tests/routes.test.ts` |
-| A model with no price is refused before any call is paid for, so cost can never read as zero; an old call with no price shows as unpriced | `src/lib/extract.ts`, `src/lib/engine.ts`, `src/lib/status.ts` | `tests/extract.test.ts`, `tests/hardening.test.ts`, `tests/status.test.ts` |
-| Pairing, recording and the jury stop at the run's deadline. Pairing visits each pair once under its smallest shared word bucket, with no list of visited pairs. It counts every candidate against a work limit (400 million) and stops with the pairs found so far at 50,000 new pairs; a site with exactly 50,000 finishes as a normal run. Pairs already stored do not count towards the limit. A run that stops keeps its place, the bucket and how many of its candidates were done, and the next run goes on from there to the last bucket, so repeated runs add more pairs each time until all are found, even when one bucket alone is bigger than a run's budget. Facts added to buckets before the place while a pass is unfinished are paired by the next pass, which starts at the first bucket. Measured on the shared two-CPU box with 40 products and three-word attributes from 25 common docs words: 5,000 facts pair in about 3 s; 20,000 facts take about 55 s and find 412,000 pairs; an all-"duration" bucket of 6,000 takes about 27 s | `src/core/pair.ts`, `src/lib/engine.ts`, `netlify/functions/engine-run-background.mts` | `tests/pair.test.ts` ("attack: pairing on realistic docs facts", "limits"), `tests/hardening.test.ts` |
-| Red cards that share one fact row (the same fact on one side) and agree on the other side's value as code reads it are one card, whatever the model called the subject or attribute, in any order; two facts that only share a quote ("logs and metrics are both kept 7 days", the Free and Pro cells of one row) stay two cards | `src/lib/clash-view.ts` | `tests/clash-view.test.ts` |
+| A fact is kept only if its quote is on the page word for word | `src/core/facts.ts`, `src/core/text.ts` | `tests/facts.test.ts`, `tests/text.test.ts` |
+| No number on the landing card is typed by hand | `src/lib/landing.ts` | `tests/landing.test.ts` |
+| A red card needs two of three models | `src/core/jury.ts` (`decide`) | `tests/jury.test.ts`, `tests/answer-key.test.ts` |
+| A range or option list is never turned into a clash by code | `src/core/within.ts`, `src/core/units.ts`, `src/core/pair.ts` | `tests/within.test.ts`, `tests/pair.test.ts` |
+| Only a person sets "checked by hand"; the check is keyed by page, quote, number position and number, never by model wording ([detail](docs/hand-checks.md)) | `src/pages/api/engine/hand-check.ts`, `src/lib/store.ts` | `tests/handcheck-keys.test.ts`, `tests/own-number.test.ts` |
+| Admin routes answer only the engine token, checked in constant time | `src/lib/token.ts`, `src/pages/api/engine` | `tests/token.test.ts`, `tests/routes.test.ts` |
+| The public status route is paged to 100, limited per caller and cached for about a minute | `src/pages/api/engine/status.ts`, `src/lib/status.ts` | `tests/routes.test.ts`, `tests/status.test.ts` |
+| The fetcher reads public addresses on the same site only, refuses private and IPv6-wrapped ones, and follows redirects by hand | `src/lib/fetcher.ts` | `tests/fetcher.test.ts` |
+| Page views read the database only; the landing refresh runs every 6 hours, renews a good read after 20 hours and after failed reads waits 1, 2, 4, 8 then 12 hours, meeting each wait at the next 6-hour tick, so the stored card is never blank | `src/lib/landing.ts`, `netlify/functions/landing-refresh.mts` | `tests/landing.test.ts`, `tests/landing-function.test.ts` |
+| Copying an edition matches rows by what they are, keeps a half copy invisible and changes nothing the second time ([detail](docs/copying-editions.md)) | `src/lib/transfer.ts`, `scripts/copy-edition.ts` | `tests/copy-edition.test.ts`, `tests/hidden-rows.test.ts` |
+| A model with no price is refused before any call is paid for, so cost never reads as zero | `src/lib/extract.ts`, `src/lib/engine.ts` | `tests/extract.test.ts`, `tests/hardening.test.ts` |
+| Pairing, recording and the jury stop at the run's deadline and carry on from where they stopped, even when one bucket alone is bigger than a run's budget. Measured on the shared two-CPU box: 5,000 facts pair in about 3 s, 20,000 in about 55 s | `src/core/pair.ts`, `src/lib/engine.ts` | `tests/pair.test.ts`, `tests/hardening.test.ts` |
+| Red cards that share one fact row and agree on the other side's value are one card | `src/lib/clash-view.ts` | `tests/clash-view.test.ts` |
 | The votes on file for a pair are exactly the votes behind its verdict | `src/lib/store.ts` (`saveVotes`) | `tests/store.test.ts`, `tests/engine.test.ts` |
+| A fix suggestion changes only the fact's own number, at its own place in the quote | `src/lib/clash-view.ts`, `src/core/position.ts` | `tests/fix-wording-cards.test.ts` |
+| No model is called unless `AI_CALLS_ENABLED=1`, and a live check stops at its caps | `src/lib/gateway.ts`, `src/lib/livecheck.ts` | `tests/ai-freeze.test.ts`, `tests/livecheck.test.ts` |
+
+## Tests
+
+The suite is 66 test files and about 1,075 tests (Vitest). It needs no network, no keys and no model call: the database is an in-memory Postgres (PGlite) started inside the test, pages come from fixtures, and model answers are replayed from recordings.
+
+What it covers:
+
+- **The engine**: filtering, quote verification, units, pairing, the range rule, the jury vote, the hand-check keys, the deadline and resume behaviour.
+- **The answer key** (`tests/answer-key.test.ts`, fixtures in `tests/fixtures/answer-key`): the real text of 29 public docs pages behind 16 known contradictions and 10 look-alike pairs, with recorded model answers. It prints the figures in the table above (14 of 14 found by the pair stage, 11 of 14 red, 0 of 10 false alarms), so a change to a prompt or a rule that moves them fails the build.
+- **A recorded census sample** (`tests/fixtures/census-cards.json`, 348 real cards): every suggested fix line is checked against its quotes, and the game never deals a translated page.
+- **The app**: every route's guard (token, same-origin, rate limit), the live check's caps and wait, the copy between deployments, the pages' wording and numbers, the game, the share images.
+
+```sh
+npm test                                   # the whole suite
+npx vitest run tests/jury.test.ts          # one file
+npx vitest run -t "range"                  # tests whose name contains "range"
+npm run test:small                         # one worker, one file at a time, for a small machine
+npx tsc --noEmit                           # types
+```
+
+How long it takes: the full suite took about 13 minutes on a shared 2-CPU machine with 8 GB of memory (Node 24.24, npm 11.19), and most of that is tests that start an in-memory database. On a 2-CPU, 2 GB machine the default run (one worker process per test file, several at once) can run out of memory and stall; use `npm run test:small` there, or run a subset of files. `npm run test:small` (one worker, one file at a time) passed all 1,075 tests in 12 minutes 38 seconds on that machine, and `/usr/bin/time -v` measured a peak of about 1.4 GB for the largest process, so it should fit in 2 GB but it has not been run on a 2 GB machine; if it does not fit there, run the files that start no database, for example `npx vitest run tests/jury.test.ts tests/pair.test.ts tests/within.test.ts tests/units.test.ts tests/text.test.ts`. CI runs the typecheck and the full suite on every push and pull request (`.github/workflows/ci.yml`).
 
 ## Privacy
 
-No account and no personal data. The app stores the docs pages it reads and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret and different each day) and the number of requests in the current minute. These counts are deleted within two hours. A card report is counted under the same kind of hash without the date, so one reader counts once and cannot report again after midnight, and a live check keeps its hash for the ten-minute wait; for an IPv6 address only the first 64 bits are used. The address itself is never stored. Company names appear as text only; quotes are short, word for word, and link to the live page.
+No account and no personal data. The app stores the docs pages it reads and the facts pulled from them. To limit requests to the data routes we count them per caller: a one-way hash of the address (salted with a secret and different each day) and the number of requests in the current minute. These counts are deleted within two hours. A card report is counted under the same kind of hash without the date, so one reader counts once and cannot report again after midnight, and a live check keeps its hash for the ten-minute wait; for an IPv6 address only the first 64 bits are used. The address itself is never stored. A finished game stores its score as a share of its rounds and nothing else. Company names appear as text only; quotes are short, word for word, and link to the live page.
 
 ## Run it locally
 
+You need **Node 24** (an `.nvmrc` is included; Node 22.18 or newer also works) and **npm 10 or newer** (`engines` in `package.json`). Nothing else: no keys, no account, no database server.
+
 ```sh
-npm install
-npm run dev
-npm test
+git clone https://github.com/Jennycruzy/two-truths.git
+cd two-truths
+nvm use            # or any Node 24
+npm ci             # about 30 s; no install scripts need approval except esbuild's, which package.json allows
+npm test           # the full suite; see Tests for how long it takes and what to do on a small machine
+npx tsc --noEmit   # types
+npm run build      # about 15 s; writes dist/
 ```
 
-Tests use Vitest and an in-memory Postgres, so they need no network and no keys. The site is Astro 7 with the Netlify adapter and Netlify Functions, with Zod for schemas and Motion for the animations.
+`npm ci` may print deprecation notices from packages deep in the dev tools and an `npm audit` count; neither affects the build.
 
-To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://<preview> PROBE_TOKEN=... node scripts/record-fixtures.ts`, then `node scripts/record-jury.ts`. To compare jury setups offline: `node scripts/compare-jury.ts`. To copy a finished edition from one deployment to another: `node scripts/copy-edition.ts --from <url> --to <url>` (see the header of that script).
+**The dev server**
+
+```sh
+npm run dev        # http://localhost:4321
+```
+
+The dev server runs the Netlify adapter's emulation, which includes a real local Postgres (kept in `.netlify/db`, ignored by git). The first start takes 10 to 20 s, and the first request that touches the database after a start can fail while the database wakes: reload once. A new database is empty, so create the tables first, with the Netlify CLI from a second terminal while the dev server runs:
+
+```sh
+npx netlify-cli database migrations apply   # applies netlify/database/migrations to the local database
+```
+
+Without the tables, pages still load and show their empty state, and the data routes answer `500` with `{"ok":false,...}` instead of crashing. With the tables but no data, every page shows "no sites yet" figures. To fill it with the real editions, copy them from a running deployment (this makes no model call):
+
+```sh
+PROBE_TOKEN=local-dev-token npm run dev        # start the dev server with an engine token of your choice
+FROM_TOKEN=<token of the source> TO_TOKEN=local-dev-token \
+  node scripts/copy-edition.ts --from https://<source deployment> --to http://localhost:4321
+```
+
+Model calls are off locally (`AI_CALLS_ENABLED` is unset) and the gateway keys are not set, so the live check shows its paused state and nothing can spend credits. The dev log may print an error about the Edge Functions dev server (Deno); the app uses no edge functions and the pages are not affected.
+
+To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://<preview> PROBE_TOKEN=... node scripts/record-fixtures.ts`, then `node scripts/record-jury.ts`. To compare jury setups offline: `node scripts/compare-jury.ts`.
+
+## Deploy your own
+
+1. **Fork** this repository.
+2. **Create a Netlify site from the fork** (Add new project, Import from Git). The site must be on a **credit-based plan** (Free, Personal or Pro): AI Gateway and Netlify Database are available only there. The build settings come from `netlify.toml` (`npm run build`, publish `dist`, Node 24).
+3. **Netlify Database.** It needs no setup beyond the plan: the migrations in `netlify/database/migrations` are applied by Netlify when it builds a deploy from your Git repository (a production deploy right before it is published, a deploy preview right before it is available, each preview on its own database branch). Deploy from Git rather than by uploading a build. To apply them by hand, see Manual migrations in the Netlify Database docs.
+4. **Production builds are off by default.** `netlify.toml` skips a production build unless `ALLOW_PROD_BUILD=1` is set (each production build uses credits). Set that variable, or delete the `ignore` line, before you expect the main branch to deploy. Deploy previews always build.
+5. **Set the environment variables** below (Site configuration, Environment variables). Mark the secret ones as secret.
+6. **Push.** A push to the connected branch builds and deploys. Open the site, then `https://<your-site>/api/engine/status` should answer with JSON.
+
+| Variable | What it does | Default | Secret |
+|---|---|---|---|
+| `PROBE_TOKEN` | The engine token: every admin route (`/api/engine/run`, hand checks, copy, reader reports) and `scripts/copy-edition.ts` need it in the `x-probe-token` header. Without it every admin route answers 401, and the run route (which always answers `202`) does no work. | none | yes |
+| `RATE_SALT` | Salt for the one-way hash that counts requests, card reports and live checks per caller. | none (one shared count and no hash) | yes |
+| `AI_CALLS_ENABLED` | `1` allows model calls through the gateway (extraction, jury, live checks). Anything else and no model is called. | unset (off) | no |
+| `LIVE_TOTAL_CAP_CREDITS` | Credits all live checks together may spend before new ones are paused. | 60 | no |
+| `LIVE_PAGE_CAP` | Pages a (non-census) engine crawl reads. | 60 | no |
+| `COPY_MAX_ROWS` | Rows per request in `scripts/copy-edition.ts`; read by the script on your machine, not by the site. | 800 | no |
+| `ALLOW_PROD_BUILD` | `1` lets a production build run (see `netlify.toml`). | unset (skipped) | no |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` | Set by Netlify AI Gateway in functions; the engine reads them. Do not set your own unless you mean to bypass the gateway. | gateway-injected | yes |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | The same, for the GPT jury seat. | gateway-injected | yes |
+| `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL` | The same, for the Gemini jury seat. | gateway-injected | yes |
+| `URL`, `DEPLOY_PRIME_URL`, `DEPLOY_URL` | Set by Netlify: the site's address and this deploy's addresses. The same-origin check on form posts accepts exactly these origins; the fetcher's user agent names `URL`. | platform-set | no |
+
+Model prices are in `PRICES_PER_MILLION` (`src/lib/extract.ts`); a model with no price is refused before any call. The scheduled functions (`fix-tracker`, `landing-refresh`) run every 6 hours on a deployed site.
+
+## Run the engine on a site
+
+The engine is a set of stages you start with one authenticated request each. Every stage returns `202` at once and works in the background (up to 13 minutes); read its progress from the public status route. Set these once:
+
+```sh
+export BASE=https://<your-site>           # your deployment, or http://localhost:4321 with the dev server
+export PROBE_TOKEN=<your engine token>    # the same value the site has
+run() { curl -s -o /dev/null -w "%{http_code}\n" -X POST "$BASE/api/engine/run" \
+  -H "x-probe-token: $PROBE_TOKEN" -H "content-type: application/json" -d "$1"; }
+```
+
+| Stage | Command | Calls a model | Cost |
+|---|---|---|---|
+| Crawl: list the pages from `llms.txt` and the sitemap and read them | `run '{"stage":"crawl","domain":"docs.example.com","census":true}'` (a capped plan for a big site: add `"cap":40,"prefix":"/docs","label":"pricing, limits and quotas pages"`) | no | 0 credits |
+| Extract: pull facts out of the pages | `run '{"stage":"extract","domain":"docs.example.com","budgetUsd":0.3}'` | yes, Claude Haiku 5.5 (needs `AI_CALLS_ENABLED=1`) | stops at `budgetUsd` ($0.30 is 54 credits, the default); see below |
+| Pair: line up facts about the same thing | `run '{"stage":"pair","domain":"docs.example.com"}'` | no | 0 credits |
+| Dated pages: set aside blog posts and changelog entries | `run '{"stage":"dated","domain":"docs.example.com"}'` | no | 0 credits |
+| Jury: three models vote on each pair | `run '{"stage":"jury","domain":"docs.example.com","budgetUsd":0.3,"limit":60}'` | yes, three providers | about 0.18 credits a pair ($0.0010); stops at `budgetUsd` |
+| Fix tracker: read the state of the tracked pull requests | `run '{"stage":"fixes"}'` | no | 0 credits |
+| Landing card: refresh the three quotes | `run '{"stage":"landing"}'` | no | 0 credits |
+
+The cost of the whole census so far, 31 sites, was 444 credits ($2.47) from the call ledger, about 14 credits a site; reading facts with Claude Haiku was about two thirds of it and the jury most of the rest. Every answer is cached, so running a stage again on the same pages costs nothing. A run that ends early (a deadline or `budgetUsd`) is continued by running the stage again.
+
+**Read the result** (public, no token, limited per caller):
+
+```sh
+curl -s "$BASE/api/engine/status" | head -c 600                           # sites, totals, model cost
+curl -s "$BASE/api/engine/status?site=docs.example.com&clashes=1"         # one site's cards, at most 100 a page
+```
+
+**Confirm or rule out a red card** (a person, after opening both live pages; see [docs/hand-checks.md](docs/hand-checks.md)):
+
+```sh
+curl -s -X POST "$BASE/api/engine/hand-check" -H "x-probe-token: $PROBE_TOKEN" -H "content-type: application/json" \
+  -d '{"clash": 12, "action": "confirm"}'
+curl -s -X POST "$BASE/api/engine/hand-check" -H "x-probe-token: $PROBE_TOKEN" -H "content-type: application/json" \
+  -d '{"clash": 12, "action": "not_clash", "note": "different plans"}'
+curl -s "$BASE/api/engine/hand-checks" -H "x-probe-token: $PROBE_TOKEN"   # counts: checks and set-aside ones
+```
+
+A card ruled `not_clash` is grey from then on and can no longer be confirmed.
+
+**Copy an edition to another deployment** (no model call; see [docs/copying-editions.md](docs/copying-editions.md)):
+
+```sh
+FROM_TOKEN=... TO_TOKEN=... node scripts/copy-edition.ts --from https://<source> --to https://<target> --dry-run   # counts only
+FROM_TOKEN=... TO_TOKEN=... node scripts/copy-edition.ts --from https://<source> --to https://<target>             # the copy
+```
+
+**Keep this README's tables in step with a deployment:**
+
+```sh
+node scripts/sync-readme-census.ts https://<your-site>   # rewrites the census table from /api/engine/status
+node scripts/sync-readme-fixes.ts                        # rewrites the fixes table from src/data/upstream-fixes.json
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright (c) 2026 jennycruzy.
 
 ## Limits
 
@@ -279,3 +426,4 @@ To record the answers again for a changed filter or prompt: `DEPLOY_URL=https://
 - A saved red card is the jury's answer until a person confirms it.
 - Facts the model leaves out are not compared. A follow-up pass asks again about figures no fact covers, which closed the Netlify gap, but it is not a guarantee.
 - The fetcher checks the address before each request; a host that changes its address between the check and the request is not caught.
+- A live check reads at most 24 pages; on a very large docs site it reads the pages about pricing and limits first.
