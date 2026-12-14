@@ -134,7 +134,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
             {rejected !== null && rejected > 0 && <div><dt>Facts rejected by the quote check</dt><dd>{n(rejected)}</dd></div>}
             {scan && scan.credits > 0 && <div><dt>this check cost</dt><dd>{creditsLabel(scan.credits)}</dd></div>}
           </dl>
-          {site.jury && site.jury.waiting > 0 && <p class="lede" style="margin-top:14px;font-size:0.95rem">The jury judged the {n(site.jury.redPairs + site.jury.greyPairs)} pairs most likely to be the same fact; {n(site.jury.waiting)} others were set aside unjudged.</p>}
+          
           <p class="lede" style="margin-top:18px;font-size:0.95rem">Every number on this page is read from the database when the page loads. <a href="/api/engine/status">The same numbers as JSON.</a> <a href={`/app/site/${site.domain}`}>The site desk</a>, with the scan history and an RSS feed.</p>
         </div>
       )}
@@ -143,10 +143,11 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
         <div class="card panel" id="funnel">
           <h2>From numbers to red cards</h2>
           <ol class="funnel">
-            {site.funnel.map((f, i) => (
+            {site.funnel.filter((f) => f.key !== "pairsWaiting").map((f, i) => (
               <li><span class="funnel-n mono">{n(f.value)}</span><span class="funnel-l">{f.label}</span></li>
             ))}
           </ol>
+          {site.funnel.some((f) => f.key === "pairsWaiting") && <details class="more funnel-more"><summary>How the pairs were chosen</summary><p class="caption">{site.funnel.find((f) => f.key === "pairsWaiting")?.label}.</p></details>}
           <p class="lede" style="font-size:0.95rem">Most pairs with different numbers are grey, and that is the check working. <b>Grey means different numbers, but not the same fact</b>: a Free plan limit next to a Pro plan limit, a default next to a maximum, one product next to another. Only a pair that the models call the same fact in the same scope, and that a person confirms on the live pages, becomes a red card.</p>
           {greyExample && (
             <p class="lede" style="font-size:0.95rem">An example of grey: <span class="mono">{plain(greyExample)}</span>, {valueOf(greyExample.a)} against {valueOf(greyExample.b)}. {greyExample.checkedNotClash ? notClashNote(greyExample.checkNote) : greyExample.greyNote ?? `${JURY_LABEL[juryId(sortedVotes(greyExample)[0].model)]}: ${sortedVotes(greyExample)[0].reason}`}</p>

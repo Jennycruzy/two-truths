@@ -14,13 +14,14 @@ describe("one unit on a site page: cards; pairs only in the funnel, with the ari
     const v = Object.fromEntries(f.map((x) => [x.key, x.value]));
     expect(v.pairsGrey + v.pairsSameFactSameScope + v.pairsWaiting).toBe(v.pairsDifferentNumbers);
     const waiting = f.find((x) => x.key === "pairsWaiting")!;
-    expect(waiting.label).toContain("set aside unjudged");
-    expect(waiting.label).toContain("59 pairs most likely");
+    expect(waiting.label).toBe("the jury judged the 59 pairs most likely to be the same fact");
+    
     expect(f.map((x) => x.label).join(" ")).not.toContain("still waiting for the jury");
   });
   it("says the jury judged some pairs and set the rest aside, on the check page", () => {
     const check = readFileSync("src/pages/app/check.astro", "utf8");
-    expect(check).toContain("set aside unjudged");
+    expect(check).toContain("How the pairs were chosen");
+    expect(check).not.toContain("set aside unjudged");
     expect(check).not.toContain("are still waiting for the jury");
   });
 });

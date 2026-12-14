@@ -89,7 +89,7 @@ if (failed) Astro.response.status = 500;
             <p class="lede" style="font-size:0.95rem">Readers reported that this may not be a clash. It is waiting for a person to look at the pages again. The quotes are still here so you can judge for yourself.</p>
           </div>
         )}
-        {grp ? <RedCard g={grp} domain={domain!} st={groupState} fixes={cardFixes} heading={false} /> : (
+        {grp ? <RedCard g={grp} domain={domain!} st={groupState} fixes={[]} heading={false} /> : (
         <article class:list={["card", "clash", state === "awaiting" ? "awaiting-card" : state === "red" || state === "checked" ? "red-card" : ""]}>
           <header>
             <p class="eyebrow">

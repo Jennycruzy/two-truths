@@ -128,7 +128,7 @@ describe("the numbers on a page and in the JSON", () => {
 
   it("the check page and census explain grey and lead with cards", () => {
     const check = readFileSync("src/pages/app/check.astro", "utf8");
-    expect(check).toContain("site.funnel.map");
+    expect(check).toContain("site.funnel.filter");
     expect(check).toContain("Grey means different numbers, but not the same fact");
     const census = readFileSync("src/pages/app/census.astro", "utf8");
     expect(census).toContain("Red cards (checked by hand)");

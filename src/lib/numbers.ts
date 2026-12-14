@@ -80,7 +80,7 @@ export function siteFunnel(i: { facts: number; pairsDifferent: number; redPairs:
     ...(i.datedPairs > 0 ? [{ key: "datedPage", label: "of those, set aside as a dated page (a blog post or changelog entry, not a current rival)", value: i.datedPairs }] : []),
     { key: "pairsGrey", label: "of those, grey: different numbers, not the same fact", value: otherGrey },
     { key: "pairsSameFactSameScope", label: "of those, called the same fact in the same scope by the models", value: i.redPairs },
-    ...(i.waiting > 0 ? [{ key: "pairsWaiting", label: `of those, set aside unjudged (the jury judged the ${i.redPairs + i.greyPairs} pairs most likely to be the same fact)`, value: i.waiting }] : []),
+    ...(i.waiting > 0 ? [{ key: "pairsWaiting", label: `the jury judged the ${i.redPairs + i.greyPairs} pairs most likely to be the same fact`, value: i.waiting }] : []),
     ...(rest > 0 ? [{ key: "pairsOther", label: "of those, changed since the last jury run", value: rest }] : []),
     { key: "redCards", label: `Red cards a reader sees: the ${i.redPairs} red pairs, with pairs about one claim made one card`, value: i.cards.red },
     { key: "greyCards", label: `Grey cards a reader sees: the ${otherGrey + i.datedPairs} grey pairs, with pairs that quote the same two lines made one card`, value: i.cards.grey },

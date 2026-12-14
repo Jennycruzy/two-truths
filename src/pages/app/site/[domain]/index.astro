@@ -80,8 +80,9 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
           <div class="card panel" id="funnel">
             <h2>From pairs to red cards</h2>
             <ol class="funnel">
-              {st.funnel.map((f) => <li><span class="funnel-n mono">{n(f.value)}</span><span class="funnel-l">{f.label}</span></li>)}
+              {st.funnel.filter((f) => f.key !== "pairsWaiting").map((f) => <li><span class="funnel-n mono">{n(f.value)}</span><span class="funnel-l">{f.label}</span></li>)}
             </ol>
+          {st.funnel.some((f) => f.key === "pairsWaiting") && <details class="more funnel-more"><summary>How the pairs were chosen</summary><p class="caption">{st.funnel.find((f) => f.key === "pairsWaiting")?.label}.</p></details>}
           </div>
         )}
 
