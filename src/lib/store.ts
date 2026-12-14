@@ -889,8 +889,8 @@ export async function juryUsage(db: Db, siteId: number): Promise<{ model: string
 }
 
 export async function saveScan(db: Db, siteId: number, s: { pagesRead: number; pagesSkipped: number; facts: number; reds: number; greys: number; credits: number }, kind: "census" | "live" = "census"): Promise<void> {
-  // a census edition keeps one scan; a visitor's live checks are each kept, for the history
-  if (kind === "census") await db.sql`DELETE FROM scans WHERE site_id = ${siteId} AND kind = 'census'`;
+  // one scan row per kind: a census edition is replaced by the next census, a live edition by the next live check
+  await db.sql`DELETE FROM scans WHERE site_id = ${siteId} AND kind = ${kind} AND import_batch IS NULL`;
   await db.sql`
     INSERT INTO scans (site_id, kind, ended, pages_read, pages_skipped, facts, reds, greys, credits_used)
     VALUES (${siteId}, ${kind}, NOW(), ${s.pagesRead}, ${s.pagesSkipped}, ${s.facts}, ${s.reds}, ${s.greys}, ${s.credits})`;

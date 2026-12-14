@@ -113,7 +113,7 @@ if (root) {
   const wireChip = (b: HTMLButtonElement) =>
     b.addEventListener("click", () => {
       input.value = b.dataset.suggest ?? "";
-      void start(input.value);
+      void start(input.value, true);
     });
 
   /** A site that opens as it is: say so plainly, show the calls that were made when it was checked, and offer fresh sites. */
@@ -194,12 +194,14 @@ if (root) {
     }
   }
 
+  const pagesWord = (s: State) => `${n(s.pagesRead)} of ${n(s.pagesTotal)} chosen pages read (${n(s.pagesListed)} listed)${s.pagesNotRead ? `; ${n(s.pagesNotRead)} could not be read` : ""}.`;
+
   function paint(s: State) {
     saved.hidden = true;
     run.hidden = false;
     const total = s.pagesTotal || 0;
     const reading = s.stage === "extract" || s.stage === "pair" || s.stage === "jury" || s.status === "done";
-    line.textContent = `${s.domain}: read ${n(s.pagesRead + s.pagesNotRead)}/${total || "?"} pages · ${n(s.facts)} facts · ${n(s.possibleClashes)} possible clashes`;
+    line.textContent = `${s.domain}: ${n(s.pagesRead)} of ${total || "?"} chosen pages read${s.pagesNotRead ? `, ${n(s.pagesNotRead)} could not be read` : ""} · ${n(s.facts)} facts · ${n(s.possibleClashes)} possible clashes`;
     const pct = reading && s.numbersPages ? Math.min(100, Math.round((s.numbersDone / s.numbersPages) * 100)) : total ? Math.min(100, Math.round(((s.pagesRead + s.pagesNotRead) / total) * 100)) : 0;
     bar.style.width = `${s.status === "done" ? 100 : pct}%`;
     logTitle.textContent = `Netlify AI Gateway calls: ${n(s.calls)}`;
@@ -212,8 +214,8 @@ if (root) {
       const p = document.createElement("p");
       const reds = pairs.filter((x) => x.verdict === "red").length;
       p.textContent = pairs.length
-        ? `Done. The jury compared ${n(pairs.length)} pair${pairs.length === 1 ? "" : "s"} of facts with different numbers: ${n(reds)} real clash${reds === 1 ? "" : "es"}, ${n(pairs.length - reds)} not a clash. ${n(s.pagesNotRead)} pages not read. This check cost ${s.credits.toFixed(2)} credits ($${s.costUsd.toFixed(3)}) in ${n(s.calls)} Netlify AI Gateway calls.`
-        : `Done. ${n(s.facts)} facts were read and none of them had a different number to compare. ${n(s.pagesNotRead)} pages not read. This check cost ${s.credits.toFixed(2)} credits ($${s.costUsd.toFixed(3)}) in ${n(s.calls)} Netlify AI Gateway calls.`;
+        ? `Done. The jury compared ${n(pairs.length)} pair${pairs.length === 1 ? "" : "s"} of facts with different numbers: ${n(reds)} real clash${reds === 1 ? "" : "es"}, ${n(pairs.length - reds)} not a clash. ${pagesWord(s)} This check cost ${s.credits.toFixed(2)} credits ($${s.costUsd.toFixed(3)}) in ${n(s.calls)} Netlify AI Gateway calls.`
+        : `${n(s.facts)} facts read; no two of them give a number for the same thing, so there was nothing for the jury to compare. ${pagesWord(s)} This check cost ${s.credits.toFixed(2)} credits ($${s.costUsd.toFixed(3)}) in ${n(s.calls)} Netlify AI Gateway calls.`;
       const a = document.createElement("a");
       a.className = "btn btn-primary";
       a.href = `/app/site/${s.domain}`;
@@ -230,6 +232,19 @@ if (root) {
           ul.append(li);
         }
         done.append(ul);
+      }
+      if (!pairs.length) {
+        const tryp = el("p", "Try one of these: ", "hint live-suggest");
+        root!.querySelectorAll<HTMLButtonElement>("[data-live-chips] [data-suggest]").forEach((c) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "chip";
+          b.dataset.suggest = c.dataset.suggest;
+          b.textContent = c.textContent;
+          wireChip(b);
+          tryp.append(b);
+        });
+        done.append(tryp);
       }
       done.append(a);
       void refreshStrip();
@@ -275,11 +290,11 @@ if (root) {
     timer = window.setInterval(() => void poll(id), 1500);
   }
 
-  async function start(value: string) {
+  async function start(value: string, chip = false) {
     say("");
     button.disabled = true;
     try {
-      const r = await fetch("/api/live/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: value }) });
+      const r = await fetch("/api/live/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: value, chip }) });
       const j = await r.json();
       if (j.ok && j.saved) {
         showSaved(j);

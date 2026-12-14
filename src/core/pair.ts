@@ -548,18 +548,21 @@ export function minoritySide(all: PairFact[], pair: { a: PairFact; b: PairFact }
  * decides them like any other pair; they only make sure it has something to decide.
  */
 export function closestPairs(facts: PairFact[], count = 3, known: Set<string> = new Set()): PairCandidate[] {
-  const prepared = facts.filter((f) => f.norm !== null).slice(0, 1500).map((f) => ({ f, t: tokens(`${f.subject} ${f.attribute}`) }));
+  const prepared = facts.filter((f) => f.norm !== null).slice(0, 1500).map((f) => ({ f, t: tokens(`${f.subject} ${f.attribute}`), h: (f.headingPath ?? []).join(" > ") }));
   const scored: { a: PairFact; b: PairFact; score: number }[] = [];
   for (let i = 0; i < prepared.length; i++) {
     for (let j = i + 1; j < prepared.length; j++) {
       const A = prepared[i], B = prepared[j];
-      if (A.f.pageKey === B.f.pageKey) continue;
+      // two pages, or two different sections of one page, count as different places
+      if (A.f.pageKey === B.f.pageKey && !(A.h && B.h && A.h !== B.h)) continue;
+      if (A.f.snippet && A.f.snippet === B.f.snippet) continue;
       if (known.has(pairIdentity(A.f, B.f))) continue;
       const shared = [...A.t].filter((x) => B.t.has(x)).length;
       if (shared === 0) continue;
       const cmp = compareQuantities(A.f.norm!, B.f.norm!);
-      if (cmp === "same" || cmp === "incomparable") continue;
-      scored.push({ a: A.f, b: B.f, score: shared / (A.t.size + B.t.size - shared) });
+      if (cmp === "same") continue;
+      // facts in different units still go to the jury when they share attribute words, after the ones that compare directly
+      scored.push({ a: A.f, b: B.f, score: (shared / (A.t.size + B.t.size - shared)) * (cmp === "incomparable" ? 0.5 : 1) });
     }
   }
   scored.sort((x, y) => y.score - x.score || Number(x.a.id) - Number(y.a.id));
@@ -571,7 +574,7 @@ export function closestPairs(facts: PairFact[], count = 3, known: Set<string> = 
     usedFacts.add(String(s.a.id));
     usedFacts.add(String(s.b.id));
     const wording = isUnitWordingPair({ valueText: s.a.valueText, unit: s.a.unit }, { valueText: s.b.valueText, unit: s.b.unit });
-    out.push({ a: s.a, b: s.b, kind: wording ? "unit_wording" : "differs", level: "candidate", note: "the closest facts on two pages that use the same words and unit, put to the jury because the strict rules found no pair" });
+    out.push({ a: s.a, b: s.b, kind: wording ? "unit_wording" : "differs", level: "candidate", note: "the closest facts in two places that use the same words and unit, put to the jury because the strict rules found no pair" });
   }
   return out;
 }

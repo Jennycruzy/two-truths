@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
 import { callerBucket } from "../../../lib/ratelimit";
 import { startCheck } from "../../../lib/livecheck";
-import { CHIP_POOL, pickChips, recentlyChecked, savedInfo } from "../../../lib/live-sites";
+import { CHIP_POOL, pickChips, savedInfo } from "../../../lib/live-sites";
 import { guardPost } from "../../../lib/request-guard";
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
@@ -13,14 +13,14 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
 export const POST: APIRoute = async ({ request, url, clientAddress }) => {
   const turnedAway = guardPost(request, url);
   if (turnedAway) return turnedAway;
-  const body = (await request.json().catch(() => null)) as { url?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { url?: unknown; chip?: unknown } | null;
   if (!body || typeof body.url !== "string") return json(400, { ok: false, error: "paste the address of a docs site" });
   try {
     const db = openDb();
-    const r = await startCheck(db, { input: body.url, bucket: callerBucket("live", clientAddress, Date.now, process.env.RATE_SALT, { stable: true }) });
+    const r = await startCheck(db, { input: body.url, chip: body.chip === true, bucket: callerBucket("live", clientAddress, Date.now, process.env.RATE_SALT, { stable: true }) });
     if (r.kind === "saved") {
       const info = await savedInfo(db, r.domain).catch(() => null);
-      const chips = pickChips(CHIP_POOL, await recentlyChecked(db).catch(() => new Set<string>()), 5);
+      const chips = pickChips(CHIP_POOL, new Set<string>(), 5);
       return json(200, { ok: true, saved: true, domain: r.domain, edition: `/app/site/${r.domain}`, info, chips });
     }
     if (r.kind === "refused") {

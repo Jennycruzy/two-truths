@@ -9,21 +9,21 @@ export interface Chip {
   note: string;
 }
 
-/** Docs sites whose llms.txt answers with a list of pages, several of them about pricing, limits, quotas or plans (checked on 14 Dec by reading each llms.txt), so a check is likely to reach pairs for the vote. */
+/**
+ * The suggestions are only sites that were seen to reach a three-provider vote in a real check:
+ * docs.together.ai (3 pairs voted by Anthropic, OpenAI and Google, 48 s, 3.9 credits) and
+ * docs.e2b.dev (42 candidate pairs, 9 judged and voted, 4.5 credits).
+ * docs.exa.ai also reached a vote but takes minutes and about 14 credits, so it is left out.
+ */
 export const CHIP_POOL: Chip[] = [
-  { host: "docs.turso.tech", note: "database plans and limits" },
-  { host: "elevenlabs.io", note: "voice API limits and plans" },
-  { host: "docs.together.ai", note: "model rate limits" },
-  { host: "docs.apify.com", note: "platform limits" },
-  { host: "docs.convex.dev", note: "database limits" },
-  { host: "resend.com", note: "email sending limits and plans" },
-  { host: "docs.exa.ai", note: "search API rate limits" },
-  { host: "docs.trigger.dev", note: "run limits and plans" },
-  { host: "docs.e2b.dev", note: "sandbox limits" },
-  { host: "docs.upstash.com", note: "database limits and pricing" },
-  { host: "docs.axiom.co", note: "ingest limits and plans" },
-  { host: "docs.sentry.io", note: "quotas and rate limits" },
+  { host: "docs.together.ai", note: "model rate limits; a vote in under a minute" },
+  { host: "docs.e2b.dev", note: "sandbox limits; nine pairs voted" },
 ];
+
+export const CHIP_LABEL = "Try one we know has numbers to compare";
+
+/** A suggestion always starts a fresh check, whatever its saved edition says. */
+export const isChipHost = (host: string): boolean => CHIP_POOL.some((c) => c.host === host);
 
 /** Hosts a live check would open as they are: a published site with a saved scan, or a check started within FRESH_HOURS. */
 export async function recentlyChecked(db: Db, now: () => number = Date.now): Promise<Set<string>> {

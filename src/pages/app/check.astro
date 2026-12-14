@@ -6,7 +6,7 @@ import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
 import { listClashes, lastScan, type ClashView } from "../../lib/store";
 import { agreeLabel, creditsLabel, JURY_LABEL, juryId, seenLabel, shortUrl, splitAtValue } from "../../lib/quote-view";
 import { budgetToday, EXTRACT_MODEL, type Budget } from "../../lib/livecheck";
-import { CHIP_POOL, pickChips, recentlyChecked, type Chip } from "../../lib/live-sites";
+import { CHIP_POOL, CHIP_LABEL, pickChips, type Chip } from "../../lib/live-sites";
 import { cachedFigures, providerOf, type Figures } from "../../lib/figures";
 import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
@@ -30,7 +30,7 @@ try {
   const sites = status.sites;
   liveFigures = await cachedFigures(db);
   liveBudget = await budgetToday(db);
-  suggestions = pickChips(CHIP_POOL, await recentlyChecked(db), 5);
+  suggestions = pickChips(CHIP_POOL, new Set<string>(), 5);
   byModel = status.model.byModel.map((m) => ({ model: m.model, provider: providerOf(m.model), calls: m.calls }));
   site = [...sites].sort((a, b) => b.read - a.read)[0] ?? null;
   if (site) {
@@ -95,7 +95,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
         <input id="live-url" name="url" type="text" inputmode="url" autocomplete="off" placeholder="docs.example.com" maxlength="200" required />
         <button class="btn btn-primary" type="submit">Check this site</button>
       </form>
-      <p class="hint live-suggest" data-live-chips>{suggestions.length > 0 ? "Or try one nobody has checked today: " : ""}{suggestions.map((x) => <button type="button" class="chip" data-suggest={x.host} title={x.note}>{x.host}</button>)}</p>
+      <p class="hint live-suggest" data-live-chips>{suggestions.length > 0 ? `${CHIP_LABEL}: ` : ""}{suggestions.map((x) => <button type="button" class="chip" data-suggest={x.host} title={x.note}>{x.host}</button>)}</p>
       <div class="live-saved" data-live-saved hidden></div>
       <p class="notice problem" data-live-msg role="alert" hidden></p>
       <div class="live-run" data-live-run hidden>

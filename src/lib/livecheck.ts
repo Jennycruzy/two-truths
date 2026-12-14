@@ -9,6 +9,7 @@ import { costUsd, creditsFor, MODEL_KEY, type ModelCallResult } from "./extract.
 import { runCrawl, runExtract, runJury, runPair } from "./engine.ts";
 import { closestPairs } from "../core/pair.ts";
 import { clip, unescapeMd } from "./quote-view.ts";
+import { isChipHost } from "./live-sites.ts";
 import { JURY_MEMBERS, JURY_SYSTEM, parseVote, type JuryMember } from "../core/jury.ts";
 import { providerOf } from "./figures.ts";
 import * as store from "./store.ts";
@@ -163,7 +164,7 @@ export type StartResult =
  */
 export async function startCheck(
   db: Db,
-  o: { input: string; bucket: string; now?: () => number; fetchImpl?: typeof fetch; resolve?: (host: string) => Promise<string[]> },
+  o: { input: string; bucket: string; chip?: boolean; now?: () => number; fetchImpl?: typeof fetch; resolve?: (host: string) => Promise<string[]> },
 ): Promise<StartResult> {
   const now = o.now ?? Date.now;
   const t = parseTarget(o.input);
@@ -183,7 +184,9 @@ export async function startCheck(
   if (site) {
     if (!site.published) return { kind: "refused", reason: "busy", error: "this site is being updated right now; try again in a few minutes" };
     const fresh = site.last_scan_at && now() - new Date(site.last_scan_at).getTime() < FRESH_HOURS * 3600_000;
-    if (site.kind && (site.kind !== "live" || fresh)) return { kind: "saved", domain: t.host };
+    // a suggestion chip always runs a fresh check; a typed address reuses an edition from the last 24 hours
+    const chip = o.chip === true && isChipHost(t.host);
+    if (!chip && site.kind && (site.kind !== "live" || fresh)) return { kind: "saved", domain: t.host };
   }
 
   // The budget, the number running, the visitor's gap and the insert happen in one database function under a lock, so two requests
