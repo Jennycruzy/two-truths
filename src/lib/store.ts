@@ -690,7 +690,7 @@ export async function applyHandCheckToKey(db: Db, siteId: number, key: string, c
  * the same signature are twins.
  */
 const TWIN_SIG_SQL = (() => {
-  const side = (p: string, f: string) => `(${p}.url || '|' || lower(regexp_replace(${f}.quote, '\\s+', ' ', 'g')))`;
+  const side = (p: string, f: string) => `(${p}.url || '|' || lower(regexp_replace(${f}.quote, '\\s+', ' ', 'g')) || CASE WHEN cardinality(string_to_array(${f}.quote, ' | ')) >= 3 THEN '|' || coalesce(${f}.value_text, '') ELSE '' END)`;
   return `(least(${side("pa", "fa")}, ${side("pb", "fb")}) || '~~' || greatest(${side("pa", "fa")}, ${side("pb", "fb")}))`;
 })();
 

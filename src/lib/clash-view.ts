@@ -68,7 +68,8 @@ const valueKey = (s: ClashSide) => (s.valueNorm != null ? `n:${s.valueNorm}|${s.
 const sideKey = (s: ClashSide) => (s.factId != null ? `f${s.factId}` : `${s.url}|${fold(s.quote)}|${valueKey(s)}`);
 
 /** A side as a reader sees it: the page and the quote. */
-const readerSide = (s: ClashSide) => `${s.url}|${fold(s.quote)}`;
+// a table row holds a value per column: two cells of one row are two facts, so the value is part of the side; a sentence is one side whatever values were read from it
+const readerSide = (s: ClashSide) => `${s.url}|${fold(s.quote)}${s.quote.split(" | ").length >= 3 ? `|${valueKey(s)}` : ""}`;
 
 /** The same two quotes (each on its page), in either order: one card to a reader, whatever fact rows or values they were read as. */
 export const twinKey = (c: Pick<ClashView, "a" | "b">): string => [readerSide(c.a), readerSide(c.b)].sort().join("~~");

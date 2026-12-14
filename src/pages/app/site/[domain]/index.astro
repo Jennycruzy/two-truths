@@ -38,7 +38,7 @@ if (failed) Astro.response.status = 500;
 
 const edition = scan?.kind !== "live";
 const groups = groupReds(clashes);
-const stateOf = (g: ClashGroup) => (g.members.every((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
+const stateOf = (g: ClashGroup) => (g.members.some((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
 const greys = uniqueCards(clashes.filter((c) => c.verdict === "grey"));
 const when = site?.lastScanAt ?? scan?.ended ?? null;
 const n = (x: number) => x.toLocaleString("en-US");

@@ -83,7 +83,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
     const isCensus = ce.n > 0;
     const clashes = await store.listClashes(db, s.id);
     const groups = groupReds(clashes);
-    const checked = groups.filter((g) => g.members.every((m) => m.handChecked)).length;
+    const checked = groups.filter((g) => g.members.some((m) => m.handChecked)).length;
     const cards: SiteCards = { red: groups.length, redCheckedByHand: checked, redNotYetChecked: groups.length - checked, grey: uniqueCards(clashes.filter((c) => c.verdict === "grey")).length };
     const datedCards = uniqueCards(clashes.filter((c) => c.verdict === "grey" && (c.greyNote ?? "").startsWith("dated page"))).length;
     const pairs = { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording };
