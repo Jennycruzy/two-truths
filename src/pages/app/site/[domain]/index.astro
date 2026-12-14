@@ -145,13 +145,14 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
         </div>
 
         <div class="card panel" id="history">
-          <h2>Past runs</h2>
-          <p class="caption">Each row is what that run found when it ran. The figures above are the current state of the site, so a run can differ from them.</p>
+          <details class="more history-more">
+          <summary><h2 style="display:inline">Past runs</h2></summary>
+          <p class="caption">Pairs found in that run, as it ran. The figures above are the current state of the site.</p>
           {scans.length === 0 && <p class="lede" style="font-size:0.95rem">No scans yet.</p>}
           {scans.length > 0 && (
             <div class="table-scroll">
               <table class="history">
-                <thead><tr><th>When</th><th>Kind</th><th>Pages read</th><th>Skipped</th><th>Facts</th><th>This run found: red pairs</th><th>This run found: grey pairs</th></tr></thead>
+                <thead><tr><th>When</th><th>Kind</th><th>Pages read</th><th>Skipped</th><th>Facts</th><th>Red pairs found in that run</th><th>Grey pairs found in that run</th></tr></thead>
                 <tbody>
                   {scans.map((s) => (
                     <tr><td>{seenLabel(s.started)}</td><td>{kindLabel[s.kind] ?? s.kind}</td><td>{n(s.pagesRead)}</td><td>{n(s.pagesSkipped)}</td><td>{n(s.facts)}</td><td>{n(s.reds)}</td><td>{n(s.greys)}</td></tr>
@@ -160,6 +161,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, s
               </table>
             </div>
           )}
+          </details>
         </div>
       </div>
     </section>

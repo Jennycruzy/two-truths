@@ -5,14 +5,14 @@ import type { FixRow } from "../src/lib/fix-view.ts";
 
 describe("pagesLabel", () => {
   it("says how many pages were read of how many are listed, with the plan", () => {
-    expect(pagesLabel({ edition: "census", listed: 4812, read: 120, plan: "limits, pricing and quotas pages" })).toBe("120 of 4,812 pages");
+    expect(pagesLabel({ edition: "census", listed: 4812, read: 120, plan: "limits, pricing and quotas pages" })).toBe("120 pricing and limits pages read (of 4,812 listed)");
   });
   it("says all pages for a site read in full, and a live check as such", () => {
-    expect(pagesLabel({ edition: "census", listed: 450, read: 450, plan: null })).toBe("All 450 pages");
+    expect(pagesLabel({ edition: "census", listed: 450, read: 450, plan: null })).toBe("All 450 pages read");
     expect(pagesLabel({ edition: "live", listed: 30, read: 30, plan: null })).toBe("30 pages, live check");
   });
   it("is honest about a crawl that stopped half way and about a site with no pages", () => {
-    expect(pagesLabel({ edition: "census", listed: 100, read: 40, plan: null })).toBe("40 of 100 pages");
+    expect(pagesLabel({ edition: "census", listed: 100, read: 40, plan: null })).toBe("40 pages read (of 100 listed)");
     expect(pagesLabel({ edition: "census", listed: 0, read: 0, plan: null })).toBe("All 0 pages");
   });
 });
