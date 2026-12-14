@@ -6,6 +6,8 @@ import "@fontsource/instrument-serif/latin-400.css";
 import "@fontsource/instrument-serif/latin-400-italic.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
+import sansUrl from "@fontsource/instrument-sans/files/instrument-sans-latin-400-normal.woff2?url";
+import serifUrl from "@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2?url";
 import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/ui.css";
@@ -51,6 +53,8 @@ const themes = [
     <title>{pageTitle}</title>
     <meta name="description" content={metaDescription} />
     <meta name="color-scheme" content="dark light" />
+    <link rel="preload" as="font" type="font/woff2" href={sansUrl} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={serifUrl} crossorigin />
     <meta property="og:site_name" content="Two Truths" />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={metaDescription} />
