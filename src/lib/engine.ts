@@ -12,6 +12,7 @@ import { findPairs, PairingStopped, minoritySide } from "../core/pair.ts";
 import type { ExtractedFact } from "../core/facts.ts";
 import type { Snippet } from "../core/snippets.ts";
 import type { PagePlan } from "../core/discover.ts";
+import { planCensusPages, type CensusPlanOptions } from "../core/census-plan.ts";
 
 export const DEFAULT_LIVE_PAGE_CAP = 60;
 
@@ -33,6 +34,11 @@ export interface CrawlOptions {
   /** Told how many pages were listed and how many will be read, before reading starts. */
   onPlan?: (read: number, listed: number) => void | Promise<void>;
   cap: number;
+  /**
+   * A census of a site too big to read in full: the docs pages under `prefix`, the chooser's `cap` pages (pricing, limits and quotas
+   * first) and every page in `must`. The site keeps `label`, which says so on its row. `census` is set for such a run.
+   */
+  plan?: CensusPlanOptions & { label: string };
   userAgent: string;
   fetchImpl?: typeof fetch;
   concurrency?: number;
@@ -85,8 +91,18 @@ export async function runCrawl(db: Db, opts: CrawlOptions): Promise<CrawlResult>
   const runId = await store.startRun(db, siteId, "crawl", opts.census);
   try {
 
-  const plan = opts.census ? disc.plan : (opts.choose ? opts.choose(disc.plan) : disc.plan).slice(0, opts.cap);
-  await opts.onPlan?.(plan.length, disc.plan.length);
+  let plan = opts.census ? disc.plan : (opts.choose ? opts.choose(disc.plan) : disc.plan).slice(0, opts.cap);
+  let listedInDocs = disc.plan.length;
+  if (opts.plan) {
+    const chosen = planCensusPages(disc.plan, opts.plan);
+    plan = chosen.pages;
+    listedInDocs = chosen.listed;
+    await store.setSitePlan(db, siteId, { pageCount: chosen.listed, label: opts.plan.label });
+    if (chosen.mustAdded > 0) disc.notes.push(`${chosen.mustAdded} named page${chosen.mustAdded === 1 ? " is" : "s are"} not in the site's list and ${chosen.mustAdded === 1 ? "was" : "were"} read anyway.`);
+  } else {
+    await store.setSitePlan(db, siteId, { pageCount: disc.plan.length, label: null });
+  }
+  await opts.onPlan?.(plan.length, listedInDocs);
   // A Crawl-delay is honoured up to 10 seconds a page; a longer one is capped and the note says so.
   const asked = disc.robots.crawlDelay ?? 0;
   const crawlDelayMs = Math.min(asked, MAX_CRAWL_DELAY_SECONDS) * 1000;
@@ -111,11 +127,11 @@ export async function runCrawl(db: Db, opts: CrawlOptions): Promise<CrawlResult>
 
   const summary = await store.crawlSummary(db, siteId);
   const result: CrawlResult = {
-    siteId, runId, listed: disc.plan.length, attempted: started, unchangedPages: unchanged, newOrChangedPages: changed,
-    stoppedEarly: started < plan.length, skippedByCap: disc.plan.length - plan.length, source: disc.source, listedByLlms: disc.listedByLlms, listedBySitemap: disc.listedBySitemap,
+    siteId, runId, listed: listedInDocs, attempted: started, unchangedPages: unchanged, newOrChangedPages: changed,
+    stoppedEarly: started < plan.length, skippedByCap: Math.max(0, listedInDocs - plan.length), source: disc.source, listedByLlms: disc.listedByLlms, listedBySitemap: disc.listedBySitemap,
     notes: disc.notes, ms: Date.now() - t0,
   };
-  await store.finishRun(db, runId, { ...result, capApplied: opts.census ? null : opts.cap, summary });
+  await store.finishRun(db, runId, { ...result, capApplied: opts.census && !opts.plan ? null : opts.cap, summary });
   return result;
   } catch (e) {
     await failRun(db, runId, e);

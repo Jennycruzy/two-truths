@@ -13,6 +13,8 @@ export interface SiteStatus {
   /** "census": read in full for the census. "live": a capped live check a visitor started (up to 30 pages). */
   edition: "census" | "live";
   listed: number;
+  /** How the pages were chosen when the site was too big to read in full ("pricing, limits and quotas pages"); null when every listed page was read. */
+  plan: string | null;
   read: number;
   notRead: number;
   notReadByReason: Record<string, number>;
@@ -52,11 +54,13 @@ export interface EngineStatus {
 }
 
 export async function engineStatus(db: Db): Promise<EngineStatus> {
-  const sites = await db.sql<{ id: number; domain: string; source: string }>`SELECT id, domain, source FROM sites WHERE published_at IS NOT NULL ORDER BY id`;
+  const sites = await db.sql<{ id: number; domain: string; source: string; read_plan: string | null; page_count: number | null }>`SELECT id, domain, source, read_plan, page_count FROM sites WHERE published_at IS NOT NULL ORDER BY id`;
   const out: SiteStatus[] = [];
   for (const s of sites) {
-    const summary = await store.crawlSummary(db, s.id);
-    if (summary.listed === 0) continue;
+    const found = await store.crawlSummary(db, s.id);
+    if (found.listed === 0) continue;
+    // a capped census stores only the pages it read; the site's own count of what its docs list is the number to show
+    const summary = s.read_plan ? { ...found, listed: Math.max(found.listed, s.page_count ?? 0) } : found;
     const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${s.id} AND f.model <> 'code' AND f.page_sha = p.sha256 AND f.import_batch IS NULL AND p.import_batch IS NULL`;
     const [p] = await db.sql<{ total: number; strict: number; loose: number; candidate: number; wording: number }>`
       SELECT count(*)::int AS total,
@@ -83,7 +87,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
     const cards: SiteCards = { red: groups.length, redCheckedByHand: checked, redNotYetChecked: groups.length - checked, grey: clashes.filter((c) => c.verdict === "grey").length };
     const pairs = { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording };
     out.push({
-      domain: s.domain, source: s.source, edition: isCensus ? "census" : "live", ...summary, facts: f.n, pairs, cards,
+      domain: s.domain, source: s.source, edition: isCensus ? "census" : "live", plan: s.read_plan ?? null, ...summary, facts: f.n, pairs, cards,
       figures: siteFigures({ listed: summary.listed, read: summary.read, notRead: summary.notRead, snippets: summary.snippets, facts: f.n, pairs, cards }),
       funnel: siteFunnel({ facts: f.n, pairsDifferent: pairs.strict + pairs.loose + pairs.candidate, redPairs: j.reds, cards }),
       jury: j.reds + j.greys > 0 ? { redPairs: j.reds, strongRedPairs: j.strong, greyPairs: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,

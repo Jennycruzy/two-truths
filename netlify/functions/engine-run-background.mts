@@ -33,6 +33,11 @@ export default async (req: Request) => {
     members?: JuryMember[];
     strong?: boolean;
     rejudge?: boolean;
+    /** A capped census: pages per site the chooser picks, the docs path, pages that are always read, and the label for the row. */
+    cap?: number;
+    prefix?: string;
+    must?: string[];
+    label?: string;
   };
   const domain = body.domain ?? "docs.netlify.com";
   const siteUrl = env.URL ?? "https://twotruths-docs.netlify.app";
@@ -43,8 +48,9 @@ export default async (req: Request) => {
     if (body.stage === "crawl") {
       const r = await runCrawl(db, {
         baseUrl: `https://${domain}`,
-        census: body.census === true,
+        census: body.census === true || typeof body.cap === "number",
         cap: pageCapFrom(env),
+        plan: typeof body.cap === "number" ? { cap: body.cap, prefix: body.prefix, must: body.must, label: body.label ?? "pricing, limits and quotas pages" } : undefined,
         userAgent: userAgent(siteUrl),
         deadline,
       });

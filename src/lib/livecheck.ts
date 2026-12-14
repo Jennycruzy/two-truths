@@ -4,6 +4,7 @@
 import type { Db } from "./db.ts";
 import { refusal } from "./fetcher.ts";
 import type { PagePlan } from "../core/discover.ts";
+import { pickFocused as pickFocusedPages } from "../core/census-plan.ts";
 import { costUsd, creditsFor, MODEL_KEY, type ModelCallResult } from "./extract.ts";
 import { runCrawl, runExtract, runJury, runPair } from "./engine.ts";
 import { JURY_MEMBERS, JURY_SYSTEM, parseVote, type JuryMember } from "../core/jury.ts";
@@ -26,24 +27,9 @@ export const STALE_MINUTES = 20;
 export const EXTRACT_MODEL = "claude-haiku-5-5";
 const JURY_PAIR_LIMIT = 20;
 
-const WORDS = /pric|limit|quota|plan|billing|usage|rate|credit|tier|cost|allowance|capacity|restriction|retention|storage|bandwidth|faq/i;
-
 /** The pages most likely to state numbers that can clash: pricing, limits and quota pages first, then the rest in the site's order. */
 export function pickFocused(plan: PagePlan[], max = MAX_PAGES): PagePlan[] {
-  const score = (p: PagePlan) => {
-    let path = p.url;
-    try {
-      path = decodeURIComponent(new URL(p.url).pathname);
-    } catch {
-      /* keep the address as it is */
-    }
-    return (path.match(new RegExp(WORDS.source, "gi")) ?? []).length;
-  };
-  return plan
-    .map((p, i) => ({ p, i, s: score(p) }))
-    .sort((a, b) => b.s - a.s || a.i - b.i)
-    .slice(0, max)
-    .map((x) => x.p);
+  return pickFocusedPages(plan, max);
 }
 
 export type Target = { ok: true; host: string; baseUrl: string } | { ok: false; error: string };

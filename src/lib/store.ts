@@ -31,6 +31,11 @@ export async function upsertSite(db: Db, s: SiteInput): Promise<number> {
   return rows[0].id;
 }
 
+/** What the site's docs list and how the pages to read were chosen (null label: read in full, or a live check). */
+export async function setSitePlan(db: Db, siteId: number, p: { pageCount: number; label: string | null }): Promise<void> {
+  await db.sql`UPDATE sites SET page_count = ${p.pageCount}, read_plan = ${p.label} WHERE id = ${siteId}`;
+}
+
 export async function startRun(db: Db, siteId: number | null, stage: "crawl" | "extract" | "pair" | "landing" | "jury", census: boolean): Promise<number> {
   const rows = await db.sql<{ id: number }>`INSERT INTO runs (site_id, stage, census) VALUES (${siteId}, ${stage}, ${census}) RETURNING id`;
   return rows[0].id;
