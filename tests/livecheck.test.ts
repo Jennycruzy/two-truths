@@ -304,3 +304,26 @@ describe("starting checks together, and checks that never finish", () => {
     expect(readFileSync("netlify/functions/landing-refresh.mts", "utf8")).toContain("sweepStaleChecks");
   });
 });
+
+describe("the pages a live check says it read", () => {
+  it("counts only the pages this check read, never more than it chose, even when the site was read before under a higher cap", async () => {
+    const d = await testDb();
+    const [site] = await d.sql<{ id: number }>`INSERT INTO sites (domain, source) VALUES (${"again.example.com"}, ${"llms"}) RETURNING id`;
+    // An earlier check read 30 pages under the old cap; this one chose 24 and re-read 24 of them.
+    for (let i = 0; i < 30; i++) {
+      const at = i < 24 ? "2026-12-14T20:00:30Z" : "2026-12-14T18:00:00Z";
+      await d.sql`INSERT INTO pages (site_id, url, status, fetched_at, snippet_count) VALUES (${site.id}, ${`https://again.example.com/p${i}`}, ${"read"}, ${at}, 1)`;
+    }
+    const [c] = await d.sql<{ id: number }>`
+      INSERT INTO live_checks (domain, base_url, status, site_id, pages_total, pages_listed, started_at)
+      VALUES (${"again.example.com"}, ${"https://again.example.com"}, ${"done"}, ${site.id}, 24, 326, ${"2026-12-14T20:00:00Z"}) RETURNING id`;
+    const st = await liveState(d, c.id);
+    expect(st?.pagesRead).toBe(24);
+    expect(st?.pagesNotRead).toBe(0);
+    // A newer check re-reads every page; the older run, opened afterwards, still never shows more than it chose.
+    await d.sql`UPDATE pages SET fetched_at = ${"2026-12-14T21:00:00Z"}`;
+    const old = await liveState(d, c.id);
+    expect(old?.pagesRead).toBe(24);
+    await d.close();
+  }, 60000);
+});

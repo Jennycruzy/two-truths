@@ -406,8 +406,8 @@ export interface LiveState {
 
 /** What the page shows while a check runs: the numbers so far and the events after `after`. */
 export async function liveState(db: Db, id: number, after = 0, now: () => number = Date.now): Promise<LiveState | null> {
-  const [c] = await db.sql<{ id: number; domain: string; status: string; stage: string | null; error: string | null; note: string | null; pages_total: number; pages_listed: number; site_id: number | null; calls: number; credits: number; cost_usd: number }>`
-    SELECT id, domain, status, stage, error, note, pages_total, pages_listed, site_id, calls, credits, cost_usd FROM live_checks WHERE id = ${id}`;
+  const [c] = await db.sql<{ id: number; domain: string; status: string; stage: string | null; error: string | null; note: string | null; pages_total: number; pages_listed: number; site_id: number | null; calls: number; credits: number; cost_usd: number; since: Date | string }>`
+    SELECT id, domain, status, stage, error, note, pages_total, pages_listed, site_id, calls, credits, cost_usd, coalesce(started_at, created_at) AS since FROM live_checks WHERE id = ${id}`;
   if (!c) return null;
   let read = 0, notRead = 0, facts = 0, pairs = 0, reds = 0, greys = 0, numbersPages = 0, numbersDone = 0;
   if (c.site_id) {
@@ -415,13 +415,27 @@ export async function liveState(db: Db, id: number, after = 0, now: () => number
       SELECT (count(*) FILTER (WHERE p.status = 'read'))::int AS read, (count(*) FILTER (WHERE p.status = 'not_read'))::int AS not_read,
              (count(*) FILTER (WHERE p.status = 'read' AND coalesce(p.snippet_count, 0) > 0))::int AS numbers_pages,
              (count(*) FILTER (WHERE p.status = 'read' AND coalesce(p.snippet_count, 0) > 0 AND p.extracted_sha IS NOT DISTINCT FROM p.sha256))::int AS numbers_done
-      FROM pages p WHERE p.site_id = ${c.site_id} AND p.import_batch IS NULL`;
+      FROM pages p WHERE p.site_id = ${c.site_id} AND p.import_batch IS NULL AND p.fetched_at >= ${c.since}`;
     const [f] = await db.sql<{ n: number }>`SELECT count(*)::int AS n FROM facts f JOIN pages p ON p.id = f.page_id WHERE p.site_id = ${c.site_id} AND f.model <> 'code' AND f.page_sha = p.sha256 AND f.import_batch IS NULL AND p.import_batch IS NULL`;
     const [q] = await db.sql<{ n: number; reds: number; greys: number }>`
       SELECT count(*)::int AS n, (count(*) FILTER (WHERE c2.verdict = 'red'))::int AS reds, (count(*) FILTER (WHERE c2.verdict = 'grey'))::int AS greys
       FROM pairs pr LEFT JOIN clashes c2 ON c2.pair_id = pr.id AND c2.import_batch IS NULL
       WHERE pr.site_id = ${c.site_id} AND pr.kind = 'differs' AND pr.import_batch IS NULL`;
     [read, notRead, facts, pairs, reds, greys, numbersPages, numbersDone] = [p.read, p.not_read, f.n, q.n, q.reds, q.greys, p.numbers_pages, p.numbers_done];
+    // Pages are counted for this check only (fetched since it started), so a site read before under another cap never shows
+    // more pages read than this check chose. A later check of the same site re-reads its pages; an older run opened after that
+    // falls back to its chosen count.
+    if (read + notRead === 0 && c.status === "done") {
+      const [all] = await db.sql<{ read: number; not_read: number; numbers_pages: number; numbers_done: number }>`
+        SELECT (count(*) FILTER (WHERE p.status = 'read'))::int AS read, (count(*) FILTER (WHERE p.status = 'not_read'))::int AS not_read,
+               (count(*) FILTER (WHERE p.status = 'read' AND coalesce(p.snippet_count, 0) > 0))::int AS numbers_pages,
+               (count(*) FILTER (WHERE p.status = 'read' AND coalesce(p.snippet_count, 0) > 0 AND p.extracted_sha IS NOT DISTINCT FROM p.sha256))::int AS numbers_done
+        FROM pages p WHERE p.site_id = ${c.site_id} AND p.import_batch IS NULL`;
+      [read, notRead, numbersPages, numbersDone] = [all.read, all.not_read, all.numbers_pages, all.numbers_done];
+    }
+    const cap = c.pages_total > 0 ? c.pages_total : Infinity;
+    [read, numbersPages, numbersDone] = [Math.min(read, cap), Math.min(numbersPages, cap), Math.min(numbersDone, cap)];
+    notRead = Math.min(notRead, Math.max(0, cap - read));
   }
   const events = await db.sql<{ id: number; kind: string; at: Date | string; body: Record<string, unknown> }>`SELECT id, kind, at, body FROM live_events WHERE check_id = ${id} AND id > ${after} ORDER BY id LIMIT 120`;
   return {
