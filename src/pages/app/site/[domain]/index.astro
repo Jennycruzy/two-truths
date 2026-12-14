@@ -7,7 +7,7 @@ import { listTracked } from "../../../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../../../lib/fix-view";
 import { findSite } from "../../../../lib/site-lookup";
 import { creditsLabel, seenLabel, shortUrl } from "../../../../lib/quote-view";
-import { cardState, groupHeadline, groupReds, notClashNote, plainTitle, valueText, type ClashGroup } from "../../../../lib/clash-view";
+import { cardState, groupHeadline, groupReds, notClashNote, plainTitle, uniqueCards, valueText, type ClashGroup } from "../../../../lib/clash-view";
 
 const { domain } = Astro.params;
 let site: Awaited<ReturnType<typeof findSite>> = null;
@@ -39,7 +39,7 @@ if (failed) Astro.response.status = 500;
 const edition = scan?.kind !== "live";
 const groups = groupReds(clashes);
 const stateOf = (g: ClashGroup) => (g.members.every((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
-const greys = clashes.filter((c) => c.verdict === "grey");
+const greys = uniqueCards(clashes.filter((c) => c.verdict === "grey"));
 const when = site?.lastScanAt ?? scan?.ended ?? null;
 const n = (x: number) => x.toLocaleString("en-US");
 const byReason = new Map<string, DeskPage[]>();

@@ -3,7 +3,7 @@
 import type { Db } from "./db.ts";
 import { creditsFor, hasPrice, sumCostUsd } from "./extract.ts";
 import * as store from "./store.ts";
-import { groupReds } from "./clash-view.ts";
+import { groupReds, uniqueCards } from "./clash-view.ts";
 import { getCensusNumbers } from "./landing.ts";
 import { siteFigures, siteFunnel, totalFigures, type Figure, type SiteCards, type Totals } from "./numbers.ts";
 
@@ -84,12 +84,13 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
     const clashes = await store.listClashes(db, s.id);
     const groups = groupReds(clashes);
     const checked = groups.filter((g) => g.members.every((m) => m.handChecked)).length;
-    const cards: SiteCards = { red: groups.length, redCheckedByHand: checked, redNotYetChecked: groups.length - checked, grey: clashes.filter((c) => c.verdict === "grey").length };
+    const cards: SiteCards = { red: groups.length, redCheckedByHand: checked, redNotYetChecked: groups.length - checked, grey: uniqueCards(clashes.filter((c) => c.verdict === "grey")).length };
+    const datedCards = uniqueCards(clashes.filter((c) => c.verdict === "grey" && (c.greyNote ?? "").startsWith("dated page"))).length;
     const pairs = { total: p.total, strict: p.strict, loose: p.loose, candidate: p.candidate, unitWording: p.wording };
     out.push({
       domain: s.domain, source: s.source, edition: isCensus ? "census" : "live", plan: s.read_plan ?? null, ...summary, facts: f.n, pairs, cards,
       figures: siteFigures({ listed: summary.listed, read: summary.read, notRead: summary.notRead, snippets: summary.snippets, facts: f.n, pairs, cards }),
-      funnel: siteFunnel({ facts: f.n, pairsDifferent: pairs.strict + pairs.loose + pairs.candidate, redPairs: j.reds, cards }),
+      funnel: siteFunnel({ facts: f.n, pairsDifferent: pairs.strict + pairs.loose + pairs.candidate, redPairs: j.reds, datedPages: datedCards, cards }),
       jury: j.reds + j.greys > 0 ? { redPairs: j.reds, strongRedPairs: j.strong, greyPairs: j.greys, waiting: j.waiting, credits: Number(creditsFor(juryUsd).toFixed(3)) } : null,
       lastCrawl: crawl[0]?.stats ?? null, lastExtract: relabelExtract(extract[0]?.stats ?? null),
     });

@@ -70,10 +70,11 @@ export function totalFigures(t: Totals): Figure[] {
  * From facts to red cards, one step at a time. Most pairs with different numbers are grey ("different numbers, but not the same
  * fact"), so the first line of a site is what survives the steps, not the number of pairs.
  */
-export function siteFunnel(i: { facts: number; pairsDifferent: number; redPairs: number; cards: SiteCards }): Figure[] {
+export function siteFunnel(i: { facts: number; pairsDifferent: number; redPairs: number; datedPages?: number; cards: SiteCards }): Figure[] {
   return [
     { key: "factsExtracted", label: "Facts extracted", value: i.facts },
     { key: "pairsDifferentNumbers", label: "Pairs of facts with different numbers", value: i.pairsDifferent },
+    ...((i.datedPages ?? 0) > 0 ? [{ key: "datedPage", label: "Set aside as a dated page (a blog post or changelog entry, not a current rival)", value: i.datedPages! }] : []),
     { key: "pairsSameFactSameScope", label: "Pairs the models call the same fact in the same scope", value: i.redPairs },
     { key: "redCardsCheckedByHand", label: "Red cards checked by hand", value: i.cards.redCheckedByHand },
   ];

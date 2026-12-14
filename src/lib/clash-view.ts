@@ -1,7 +1,8 @@
 // How a stored clash is shown: one fact per quote, duplicate cards grouped, and the state a card is in
 // (full red, awaiting a hand check, checked by hand, grey).
 import type { ClashSide, ClashView } from "./store.ts";
-import { splitAtValue } from "./quote-view.ts";
+import { canonUnit, foldQuote, placeFacts } from "../core/position.ts";
+import { normalizeUnit, parseValueText } from "../core/units.ts";
 
 const cellsOf = (row: string) => row.split(" | ").map((c) => c.trim());
 const fold = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -66,6 +67,27 @@ const valueKey = (s: ClashSide) => (s.valueNorm != null ? `n:${s.valueNorm}|${s.
  */
 const sideKey = (s: ClashSide) => (s.factId != null ? `f${s.factId}` : `${s.url}|${fold(s.quote)}|${valueKey(s)}`);
 
+/** A side as a reader sees it: the page, the folded quote and the value. */
+const readerSide = (s: ClashSide) => `${s.url}|${fold(s.quote)}|${valueKey(s)}`;
+
+/** The same two quotes (each on its page, with its value), in either order: one card to a reader, whatever fact rows they came from. */
+export const twinKey = (c: Pick<ClashView, "a" | "b">): string => [readerSide(c.a), readerSide(c.b)].sort().join("~~");
+
+/** Cards a reader sees: twins are one card (the one a person ruled on, else the one with the most votes, else the lowest id). */
+export function uniqueCards<T extends ClashView>(cards: T[]): T[] {
+  const best = new Map<string, T>();
+  const rank = (c: ClashView) => (c.checkedNotClash || c.handChecked ? 1 : 0) * 1000 + c.agreeing;
+  for (const c of cards) {
+    const k = twinKey(c);
+    const had = best.get(k);
+    if (!had || rank(c) > rank(had) || (rank(c) === rank(had) && c.id < had.id)) best.set(k, c);
+  }
+  return cards.filter((c) => best.get(twinKey(c)) === c);
+}
+
+/** The cards that are twins of this one (including itself), by id. */
+export const twinIds = (cards: ClashView[], c: ClashView): number[] => cards.filter((x) => twinKey(x) === twinKey(c)).map((x) => x.id);
+
 export interface ClashGroup {
   /** The card with the most votes in favour: its votes and fix wording are shown. */
   lead: ClashView;
@@ -81,7 +103,10 @@ export interface ClashGroup {
  * "2 pages say 3 days, 1 page says 7 days". Only red cards are grouped, and only when the group holds exactly two values.
  */
 export function groupReds(clashes: ClashView[]): ClashGroup[] {
-  const reds = clashes.filter((c) => c.verdict === "red");
+  const allReds = clashes.filter((c) => c.verdict === "red");
+  // twins are one card: the groups are built from one of each, and every twin is listed among the group's members
+  const reds = uniqueCards(allReds);
+  const twinsOf = (c: ClashView) => allReds.filter((x) => twinKey(x) === twinKey(c));
   const parent = reds.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let i = 0; i < reds.length; i++) {
@@ -110,9 +135,9 @@ export function groupReds(clashes: ClashView[]): ClashGroup[] {
     const lead = [...members].sort((x, y) => y.agreeing - x.agreeing || x.id - y.id)[0];
     if (members.length > 1 && byValue.size === 2) {
       const [first, second] = [...byValue.values()].map((m) => [...m.values()]).sort((x, y) => y.length - x.length);
-      groups.push({ lead, members, majority: first, minority: second });
+      groups.push({ lead, members: members.flatMap(twinsOf), majority: first, minority: second });
     } else {
-      for (const c of members) groups.push({ lead: c, members: [c], majority: [c.a], minority: [c.b] });
+      for (const c of members) groups.push({ lead: c, members: twinsOf(c), majority: [c.a], minority: [c.b] });
     }
   }
   return groups.sort((x, y) => y.lead.agreeing - x.lead.agreeing || x.lead.id - y.lead.id);
@@ -158,28 +183,114 @@ export interface FixOption {
   wording: string;
 }
 
-const sameUnit = (a: string | null, b: string | null) => (a ?? "").trim().toLowerCase().replace(/s$/, "") === (b ?? "").trim().toLowerCase().replace(/s$/, "");
+/** The leading number of a value as written ("30", "1,000", "0.5", "125k"), or null when the value is not one plain number. */
+const numberToken = (value: string): string | null => {
+  const m = [...value.matchAll(/\d+(?:,\d{3})*(?:\.\d+)?(?:[kKmM](?![a-zA-Z]))?/g)];
+  return m.length === 1 ? m[0][0] : null;
+};
+
+/** Index in the quote as written of the offset (1 plus) found in the folded quote, or -1. */
+function unfoldedIndex(quote: string, pos: number): number {
+  const target = pos - 1;
+  let at = 0;
+  for (let i = 0; i < quote.length; i++) {
+    if (at === target) return i;
+    if (/\s/.test(quote[i])) {
+      while (i + 1 < quote.length && /\s/.test(quote[i + 1])) i++;
+    }
+    at++;
+  }
+  return -1;
+}
+
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NUMBER_AT = /^\d+(?:,\d{3})*(?:\.\d+)?(?:[kKmM](?![a-zA-Z]))?/;
+
+/** The kind of thing a unit measures (time, bytes, a rate, money, a count of one thing), or null when code cannot tell. */
+const unitKind = (unit: string | null, norm: string | null | undefined): string | null => {
+  if (norm) return `n:${norm}`;
+  const u = (unit ?? "").trim();
+  if (!u) return "none";
+  const q = normalizeUnit(1, u);
+  return q ? `${q.dimension}:${q.unit}` : `w:${canonUnit(u)}`;
+};
 
 /**
- * What each page's line would say if that page were the one to change: the same line, with only its number swapped for the other
- * page's. Nothing else moves, so a table row keeps its row and column and a quote keeps its plan. Neither page is presumed
- * right: both options are given, because the docs themselves do not say which is current.
+ * The same line with only the fact's own number swapped. The number is found where code placed it (the stored position of the
+ * fact's own number, or the same rules run again), never by looking for its digits anywhere in the line, so "1" does not match
+ * inside "100". Returns null when the number cannot be placed safely or the two sides do not measure the same thing.
  */
-export function fixOptions(c: Pick<ClashView, "a" | "b">): FixOption[] {
+function swapOwnNumber(c: Pick<ClashView, "a" | "b"> & { attribute?: string; subject?: string }, mine: ClashSide, other: ClashSide): string | null {
+  if (mine.value == null || other.value == null) return null;
+  const line = sideLine(mine).line;
+  const token = numberToken(other.value);
+  const want = parseValueText(mine.value);
+  if (!token || !want) return null;
+  // a side shown as one cell of a row is placed in the row's own text
+  const quote = mine.quote;
+  let pos = mine.valuePos ?? null;
+  let occ = mine.valueOcc ?? null;
+  if (pos == null || occ == null) {
+    const p = placeFacts([{ quote, valueText: mine.value, unit: mine.unit ?? "", unitNorm: mine.unitNorm ?? null, attribute: c.attribute ?? "", subject: c.subject ?? "", scope: mine.scope ?? "", tableHeader: mine.tableHeader }])[0];
+    pos = p.pos;
+    occ = p.occ;
+  }
+  if (pos <= 0 || occ === -1) return null;
+  const at = unfoldedIndex(quote, pos);
+  if (at < 0) return null;
+  const mineTok = NUMBER_AT.exec(quote.slice(at))?.[0];
+  if (!mineTok) return null;
+  const mineValue = parseValueText(mineTok);
+  if (!mineValue || mineValue.lo !== want.lo) return null;
+  // the line shown is the quote, or a row cut down to its label, column and one cell: the number is then found in that cell
+  let lineAt = -1;
+  if (line === quote) lineAt = at;
+  else {
+    let offset = 0;
+    for (const cell of quote.split(" | ")) {
+      if (at >= offset && at < offset + cell.length) {
+        const trimmed = cell.trim();
+        const start = line.lastIndexOf(trimmed);
+        if (trimmed && start >= 0) lineAt = start + (at - offset - (cell.length - cell.trimStart().length));
+        break;
+      }
+      offset += cell.length + 3;
+    }
+  }
+  if (lineAt < 0 || NUMBER_AT.exec(line.slice(lineAt))?.[0] !== mineTok) return null;
+  return finish(line, lineAt, mineTok, mine, other, token);
+}
+
+function finish(line: string, at: number, mineTok: string, mine: ClashSide, other: ClashSide, token: string): string | null {
+  const before = line.slice(0, at);
+  let after = line.slice(at + mineTok.length);
+  const [km, ko] = [unitKind(mine.unit, mine.unitNorm), unitKind(other.unit, other.unitNorm)];
+  if (km == null || ko == null) return null;
+  const textSame = canonUnit(mine.unit ?? "") === canonUnit(other.unit ?? "");
+  if (textSame || (km === ko && !km.startsWith("w:") && km !== "none" && canonUnit(mine.unit ?? "") === canonUnit(other.unit ?? ""))) return `${before}${token}${after}`;
+  // another unit of the same kind (24 hours, 7 days): the number and its unit are swapped together, and only when the unit is written right after the number
+  const sameKind = km.split(":")[0] === ko.split(":")[0] && ["seconds", "bytes", "rate", "usd", "percent"].includes(km.split(":")[0]);
+  const unit = (mine.unit ?? "").trim();
+  const otherUnit = (other.unit ?? "").trim();
+  if (!sameKind || !unit || !otherUnit) return null;
+  const m = after.match(new RegExp(`^[\\s-]?${escapeRe(unit.replace(/s$/i, ""))}s?\\b`, "i"));
+  if (!m) return null;
+  after = after.slice(m[0].length);
+  return `${before}${token} ${otherUnit}${after}`;
+}
+
+/**
+ * What each page's line would say if that page were the one to change: the same line, with only its own number swapped for the
+ * other page's, kept as that page wrote it. Nothing else moves, so a table row keeps its row and column and a quote keeps its plan.
+ * A side whose number cannot be placed safely, or whose unit measures another kind of thing than the other side's, is left out.
+ * A card ruled not a clash, or set aside as a dated page, has no lines at all. Neither page is presumed right.
+ */
+export function fixOptions(c: Pick<ClashView, "a" | "b"> & { attribute?: string; subject?: string; checkedNotClash?: boolean; greyNote?: string | null; verdict?: string }): FixOption[] {
+  if (c.checkedNotClash || (c.greyNote ?? "").startsWith("dated page")) return [];
   const out: FixOption[] = [];
   for (const [page, mine, other] of [["A", c.a, c.b], ["B", c.b, c.a]] as const) {
-    const q = splitAtValue(sideLine(mine).line, mine.value);
-    if (!q.hit || other.value == null) continue;
-    let after = q.after;
-    let replacement = other.value;
-    const unit = (mine.unit ?? "").trim();
-    // keep the unit after the number when both say the same unit ("7-day" becomes "3-day"); otherwise swap number and unit together
-    if (!sameUnit(mine.unit, other.unit)) {
-      const m = unit ? after.match(new RegExp(`^[\\s-]?${unit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i")) : null;
-      if (m) after = after.slice(m[0].length);
-      replacement = valueText(other);
-    }
-    const wording = `${q.before}${replacement}${after}`;
+    const wording = swapOwnNumber(c, mine, other);
+    if (!wording) continue;
     // the scope is shown beside the wording only when the wording does not already carry it ("Free · Retention: 7 days" needs no "Free" next to it)
     const carries = !!mine.scope && fold(wording).includes(fold(mine.scope.replace(/\s+plan$/i, "")));
     out.push({ page, title: mine.title ?? "Page", url: mine.url, scope: carries ? null : mine.scope, wording });

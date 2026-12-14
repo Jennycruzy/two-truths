@@ -9,7 +9,7 @@ import { budgetToday, type Budget } from "../../lib/livecheck";
 import { cachedFigures, providerOf, type Figures } from "../../lib/figures";
 import { listTracked } from "../../lib/fixtracker";
 import { fixRows, type FixRow } from "../../lib/fix-view";
-import { cardState, fixOptions, groupHeadline, groupReds, notClashNote, sideLine, type ClashGroup } from "../../lib/clash-view";
+import { cardState, fixOptions, groupHeadline, groupReds, notClashNote, sideLine, uniqueCards, type ClashGroup } from "../../lib/clash-view";
 import { JURY_MEMBERS, STRONG_MEMBERS } from "../../core/jury";
 
 let site: SiteStatus | null = null;
@@ -42,7 +42,7 @@ try {
 const edition = scan?.kind !== "live";
 const groups = groupReds(clashes);
 const stateOf = (g: ClashGroup) => (g.members.every((m) => m.handChecked) ? "checked" : cardState({ ...g.lead, handChecked: false }, edition));
-const greys = clashes.filter((c) => c.verdict === "grey");
+const greys = uniqueCards(clashes.filter((c) => c.verdict === "grey"));
 const suggestions = [
   { host: "neon.com", note: "database plans and limits" },
   { host: "docs.pinecone.io", note: "index and usage limits" },

@@ -3,7 +3,7 @@
 // The deck sent to the browser carries no answers; the answer comes back from the server when a player picks, and is stored.
 import type { Db } from "./db.ts";
 import { listClashes, type ClashView } from "./store.ts";
-import { groupReds, isSolidRed, plainTitle, sideLine, valueText } from "./clash-view.ts";
+import { groupReds, uniqueCards, isSolidRed, plainTitle, sideLine, valueText } from "./clash-view.ts";
 import { splitAtValue } from "./quote-view.ts";
 import { cachedJson } from "./cache.ts";
 
@@ -74,7 +74,7 @@ export async function eligibleRounds(db: Db): Promise<Eligible[]> {
   for (const s of sites) {
     const all = await listClashes(db, s.id);
     const reds = groupReds(all.filter(isSolidRed)).map((g) => g.lead);
-    for (const c of [...reds, ...all.filter((c) => c.verdict === "grey")]) {
+    for (const c of [...reds, ...uniqueCards(all.filter((c) => c.verdict === "grey"))]) {
       const e = toEligible(c, s.domain, s.census);
       if (e) out.push(e);
     }

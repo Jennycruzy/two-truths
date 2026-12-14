@@ -3,7 +3,7 @@ import { openDb } from "../../../lib/db";
 import { listClashes } from "../../../lib/store";
 import { allowRequest, callerBucket } from "../../../lib/ratelimit";
 import { findSite } from "../../../lib/site-lookup";
-import { groupReds } from "../../../lib/clash-view";
+import { groupReds, uniqueCards } from "../../../lib/clash-view";
 import { clashJson } from "../../../lib/agent-view";
 import { approvedFixes } from "../../../lib/engagement";
 import { cachedEngineStatus } from "../../../lib/status";
@@ -28,7 +28,7 @@ export const GET: APIRoute = async ({ url, clientAddress }) => {
     // red cards are grouped the way the page groups them (cards that share one fact are one card), so the total is the page's red card count
     const everything = await listClashes(db, site.id);
     const groups = groupReds(everything);
-    const shown = [...groups.map((g) => g.lead), ...(all ? everything.filter((c) => c.verdict === "grey") : [])];
+    const shown = [...groups.map((g) => g.lead), ...(all ? uniqueCards(everything.filter((c) => c.verdict === "grey")) : [])];
     const sharing = new Map(groups.map((g) => [g.lead.id, g.members.map((m) => m.id)]));
     const page = shown.slice(offset, offset + limit);
     // the same figures as the landing strip, the census page and the status JSON: all four read them from the engine status

@@ -73,20 +73,20 @@ export async function savePage(db: Db, siteId: number, result: PageResult, origi
   }
 
   if (prev && prev.status === "read" && prev.sha256 === result.sha256 && prev.filter_version === FILTER_VERSION) {
-    await db.sql`UPDATE pages SET fetched_at = NOW(), http_status = ${result.httpStatus}, md_url = ${result.mdUrl ?? null} WHERE id = ${prev.id}`;
+    await db.sql`UPDATE pages SET fetched_at = NOW(), http_status = ${result.httpStatus}, md_url = ${result.mdUrl ?? null}, published_on = ${result.publishedOn ?? null} WHERE id = ${prev.id}`;
     return { pageId: prev.id, unchanged: true, snippets: prev.snippet_count ?? 0 };
   }
 
   const snippets = buildSnippets(result.page);
   const stats = filterStats(result.page, snippets);
   const rows = await db.sql<{ id: number }>`
-    INSERT INTO pages (site_id, url, md_url, sha256, fetched_at, status, reason, reason_code, http_status, title, content_kind, origin, char_count, snippet_count, snippet_chars, last_changed, filter_version)
-    VALUES (${siteId}, ${result.url}, ${result.mdUrl ?? null}, ${result.sha256}, NOW(), 'read', NULL, NULL, ${result.httpStatus}, ${result.page.title}, ${result.contentKind}, ${origin}, ${stats.charsBefore}, ${stats.snippets}, ${stats.charsAfter}, NULL, ${FILTER_VERSION})
+    INSERT INTO pages (site_id, url, md_url, sha256, fetched_at, status, reason, reason_code, http_status, title, content_kind, origin, char_count, snippet_count, snippet_chars, last_changed, filter_version, published_on)
+    VALUES (${siteId}, ${result.url}, ${result.mdUrl ?? null}, ${result.sha256}, NOW(), 'read', NULL, NULL, ${result.httpStatus}, ${result.page.title}, ${result.contentKind}, ${origin}, ${stats.charsBefore}, ${stats.snippets}, ${stats.charsAfter}, NULL, ${FILTER_VERSION}, ${result.publishedOn ?? null})
     ON CONFLICT (site_id, url) DO UPDATE SET
       md_url = EXCLUDED.md_url, sha256 = EXCLUDED.sha256, fetched_at = NOW(), status = 'read', reason = NULL, reason_code = NULL,
       http_status = EXCLUDED.http_status, title = EXCLUDED.title, content_kind = EXCLUDED.content_kind, origin = EXCLUDED.origin,
       char_count = EXCLUDED.char_count, snippet_count = EXCLUDED.snippet_count, snippet_chars = EXCLUDED.snippet_chars,
-      filter_version = EXCLUDED.filter_version, extracted_sha = NULL, extracted_model = NULL,
+      filter_version = EXCLUDED.filter_version, published_on = EXCLUDED.published_on, extracted_sha = NULL, extracted_model = NULL,
       last_changed = CASE WHEN pages.sha256 IS NOT NULL THEN NOW() ELSE pages.last_changed END
     RETURNING id`;
   const pageId = rows[0].id;
@@ -378,9 +378,16 @@ export interface QueuedPair {
   pair: JuryPair;
   judged: boolean;
   handChecked: boolean;
+  /** The dates the two pages say they were published, from their metadata. */
+  publishedA?: string | null;
+  publishedB?: string | null;
+  /** A pair a hand check ruled on. */
+  handKind?: string | null;
 }
 
 interface QueueRow {
+  a_pub: string | null;
+  b_pub: string | null;
   pair_id: number;
   level: string | null;
   fact_a: number;
@@ -397,6 +404,7 @@ export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[
     SELECT pr.id AS pair_id, pr.match_level AS level, pr.fact_a, pr.fact_b,
            EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pr.id) AS judged,
            EXISTS (SELECT 1 FROM clashes c WHERE c.pair_id = pr.id AND c.hand_checked_at IS NOT NULL) AS hand,
+           pa.published_on::text AS a_pub, pb.published_on::text AS b_pub,
            pa.url AS a_url, pa.title AS a_title, sa.heading_path AS a_path, sa.table_header AS a_header, fa.quote AS a_quote, fa.subject AS a_subject, fa.attribute AS a_attribute, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit, fa.value_norm AS a_vn, fa.unit_norm AS a_un,
            pb.url AS b_url, pb.title AS b_title, sb.heading_path AS b_path, sb.table_header AS b_header, fb.quote AS b_quote, fb.subject AS b_subject, fb.attribute AS b_attribute, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit, fb.value_norm AS b_vn, fb.unit_norm AS b_un
     FROM pairs pr
@@ -407,7 +415,7 @@ export async function loadJuryQueue(db: Db, siteId: number): Promise<QueuedPair[
     WHERE pr.site_id = ${siteId} AND pr.kind = 'differs'
     ORDER BY pr.id`;
   return rows.map((r) => ({
-    pairId: r.pair_id, level: r.level ?? "strict", factA: r.fact_a, factB: r.fact_b, judged: r.judged, handChecked: r.hand,
+    pairId: r.pair_id, level: r.level ?? "strict", factA: r.fact_a, factB: r.fact_b, judged: r.judged, handChecked: r.hand, publishedA: r.a_pub, publishedB: r.b_pub,
     pair: {
       a: { url: r.a_url, title: r.a_title, headingPath: r.a_path ?? [], tableHeader: r.a_header ?? undefined, quote: r.a_quote, subject: r.a_subject, attribute: r.a_attribute, scope: r.a_scope ?? "", value: r.a_value ?? "", unit: r.a_unit ?? "" },
       b: { url: r.b_url, title: r.b_title, headingPath: r.b_path ?? [], tableHeader: r.b_header ?? undefined, quote: r.b_quote, subject: r.b_subject, attribute: r.b_attribute, scope: r.b_scope ?? "", value: r.b_value ?? "", unit: r.b_unit ?? "" },
@@ -677,6 +685,44 @@ export async function applyHandCheckToKey(db: Db, siteId: number, key: string, c
   }
 }
 
+/**
+ * The two quotes of a clash, each with its page, folded, the sides in a fixed order: the card's identity for a reader. Two clashes
+ * with the same signature are one card (twins), whatever fact rows they came from.
+ */
+const TWIN_SIG_SQL = (() => {
+  const side = (p: string, f: string) => `(${p}.url || '|' || lower(regexp_replace(${f}.quote, '\\s+', ' ', 'g')) || '|' || coalesce(${f}.value_text, ''))`;
+  return `(least(${side("pa", "fa")}, ${side("pb", "fb")}) || '~~' || greatest(${side("pa", "fa")}, ${side("pb", "fb")}))`;
+})();
+
+/**
+ * A person's ruling covers the card's twins: every clash with the same two quotes takes it, and so does the saved check. A twin
+ * that already has a ruling of its own keeps it. When one twin was confirmed and another ruled not a clash, the ruling out wins.
+ * Returns how many clashes took a ruling. Safe to repeat.
+ */
+export async function spreadHandChecksToTwins(db: Db, siteId: number): Promise<number> {
+  const id = Math.trunc(Number(siteId));
+  const run = <T,>(text: string) => (db.sql as unknown as (s: TemplateStringsArray) => PromiseLike<T[]>)(Object.assign([text], { raw: [text] }) as unknown as TemplateStringsArray);
+  const base = `FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
+    JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
+    JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
+    WHERE pr.site_id = ${id} AND c.import_batch IS NULL`;
+  const src = `SELECT DISTINCT ON (sig) sig, checked_not_clash AS nc, check_note AS note, hand_checked_at AS at FROM sig WHERE hand_checked OR checked_not_clash ORDER BY sig, checked_not_clash DESC, hand_checked_at`;
+  const sig = `sig AS (SELECT c.id, c.verdict, c.hand_checked, c.checked_not_clash, c.check_note, c.hand_checked_at, ${TWIN_SIG_SQL} AS sig, ${PAIR_KEY_SQL} AS key ${base})`;
+  const out = await run<{ id: number; key: string; nc: boolean; note: string | null; at: Date | string }>(`
+    WITH ${sig}, src AS (${src}),
+    todo AS (SELECT s.id, s.key, src.nc, src.note, src.at FROM sig s JOIN src ON src.sig = s.sig WHERE NOT s.hand_checked AND NOT s.checked_not_clash AND (src.nc OR s.verdict = 'red')),
+    ruled AS (UPDATE clashes c SET verdict = CASE WHEN todo.nc THEN 'grey' ELSE c.verdict END, strength = CASE WHEN todo.nc THEN NULL ELSE c.strength END,
+        hand_checked = NOT todo.nc, checked_not_clash = todo.nc, check_note = CASE WHEN todo.nc THEN todo.note END, hand_checked_at = todo.at
+      FROM todo WHERE c.id = todo.id RETURNING c.id)
+    SELECT todo.id, todo.key, todo.nc, todo.note, todo.at FROM todo JOIN ruled ON ruled.id = todo.id`);
+  for (const r of out) {
+    await db.sql`
+      INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) VALUES (${id}, ${r.key}, ${r.nc ? "not_clash" : "confirm"}, ${r.nc ? r.note : null}, ${new Date(r.at).toISOString()})
+      ON CONFLICT (site_id, pair_key) DO NOTHING`;
+  }
+  return out.length;
+}
+
 export type HandAction = { action: "confirm" } | { action: "not_clash"; note: string };
 
 /**
@@ -704,6 +750,7 @@ export async function handCheck(db: Db, clashId: number, a: HandAction): Promise
       ON CONFLICT (site_id, pair_key) DO UPDATE SET kind = EXCLUDED.kind, note = EXCLUDED.note, checked_at = EXCLUDED.checked_at`;
   }
   if (k) await applyHandCheckToKey(db, k.siteId, k.key, a.action === "confirm" ? { kind: "confirm" } : { kind: "not_clash", note: a.note }, new Date(c.at).toISOString());
+  if (k) await spreadHandChecksToTwins(db, k.siteId);
   return { id: r.id, verdict: r.verdict, handChecked: r.hand_checked, checkedNotClash: r.checked_not_clash };
 }
 
@@ -728,6 +775,9 @@ export interface ClashSide {
   /** The value after conversion by code, for comparing sides. */
   valueNorm?: number | null;
   unitNorm?: string | null;
+  /** Where the fact's own number sits in the folded quote (1 plus its offset; 0 none) and which occurrence, as stored; absent when the rules that placed it are out of date. */
+  valuePos?: number | null;
+  valueOcc?: number | null;
 }
 
 export interface ClashView {
@@ -763,13 +813,15 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     id: number; pair_id: number; a_id: number; b_id: number; verdict: "red" | "grey"; strength: string | null; agreeing: number | null; voted: number | null; level: string | null;
     hand_checked: boolean; hand_checked_at: Date | string | null; checked_not_clash: boolean; check_note: string | null; grey_note: string | null; escalated: boolean;
     fix_text: string | null; fix_side: string | null; subject: string; attribute: string; first_seen: Date | string;
-    a_url: string; a_title: string | null; a_quote: string; a_header: string | null; a_scope: string | null; a_value: string | null; a_unit: string | null; a_vn: number | null; a_un: string | null;
-    b_url: string; b_title: string | null; b_quote: string; b_header: string | null; b_scope: string | null; b_value: string | null; b_unit: string | null; b_vn: number | null; b_un: string | null;
+    a_url: string; a_title: string | null; a_quote: string; a_header: string | null; a_scope: string | null; a_value: string | null; a_unit: string | null; a_vn: number | null; a_un: string | null; a_pos: number | null; a_occ: number | null;
+    b_url: string; b_title: string | null; b_quote: string; b_header: string | null; b_scope: string | null; b_value: string | null; b_unit: string | null; b_vn: number | null; b_un: string | null; b_pos: number | null; b_occ: number | null;
   }>`
     SELECT c.id, c.pair_id, fa.id AS a_id, fb.id AS b_id, c.verdict, c.strength, c.agreeing, c.voted, pr.match_level AS level, c.hand_checked, c.hand_checked_at, c.checked_not_clash,
            c.check_note, c.grey_note, c.escalated, c.fix_text, c.fix_side, fa.subject, fa.attribute, c.first_seen,
            pa.url AS a_url, pa.title AS a_title, fa.quote AS a_quote, sa.table_header AS a_header, fa.scope AS a_scope, fa.value_text AS a_value, fa.unit AS a_unit, fa.value_norm AS a_vn, fa.unit_norm AS a_un,
-           pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, sb.table_header AS b_header, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit, fb.value_norm AS b_vn, fb.unit_norm AS b_un
+           CASE WHEN fa.pos_version = ${POSITION_VERSION}::int THEN fa.value_pos END AS a_pos, CASE WHEN fa.pos_version = ${POSITION_VERSION}::int THEN fa.value_occ END AS a_occ,
+           pb.url AS b_url, pb.title AS b_title, fb.quote AS b_quote, sb.table_header AS b_header, fb.scope AS b_scope, fb.value_text AS b_value, fb.unit AS b_unit, fb.value_norm AS b_vn, fb.unit_norm AS b_un,
+           CASE WHEN fb.pos_version = ${POSITION_VERSION}::int THEN fb.value_pos END AS b_pos, CASE WHEN fb.pos_version = ${POSITION_VERSION}::int THEN fb.value_occ END AS b_occ
     FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
     JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
@@ -794,8 +846,8 @@ export async function listClashes(db: Db, siteId: number, page: { offset: number
     handChecked: r.hand_checked, handCheckedAt: r.hand_checked_at ? new Date(r.hand_checked_at).toISOString() : null, checkedNotClash: r.checked_not_clash,
     checkNote: r.check_note, greyNote: r.grey_note, escalated: r.escalated,
     fixText: r.fix_text, fixSide: r.fix_side, subject: r.subject, attribute: r.attribute, firstSeen: new Date(r.first_seen).toISOString(),
-    a: { factId: r.a_id, url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit, valueNorm: r.a_vn, unitNorm: r.a_un },
-    b: { factId: r.b_id, url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit, valueNorm: r.b_vn, unitNorm: r.b_un },
+    a: { factId: r.a_id, url: r.a_url, title: r.a_title, quote: r.a_quote, tableHeader: r.a_header, scope: r.a_scope, value: r.a_value, unit: r.a_unit, valueNorm: r.a_vn, unitNorm: r.a_un, valuePos: r.a_pos, valueOcc: r.a_occ },
+    b: { factId: r.b_id, url: r.b_url, title: r.b_title, quote: r.b_quote, tableHeader: r.b_header, scope: r.b_scope, value: r.b_value, unit: r.b_unit, valueNorm: r.b_vn, unitNorm: r.b_un, valuePos: r.b_pos, valueOcc: r.b_occ },
     votes: byPair.get(r.pair_id) ?? [],
   }));
 }
