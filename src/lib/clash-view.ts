@@ -67,10 +67,10 @@ const valueKey = (s: ClashSide) => (s.valueNorm != null ? `n:${s.valueNorm}|${s.
  */
 const sideKey = (s: ClashSide) => (s.factId != null ? `f${s.factId}` : `${s.url}|${fold(s.quote)}|${valueKey(s)}`);
 
-/** A side as a reader sees it: the page, the folded quote and the value. */
-const readerSide = (s: ClashSide) => `${s.url}|${fold(s.quote)}|${valueKey(s)}|${s.valuePos ?? 0}|${s.valueOcc ?? 0}${s.valueOcc === -1 ? `|${s.factId}` : ""}`;
+/** A side as a reader sees it: the page and the quote. */
+const readerSide = (s: ClashSide) => `${s.url}|${fold(s.quote)}`;
 
-/** The same two quotes (each on its page, with its value), in either order: one card to a reader, whatever fact rows they came from. */
+/** The same two quotes (each on its page), in either order: one card to a reader, whatever fact rows or values they were read as. */
 export const twinKey = (c: Pick<ClashView, "a" | "b">): string => [readerSide(c.a), readerSide(c.b)].sort().join("~~");
 
 /** Cards a reader sees: twins are one card (the one a person ruled on, else the one with the most votes, else the lowest id). */

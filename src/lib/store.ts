@@ -686,41 +686,64 @@ export async function applyHandCheckToKey(db: Db, siteId: number, key: string, c
 }
 
 /**
- * The two quotes of a clash, each with its page, folded, the sides in a fixed order: the card's identity for a reader. Two clashes
- * with the same signature are one card (twins), whatever fact rows they came from.
+ * The two quotes of a clash, each with its page and folded, the sides in a fixed order: the card as a reader sees it. Clashes with
+ * the same signature are twins.
  */
 const TWIN_SIG_SQL = (() => {
-  const side = (p: string, f: string) => `(${p}.url || '|' || lower(regexp_replace(${f}.quote, '\\s+', ' ', 'g')) || '|' || coalesce(${f}.value_text, '') || '|' || coalesce(${f}.unit_norm, '') || '|' || ${f}.value_pos || '|' || ${f}.value_occ || CASE WHEN ${f}.value_occ = -1 THEN '|' || ${f}.id ELSE '' END)`;
+  const side = (p: string, f: string) => `(${p}.url || '|' || lower(regexp_replace(${f}.quote, '\\s+', ' ', 'g')))`;
   return `(least(${side("pa", "fa")}, ${side("pb", "fb")}) || '~~' || greatest(${side("pa", "fa")}, ${side("pb", "fb")}))`;
 })();
 
 /**
- * A person's ruling covers the card's twins: every clash with the same two quotes takes it, and so does the saved check. A twin
- * that already has a ruling of its own keeps it. When one twin was confirmed and another ruled not a clash, the ruling out wins.
- * Returns how many clashes took a ruling. Safe to repeat.
+ * A person's ruling covers the card's twins: clashes with the same two quotes that are tied to the ruled one by a fact row they
+ * share (one fact row on either side, in either order, directly or through another twin). A twin that already has a ruling of its
+ * own keeps it. A ruling that a twin is not a clash outweighs a confirmation. Two facts that merely share a quote and a number
+ * ("100 requests per minute and 100 MB of storage") share no fact row and stay apart. Returns how many clashes took a ruling.
+ * Safe to repeat.
  */
 export async function spreadHandChecksToTwins(db: Db, siteId: number): Promise<number> {
   const id = Math.trunc(Number(siteId));
   const run = <T,>(text: string) => (db.sql as unknown as (s: TemplateStringsArray) => PromiseLike<T[]>)(Object.assign([text], { raw: [text] }) as unknown as TemplateStringsArray);
-  const base = `FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
+  const rows = await run<{ id: number; sig: string; fa: number; fb: number; verdict: string; hand: boolean; nc: boolean; note: string | null; at: Date | string | null; key: string }>(`
+    SELECT c.id, ${TWIN_SIG_SQL} AS sig, fa.id AS fa, fb.id AS fb, c.verdict, c.hand_checked AS hand, c.checked_not_clash AS nc, c.check_note AS note, c.hand_checked_at AS at, ${PAIR_KEY_SQL} AS key
+    FROM clashes c JOIN pairs pr ON pr.id = c.pair_id
     JOIN facts fa ON fa.id = pr.fact_a JOIN pages pa ON pa.id = fa.page_id
     JOIN facts fb ON fb.id = pr.fact_b JOIN pages pb ON pb.id = fb.page_id
-    WHERE pr.site_id = ${id} AND c.import_batch IS NULL`;
-  const src = `SELECT DISTINCT ON (sig) sig, checked_not_clash AS nc, check_note AS note, hand_checked_at AS at FROM sig WHERE hand_checked OR checked_not_clash ORDER BY sig, checked_not_clash DESC, hand_checked_at`;
-  const sig = `sig AS (SELECT c.id, c.verdict, c.hand_checked, c.checked_not_clash, c.check_note, c.hand_checked_at, ${TWIN_SIG_SQL} AS sig, ${PAIR_KEY_SQL} AS key ${base})`;
-  const out = await run<{ id: number; key: string; nc: boolean; note: string | null; at: Date | string }>(`
-    WITH ${sig}, src AS (${src}),
-    todo AS (SELECT s.id, s.key, src.nc, src.note, src.at FROM sig s JOIN src ON src.sig = s.sig WHERE NOT s.hand_checked AND NOT s.checked_not_clash AND (src.nc OR s.verdict = 'red')),
-    ruled AS (UPDATE clashes c SET verdict = CASE WHEN todo.nc THEN 'grey' ELSE c.verdict END, strength = CASE WHEN todo.nc THEN NULL ELSE c.strength END,
-        hand_checked = NOT todo.nc, checked_not_clash = todo.nc, check_note = CASE WHEN todo.nc THEN todo.note END, hand_checked_at = todo.at
-      FROM todo WHERE c.id = todo.id RETURNING c.id)
-    SELECT todo.id, todo.key, todo.nc, todo.note, todo.at FROM todo JOIN ruled ON ruled.id = todo.id`);
-  for (const r of out) {
-    await db.sql`
-      INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) VALUES (${id}, ${r.key}, ${r.nc ? "not_clash" : "confirm"}, ${r.nc ? r.note : null}, ${new Date(r.at).toISOString()})
-      ON CONFLICT (site_id, pair_key) DO NOTHING`;
+    WHERE pr.site_id = ${id} AND c.import_batch IS NULL`);
+  const bySig = new Map<string, typeof rows>();
+  for (const r of rows) bySig.set(r.sig, [...(bySig.get(r.sig) ?? []), r]);
+  let ruled = 0;
+  for (const group of bySig.values()) {
+    if (group.length < 2) continue;
+    // twins tied by a shared fact row
+    const parent = group.map((_, i) => i);
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+    for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+      if (group[i].fa === group[j].fa || group[i].fa === group[j].fb || group[i].fb === group[j].fa || group[i].fb === group[j].fb) parent[find(i)] = find(j);
+    }
+    const comps = new Map<number, typeof rows>();
+    group.forEach((r, i) => comps.set(find(i), [...(comps.get(find(i)) ?? []), r]));
+    for (const comp of comps.values()) {
+      const decided = comp.filter((r) => (r.hand || r.nc) && r.at);
+      if (decided.length === 0) continue;
+      const src = decided.find((r) => r.nc) ?? decided[0];
+      for (const r of comp) {
+        if (r.hand || r.nc) continue;
+        if (!src.nc && r.verdict !== "red") continue;
+        const at = new Date(src.at!).toISOString();
+        if (src.nc) {
+          await db.sql`UPDATE clashes SET verdict = 'grey', strength = NULL, hand_checked = FALSE, checked_not_clash = TRUE, check_note = ${src.note}, hand_checked_at = ${at} WHERE id = ${r.id}`;
+        } else {
+          await db.sql`UPDATE clashes SET hand_checked = TRUE, checked_not_clash = FALSE, check_note = NULL, hand_checked_at = ${at} WHERE id = ${r.id}`;
+        }
+        await db.sql`
+          INSERT INTO hand_checks (site_id, pair_key, kind, note, checked_at) VALUES (${id}, ${r.key}, ${src.nc ? "not_clash" : "confirm"}, ${src.nc ? src.note : null}, ${at})
+          ON CONFLICT (site_id, pair_key) DO NOTHING`;
+        ruled++;
+      }
+    }
   }
-  return out.length;
+  return ruled;
 }
 
 export type HandAction = { action: "confirm" } | { action: "not_clash"; note: string };

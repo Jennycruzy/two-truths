@@ -117,6 +117,14 @@ describe("twin cards are one card", () => {
     expect(uniqueCards([view(739, {}, {}), ruled]).map((c) => c.id)).toEqual([740]);
   });
 
+  it("the Cloudflare and Deno shape: the same two quotes read as different facts (Unlimited and 100,000) are still one card", () => {
+    const base = view(739, {}, { quote: "Unlimited, with a default limit of 100,000.", value: "Unlimited", valueNorm: null, unitNorm: "any" });
+    const other = view(740, {}, { quote: "Unlimited, with a default limit of 100,000.", value: "100,000", valueNorm: 100000, unitNorm: "bucket", factId: 7401 });
+    expect(uniqueCards([base, other])).toHaveLength(1);
+    expect(groupReds([base, other])).toHaveLength(1);
+    expect(groupReds([base, other])[0].members.map((m) => m.id)).toEqual([739, 740]);
+  });
+
   it("different quotes are different cards", () => {
     expect(groupReds([view(1, {}, {}), view(2, { quote: "limit is 6 minutes", value: "6" }, {})])).toHaveLength(2);
   });
