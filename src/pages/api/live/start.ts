@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
 import { callerBucket } from "../../../lib/ratelimit";
 import { startCheck, VISITOR_GAP_SECONDS } from "../../../lib/livecheck";
-import { CHIP_POOL, pickChips, savedInfo } from "../../../lib/live-sites";
+import { CHIP_POOL, editionDomain, pickChips, savedInfo } from "../../../lib/live-sites";
 import { guardPost } from "../../../lib/request-guard";
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" };
@@ -26,7 +26,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress }) => {
     if (r.kind === "refused" && r.reason === "visitor") {
       // a visitor inside the wait gets the site's latest saved run to watch again, and the time left; never a bare refusal
       const info = r.edition ? await savedInfo(db, r.edition.replace("/app/site/", "")).catch(() => null) : null;
-      return json(200, { ok: true, wait: true, retryAfter: r.retryAfter, id: r.replayId ?? null, domain: new URL(r.edition ?? "https://x/").pathname.split("/").pop() || null, edition: r.edition ?? null, info, chips: pickChips(CHIP_POOL, new Set<string>(), 5), message: r.error });
+      return json(200, { ok: true, wait: true, retryAfter: r.retryAfter, id: r.replayId ?? null, domain: editionDomain(r.edition), edition: r.edition ?? null, info, chips: pickChips(CHIP_POOL, new Set<string>(), 5), message: r.error });
     }
     if (r.kind === "refused") {
       const status = r.reason === "invalid" ? 400 : r.reason === "busy" ? 503 : 429;

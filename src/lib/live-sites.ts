@@ -88,3 +88,10 @@ export async function savedInfo(db: Db, domain: string, now: () => number = Date
     calls: byModel.reduce((n, m) => n + m.calls, 0), byModel, stored,
   };
 }
+
+/** The domain of a saved edition's address, "/app/site/docs.example.com" (a path, not a URL), or null when there is none. */
+export function editionDomain(edition: string | null | undefined): string | null {
+  if (!edition) return null;
+  const last = edition.split("?")[0].split("#")[0].replace(/\/+$/, "").split("/").pop() ?? "";
+  return last || null;
+}

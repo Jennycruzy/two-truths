@@ -357,6 +357,18 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     // the figures strip and the status are worked out again at once, so the numbers move after a check
     await db.sql`DELETE FROM status_cache`;
     const credits = Number(creditsFor(usd).toFixed(3));
+    // The saved edition tells the same story as the run: this check's whole cost (reading and voting), the pages it read itself,
+    // and the number of pages the site lists.
+    const [own] = await db.sql<{ pages_total: number; pages_listed: number; since: Date | string }>`SELECT pages_total, pages_listed, coalesce(started_at, created_at) AS since FROM live_checks WHERE id = ${checkId}`;
+    if (own) {
+      const [pr] = await db.sql<{ read: number; not_read: number }>`
+        SELECT (count(*) FILTER (WHERE status = 'read'))::int AS read, (count(*) FILTER (WHERE status = 'not_read'))::int AS not_read
+        FROM pages WHERE site_id = ${siteId} AND import_batch IS NULL AND fetched_at >= ${own.since}`;
+      const cap = own.pages_total > 0 ? own.pages_total : Number.MAX_SAFE_INTEGER;
+      await db.sql`UPDATE scans SET credits_used = ${credits}, pages_read = ${Math.min(pr.read, cap)}, pages_skipped = ${Math.min(pr.not_read, cap)}
+        WHERE id = (SELECT max(id) FROM scans WHERE site_id = ${siteId} AND kind = 'live' AND import_batch IS NULL)`;
+      if (own.pages_listed > 0) await db.sql`UPDATE sites SET page_count = ${own.pages_listed} WHERE id = ${siteId}`;
+    }
     await db.sql`UPDATE live_checks SET status = 'done', stage = 'done', cost_usd = ${usd}, credits = ${credits}, calls = ${calls}, finished_at = NOW() WHERE id = ${checkId}`;
     await emit(db, checkId, "stage", { stage: "done", text: "Saved as an edition" });
     return { status: "done", credits, usd, calls };

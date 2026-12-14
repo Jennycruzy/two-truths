@@ -70,8 +70,15 @@ if (root) {
     pair.classList.add("g-met", truth === "clash" ? "g-met-clash" : "g-met-grey");
     const pr = pair.getBoundingClientRect();
     const [a, b] = marks.map((m) => m.getBoundingClientRect());
-    const mx = (a.left + a.width / 2 + b.left + b.width / 2) / 2 - pr.left;
-    const my = (a.top + a.height / 2 + b.top + b.height / 2) / 2 - pr.top;
+    // The sign sits in the gap between the two cards, never on a quote: beside each other it is centred in the gap at the
+    // height the two numbers share; stacked, it is centred in the gap between the cards.
+    const [ca, cb] = cards.map((c) => c.getBoundingClientRect());
+    const sideBySide = cb.left >= ca.right - 1;
+    const mid = (u: number, v: number) => (u + v) / 2;
+    const mx = sideBySide ? mid(ca.right, cb.left) - pr.left : mid(pr.left, pr.right) - pr.left;
+    const my = sideBySide
+      ? Math.min(Math.max(mid(a.top + a.height / 2, b.top + b.height / 2), Math.max(ca.top, cb.top) + 12), Math.min(ca.bottom, cb.bottom) - 12) - pr.top
+      : mid(ca.bottom, cb.top) - pr.top;
     const neq = el("span", "g-neq mono", "≠");
     neq.style.left = `${mx}px`;
     neq.style.top = `${my}px`;

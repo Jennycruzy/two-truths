@@ -227,7 +227,9 @@ if (root) {
     run.hidden = false;
     const total = s.pagesTotal || 0;
     const reading = s.stage === "extract" || s.stage === "pair" || s.stage === "jury" || s.status === "done";
-    line.textContent = `${s.domain}: ${n(s.pagesRead)} of ${total || "?"} chosen pages read${s.pagesNotRead ? `, ${n(s.pagesNotRead)} could not be read` : ""} · ${n(s.facts)} facts · ${n(s.possibleClashes)} possible clashes`;
+    // one set of figures per run: while it runs, pages and facts; once done, the pairs the jury compared in this run
+    const voted = s.status === "done" ? ` · ${n(pairs.length)} pair${pairs.length === 1 ? "" : "s"} compared by the jury` : "";
+    line.textContent = `${s.domain}: ${n(s.pagesRead)} of ${total || "?"} chosen pages read${s.pagesNotRead ? `, ${n(s.pagesNotRead)} could not be read` : ""} · ${n(s.facts)} facts${voted}`;
     const pct = reading && s.numbersPages ? Math.min(100, Math.round((s.numbersDone / s.numbersPages) * 100)) : total ? Math.min(100, Math.round(((s.pagesRead + s.pagesNotRead) / total) * 100)) : 0;
     bar.style.width = `${s.status === "done" ? 100 : pct}%`;
     logTitle.textContent = `Netlify AI Gateway calls: ${n(s.calls)}`;
