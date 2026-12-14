@@ -3,7 +3,7 @@
 // The deck sent to the browser carries no answers; the answer comes back from the server when a player picks, and is stored.
 import type { Db } from "./db.ts";
 import { listClashes, type ClashView } from "./store.ts";
-import { groupReds, uniqueCards, isSolidRed, plainTitle, sideLine, valueText } from "./clash-view.ts";
+import { groupReds, uniqueCards, isSolidRed, pageLabel, plainTitle, sideLine, valueText } from "./clash-view.ts";
 import { splitAtValue } from "./quote-view.ts";
 import { cachedJson } from "./cache.ts";
 
@@ -78,11 +78,34 @@ function contextOf(s: ClashView["a"]): string {
   return unescapeMd(parts.join(" · "));
 }
 
+/** A footnote marker left after a number in a table cell ("10 GB 3", "5 minutes[1]", "30 days¹") is not part of the quote. */
+export function stripFootnotes(line: string): string {
+  return line
+    .replace(/[\u00b9\u00b2\u00b3\u2070-\u2079]+/g, "")
+    .replace(/\[\d{1,2}\]/g, "")
+    .replace(/(\b\d[\d,.]*\s?(?:GB|MB|KB|TB|GiB|MiB|KiB|TiB|ms|seconds?|minutes?|hours?|days?|months?|requests?|%|USD))\s+\d{1,2}(?=\s*(?:\||$|\.\s|,))/gi, "$1");
+}
+
+/** A quote that lists examples ("such as", "e.g.") says what some things are, not what the one answer is. */
+export const isExampleList = (quote: string): boolean => /(?:^|[^\w])(?:e\.g\.|i\.e\.|etc\.)|\b(?:for example|for instance|such as|and so on)\b/i.test(quote);
+
+/**
+ * A round's explanation fits its quotes: every number it names is on one of the two sides, and an explanation for "not a clash" never says
+ * the two are the same fact in the same scope.
+ */
+export function explanationFits(truth: Truth, explanation: string, sides: { line: string; value: string | null }[]): boolean {
+  const body = sides.map((s) => `${s.line} ${s.value ?? ""}`).join(" ").replace(/,/g, "");
+  const nums = explanation.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? [];
+  for (const nn of nums) if (!body.includes(nn)) return false;
+  if (truth === "not_clash" && /\b(?:same fact|same scope|directly contradicts?|contradiction)\b/i.test(explanation) && !/\bnot\b|\bdifferent\b|\bonly\b/i.test(explanation)) return false;
+  return true;
+}
+
 function sideOf(c: ClashView, which: "a" | "b"): RoundSide {
   const s = c[which];
   const one = sideLine(s);
-  const q = splitAtValue(one.line, s.value);
-  return { title: s.title?.trim() || shortPage(s.url), context: contextOf(s), url: s.url, before: unescapeMd(q.before), hit: unescapeMd(q.hit ?? ""), after: unescapeMd(q.after) };
+  const q = splitAtValue(stripFootnotes(one.line), s.value);
+  return { title: pageLabel(s.title, s.url), context: contextOf(s), url: s.url, before: unescapeMd(q.before), hit: unescapeMd(q.hit ?? ""), after: unescapeMd(q.after) };
 }
 
 /** A page's name when it has no title: the last words of its address. */
@@ -111,6 +134,10 @@ function toEligible(c: ClashView, site: string, censusSite: boolean): Eligible |
   if (fromDifferentRows(c) || isTranslated(c.a.url, c.a.quote) || isTranslated(c.b.url, c.b.quote)) return null;
   // a card whose two sides show the same words says nothing to compare
   if (sideLine(c.a).line.trim() === sideLine(c.b).line.trim()) return null;
+  // two quotes from two different pages, each one answer (not a list of examples), and an explanation that fits them
+  if (c.a.url === c.b.url) return null;
+  if (isExampleList(c.a.quote) || isExampleList(c.b.quote)) return null;
+  if (!explanationFits(truth, explain(truth, c), [{ line: stripFootnotes(sideLine(c.a).line), value: c.a.value }, { line: stripFootnotes(sideLine(c.b).line), value: c.b.value }])) return null;
   return { truth, view: c, round: { id: c.id, site, question: plainTitle(c), a: sideOf(c, "a"), b: sideOf(c, "b") } };
 }
 
@@ -150,7 +177,15 @@ const shuffle = <T>(xs: T[], rng: () => number): T[] => {
  * A deck of `n` rounds (5 to 10, or fewer when fewer exist): about half clashes and half cards that are not, in a random order.
  * The first round is never one that `avoidFirst` names, so a page that shows a clash up front does not give away round one.
  */
-export function pickDeck(rounds: { round: GameRound; truth: Truth }[], n: number, rng: () => number = Math.random, avoidFirst: (r: GameRound) => boolean = () => false): GameRound[] {
+export interface DeckRules {
+  /** The site every deck draws at least `minFromSite` rounds from. */
+  site?: string;
+  minFromSite?: number;
+  /** The round every deck ends on, when it exists. */
+  last?: (r: GameRound) => boolean;
+}
+
+export function pickDeck(rounds: { round: GameRound; truth: Truth }[], n: number, rng: () => number = Math.random, avoidFirst: (r: GameRound) => boolean = () => false, rules: DeckRules = {}): GameRound[] {
   const want = Math.max(MIN_ROUNDS, Math.min(MAX_ROUNDS, Math.floor(n) || DEFAULT_ROUNDS));
   const reds = shuffle(rounds.filter((r) => r.truth === "clash"), rng);
   const greys = shuffle(rounds.filter((r) => r.truth === "not_clash"), rng);
@@ -159,9 +194,35 @@ export function pickDeck(rounds: { round: GameRound; truth: Truth }[], n: number
   const chosen = [...reds.slice(0, takeReds), ...greys.slice(0, takeGreys)];
   // a short deck is topped up from the other kind
   for (const extra of [...reds.slice(takeReds), ...greys.slice(takeGreys)]) if (chosen.length < want) chosen.push(extra);
-  let deck = shuffle(chosen, rng);
+  // the house site's rounds: at least `minFromSite` of them, and the closing round
+  const need = rules.minFromSite ?? 0;
+  const lastRound = rules.last ? rounds.find((r) => rules.last!(r.round)) : undefined;
+  if (rules.site && need > 0) {
+    const mine = (r: { round: GameRound }) => r.round.site === rules.site;
+    const pool = shuffle(rounds.filter((r) => mine(r) && r !== lastRound && !chosen.includes(r)), rng);
+    let have = chosen.filter((r) => mine(r) && r !== lastRound).length + (lastRound ? 1 : 0);
+    for (const extra of pool) {
+      if (have >= need) break;
+      // swap in for a round of another site, keeping about half clashes
+      let out = chosen.findIndex((c) => !mine(c) && c.truth === extra.truth);
+      if (out < 0) out = chosen.findIndex((c) => !mine(c));
+      if (out < 0) break;
+      chosen[out] = extra;
+      have++;
+    }
+  }
+  if (lastRound) {
+    const at = chosen.indexOf(lastRound);
+    if (at >= 0) chosen.splice(at, 1);
+    else if (chosen.length >= want) {
+      const drop = chosen.findIndex((c) => c.round.site !== rules.site);
+      chosen.splice(drop >= 0 ? drop : 0, 1);
+    }
+  }
+  const deck = shuffle(chosen, rng);
   const ok = deck.findIndex((r) => !avoidFirst(r.round));
   if (ok > 0) [deck[0], deck[ok]] = [deck[ok], deck[0]];
+  if (lastRound) deck.push(lastRound);
   return deck.map((r) => r.round);
 }
 
@@ -230,7 +291,7 @@ export async function answerRound(db: Db, clashId: number, pick: string): Promis
     truth: e.truth,
     headline: e.truth === "clash" ? "A clash" : "Not a clash",
     explanation,
-    sides: [c.a, c.b].map((s) => ({ title: s.title ?? "Page", url: s.url, value: valueText(s) })),
+    sides: [c.a, c.b].map((s) => ({ title: pageLabel(s.title, s.url), url: s.url, value: valueText(s) })),
     stats: await playStats(db, clashId),
     handChecked: c.handChecked || c.checkedNotClash,
     card: `/app/site/${row.domain}/clash/${clashId}`,

@@ -117,7 +117,7 @@ On the [check page](https://twotruths-docs.netlify.app/app/check) a visitor past
 
 ## Share images and the first screen
 
-- Every page has Open Graph and Twitter image meta. The landing and the game use pictures drawn at build time (`/og/home.png`, `/og/play.png`, and one per score for a finished game, `/og/result/4of8.png`); each card page has its own, drawn from the stored card with its two numbers (`/og/card/{site}/{id}.png`) and kept by the CDN. They are drawn from plain text with satori and sharp: no model is called.
+- Every page has Open Graph and Twitter image meta. The landing (`/og/home.png`, with the Netlify hook), the game (`/og/play.png`) and a finished game (`/og/result/6of8.png`, the score and the hook) have pictures drawn from plain text and the stored landing card; each card page has its own, drawn from the stored card with its two numbers (`/og/card/{site}/{id}.png`). The CDN keeps them. They are drawn from plain text with satori and sharp: no model is called.
 - The landing's first screen has the clash, the three-step path (play 8 rounds, open a real clash, check a docs site live) and one row of proof read from the fix tracker (merged, accepted elsewhere, reported). The census opens with the same row, larger.
 - Model calls are off unless `AI_CALLS_ENABLED=1` is set in the site environment; the stronger jury is never asked.
 

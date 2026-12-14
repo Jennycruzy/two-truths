@@ -77,7 +77,9 @@ export const twinKey = (c: Pick<ClashView, "a" | "b">): string => [readerSide(c.
 /** Cards a reader sees: twins are one card (the one a person ruled on, else the one with the most votes, else the lowest id). */
 export function uniqueCards<T extends ClashView>(cards: T[]): T[] {
   const best = new Map<string, T>();
-  const rank = (c: ClashView) => (c.checkedNotClash || c.handChecked ? 1 : 0) * 1000 + c.agreeing;
+  // a twin read with the facts' own numbers shows before a twin read with a word ("Unlimited") for one side
+  const numeric = (c: ClashView) => [c.a, c.b].filter((s) => s.valueNorm != null && Number.isFinite(s.valueNorm) && /\d/.test(s.value ?? "")).length;
+  const rank = (c: ClashView) => (c.checkedNotClash || c.handChecked ? 1 : 0) * 10000 + numeric(c) * 1000 + c.agreeing;
   for (const c of cards) {
     const k = twinKey(c);
     const had = best.get(k);
@@ -133,7 +135,9 @@ export function groupReds(clashes: ClashView[]): ClashGroup[] {
         byValue.set(valueKey(s), m);
       }
     }
-    const lead = [...members].sort((x, y) => y.agreeing - x.agreeing || x.id - y.id)[0];
+    // the card shows the pair whose two values are the facts' own numbers; a twin read with a word for a value comes after it
+    const numeric = (m: ClashView) => [m.a, m.b].filter((s) => s.valueNorm != null && /\d/.test(s.value ?? "")).length;
+    const lead = [...members].sort((x, y) => numeric(y) - numeric(x) || y.agreeing - x.agreeing || x.id - y.id)[0];
     if (members.length > 1 && byValue.size === 2) {
       const [first, second] = [...byValue.values()].map((m) => [...m.values()]).sort((x, y) => y.length - x.length);
       groups.push({ lead, members: members.flatMap(twinsOf), majority: first, minority: second });
@@ -167,8 +171,33 @@ export const plainTitle = (c: Pick<ClashView, "subject" | "attribute" | "a" | "b
 export const valueText = (x: { value: string | null; unit: string | null }): string => {
   const value = (x.value ?? "").trim();
   const unit = (x.unit ?? "").trim();
+  // money is written as money: "100.00" in USD is "$100.00", and "1 USD" is "$1"
+  const usd = /^(?:USD|US\$|\$|US dollars?|dollars?)$/i;
+  const trailingUsd = /^\$?\s*([\d.,]+)\s*(?:USD|US\$|dollars?)?$/i.exec(value);
+  if (trailingUsd && (usd.test(unit) || (unit === "" && /USD|\$/i.test(value)))) return `$${trailingUsd[1]}`;
   return unit && !value.toLowerCase().endsWith(unit.toLowerCase()) ? `${value} ${unit}`.trim() : value;
 };
+
+/** A name for a page that is never "Page" and never a bare slug: its title, or the path of its address in title case. */
+export function pageLabel(title: string | null | undefined, url: string): string {
+  const t = (title ?? "").trim();
+  const slugLike = !t || (/^[a-z0-9 ._/-]+$/.test(t) && !/[A-Z]/.test(t)) || /\.(txt|md|json|ya?ml)$/i.test(t) || /^llms/i.test(t);
+  if (!slugLike) return t;
+  let path = "";
+  let host = "";
+  try {
+    const u = new URL(url);
+    host = u.hostname.replace(/^(docs|www|developers)\./, "");
+    path = u.pathname;
+  } catch {
+    return t || "A docs page";
+  }
+  const parts = path.split("/").filter(Boolean).map((p) => decodeURIComponent(p).replace(/\.(md|html?|txt|json|ya?ml)$/i, ""));
+  const real = parts.filter((p) => !/^llms(-full|-ctx)?$/i.test(p) && !/^(index|readme)$/i.test(p));
+  if (real.length === 0) return `${host} docs, full text`;
+  const words = real.slice(-2).map((p) => p.replace(/[-_]+/g, " ").replace(/\b\w/g, (m) => m.toUpperCase()));
+  return words.join(" · ");
+}
 
 /** A red card that is shown to people and agents by default: a person checked it by hand, or all three models agreed. */
 export const isSolidRed = (c: Pick<ClashView, "verdict" | "handChecked" | "checkedNotClash" | "strength">): boolean =>

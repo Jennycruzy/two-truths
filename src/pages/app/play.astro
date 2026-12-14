@@ -4,22 +4,26 @@ import "../../styles/landing.css";
 import { openDb } from "../../lib/db";
 import { loadLandingCard } from "../../lib/landing";
 import { cachedRounds, DEFAULT_ROUNDS, pickDeck, type GameRound } from "../../lib/game";
+import { hookOf } from "../../lib/hook";
 
 let deck: GameRound[] = [];
+let hook = "";
 try {
   const db = openDb();
   const rounds = await cachedRounds(db);
   // The landing page shows one clash up front; the first round is never that one, so Play does not start with an answer already given.
   const card = await loadLandingCard(db).catch(() => null);
+  hook = hookOf(card);
   const shown = new Set([card?.a.url, card?.b.url].filter(Boolean) as string[]);
   const n = Number(Astro.url.searchParams.get("rounds") ?? DEFAULT_ROUNDS);
-  deck = pickDeck(rounds, n, Math.random, (r) => shown.has(r.a.url) || shown.has(r.b.url));
+  // every deck has at least three Netlify rounds and ends on the clash the landing opens with
+  deck = pickDeck(rounds, n, Math.random, (r) => shown.has(r.a.url) || shown.has(r.b.url), { site: "docs.netlify.com", minFromSite: 3, last: (r) => shown.size > 0 && shown.has(r.a.url) && shown.has(r.b.url) });
 } catch {
   deck = [];
 }
 // JSON inside a script tag: "<" is escaped so no text in a quote can close the tag.
 const deckJson = JSON.stringify(deck).replace(/</g, "\\u003c");
-const score = /^[0-8]of8$/.exec(Astro.url.searchParams.get("score") ?? "")?.[0];
+const score = /^(?:[0-9]|10)of\d{1,2}$/.exec(Astro.url.searchParams.get("score") ?? "")?.[0];
 const shareImage = score ? `/og/result/${score}.png` : "/og/play.png";
 Astro.response.headers.set("Cache-Control", "no-store");
 ---
@@ -31,7 +35,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
   </section>
   <section class="wrap" style="padding-bottom: 80px">
     {deck.length > 0 ? (
-      <div data-game class="game">
+      <div data-game class="game" data-hook={hook}>
         <div class="hud" data-hud aria-live="off"></div>
         <div class="stage" data-stage></div>
         <script id="deck" type="application/json" set:html={deckJson}></script>

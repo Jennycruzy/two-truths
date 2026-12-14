@@ -162,7 +162,8 @@ if (root) {
     const verdict = score === deck.length ? "A perfect read." : score >= Math.ceil(deck.length * 0.7) ? "You read docs like an agent that checks." : score >= Math.ceil(deck.length / 2) ? "Better than a coin toss." : "Docs are hard to read. That is the point.";
     const box = el("div", "g-final");
     box.append(el("p", "eyebrow", "Your result"), el("h2", "g-score", `${score} of ${deck.length}`), el("p", "lede", `${verdict} Best streak: ${best}.`));
-    const text = `Docs in 2026: two pages, two answers. I got ${score} of ${deck.length} (best streak ${best}). ${location.origin}/app/play?score=${score}of${deck.length}`;
+    const hook = root!.dataset.hook ?? "";
+    const text = `I got ${score} of ${deck.length}${hook ? ` · ${hook}` : ""} Docs in 2026: two pages, two answers. ${location.origin}/app/play?score=${score}of${deck.length}`;
     // what the deck showed, and how players did on these rounds once enough plays are stored
     const clashes = played.filter((x) => x.answer.truth === "clash").length;
     const sites = new Set(played.map((x) => x.answer.site)).size;
@@ -170,8 +171,7 @@ if (root) {
     const rated = played.filter((x) => x.answer.stats.percent !== null);
     if (rated.length === played.length && played.length > 0) {
       const avg = Math.round(rated.reduce((n, x) => n + (x.answer.stats.percent ?? 0), 0) / rated.length);
-      const mine = Math.round((score / deck.length) * 100);
-      box.append(el("p", "g-deckline mono", `Players get ${avg}% of these rounds right. You got ${mine}%.`));
+      box.append(el("p", "g-deckline mono", `You spotted ${score} of ${deck.length}; players so far average ${(Math.round((avg / 100) * deck.length * 10) / 10).toString()} of ${deck.length}.`));
     }
     const list = el("ol", "g-recap");
     for (const x of played) {
