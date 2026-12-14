@@ -1146,3 +1146,10 @@ table.tracker td, table.tracker th { white-space: normal; }
   .hero .proof .quote { padding-top: 12px; padding-bottom: 12px; }
   .hero .proof .reading { margin-bottom: 4px; }
 }
+
+.gw-inflight { opacity: 0.85; font-family: var(--font-mono); font-size: 0.82rem; border-left-color: var(--accent); animation: tt-pulse 1.4s ease-in-out infinite; }
+@keyframes tt-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .gw-inflight { animation: none; } }
+.gw-page .gw-head, .gw-note .gw-what { color: var(--muted); }
+.live-pairs .gw-red .gw-head { color: var(--red); }
+.live-pairs { margin-top: 12px; }

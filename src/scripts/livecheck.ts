@@ -31,9 +31,58 @@ if (root) {
   };
   const n = (x: number) => x.toLocaleString("en-US");
 
+  const pairs: { a: string; b: string; verdict: string; why: string }[] = [];
+  let lastAt = Date.now();
+  let stageText = "Starting";
+  let inflight: HTMLLIElement | null = null;
+  let tick: number | undefined;
+  /** The row that never goes quiet: what the check is waiting for, and for how long. */
+  function showInflight(on: boolean) {
+    if (!on) {
+      if (inflight) inflight.hidden = true;
+      window.clearInterval(tick);
+      tick = undefined;
+      return;
+    }
+    if (!inflight) {
+      inflight = document.createElement("li");
+      inflight.className = "gw gw-inflight";
+      log.prepend(inflight);
+    }
+    inflight.hidden = false;
+    if (tick === undefined) {
+      tick = window.setInterval(() => {
+        if (inflight) inflight.textContent = `In flight: ${stageText} · ${((Date.now() - lastAt) / 1000).toFixed(1)} s since the last answer`;
+      }, 200);
+    }
+    if (log.firstElementChild !== inflight) log.prepend(inflight);
+  }
+
   function addEvent(e: Ev) {
+    lastAt = Date.now();
+    if (e.kind === "page") {
+      const li = document.createElement("li");
+      li.className = "gw gw-page";
+      li.append(el("span", `Read · ${e.body.title}`, "gw-head mono"), el("span", `${n(Number(e.body.facts))} fact${Number(e.body.facts) === 1 ? "" : "s"} found${e.body.example ? ` · "${e.body.example}"` : ""}`, "gw-what"));
+      log.prepend(li);
+      return;
+    }
+    if (e.kind === "pair") {
+      pairs.push({ a: String(e.body.a), b: String(e.body.b), verdict: String(e.body.verdict), why: String(e.body.why ?? "") });
+      return;
+    }
+    if (e.kind === "note") {
+      const li = document.createElement("li");
+      li.className = "gw gw-note";
+      li.append(el("span", String(e.body.text ?? ""), "gw-what"));
+      log.prepend(li);
+      return;
+    }
     if (e.kind !== "gateway") {
-      if (e.kind === "stage") stage.textContent = String(e.body.text ?? "");
+      if (e.kind === "stage") {
+        stageText = String(e.body.text ?? "");
+        stage.textContent = stageText;
+      }
       return;
     }
     const li = document.createElement("li");
@@ -49,7 +98,7 @@ if (root) {
     meta.textContent = `${(Number(e.body.ms) / 1000).toFixed(1)} s · ${n(Number(e.body.tokensIn) + Number(e.body.tokensOut))} tokens`;
     li.append(head, what, meta);
     log.prepend(li);
-    while (log.children.length > 60) log.lastElementChild?.remove();
+    while (log.children.length > 80) log.lastElementChild?.remove();
     shown++;
   }
 
@@ -120,6 +169,21 @@ if (root) {
     void refreshBudget();
   }
 
+  /** The numbers in the strip at the top of every page move as soon as a check ends. */
+  async function refreshStrip() {
+    try {
+      const j = await (await fetch("/api/live/figures", { cache: "no-store" })).json();
+      if (!j.ok) return;
+      const dds = document.querySelectorAll<HTMLElement>(".netlify-strip .live-figures dd");
+      const vals = [n(j.figures.calls), `${j.figures.providers.length}`, j.figures.credits.toLocaleString("en-US", { maximumFractionDigits: 2 }), n(j.figures.rows)];
+      dds.forEach((d, i) => { if (vals[i] !== undefined && d.firstChild) d.firstChild.textContent = vals[i]; });
+      const one = document.querySelector<HTMLElement>("[data-strip-toggle]");
+      if (one && one.firstChild) one.firstChild.textContent = `Netlify AI Gateway + Database · ${n(j.figures.calls)} calls · ${j.figures.providers.length} providers `;
+    } catch {
+      /* the strip keeps what the page printed */
+    }
+  }
+
   async function refreshBudget() {
     try {
       const r = await fetch("/api/live/budget", { cache: "no-store" });
@@ -141,16 +205,33 @@ if (root) {
     logTitle.textContent = `Netlify AI Gateway calls: ${n(s.calls)}`;
     budget.textContent = `Today's live-check budget: ${s.budget.usedCredits} of ${s.budget.capCredits} credits used.`;
     s.events.forEach(addEvent);
+    showInflight(s.status === "running" || s.status === "queued");
     if (s.status === "done") {
       done.hidden = false;
       done.textContent = "";
       const p = document.createElement("p");
-      p.textContent = `Done. ${n(s.reds)} red, ${n(s.greys)} grey, ${n(s.pagesNotRead)} pages not read. This check cost ${s.credits.toFixed(2)} credits ($${s.costUsd.toFixed(3)}) in ${n(s.calls)} Netlify AI Gateway calls.`;
+      const reds = pairs.filter((x) => x.verdict === "red").length;
+      p.textContent = pairs.length
+        ? `Done. The jury compared ${n(pairs.length)} pair${pairs.length === 1 ? "" : "s"} of facts with different numbers: ${n(reds)} real clash${reds === 1 ? "" : "es"}, ${n(pairs.length - reds)} not a clash. ${n(s.pagesNotRead)} pages not read. This check cost ${s.credits.toFixed(2)} credits ($${s.costUsd.toFixed(3)}) in ${n(s.calls)} Netlify AI Gateway calls.`
+        : `Done. ${n(s.facts)} facts were read and none of them had a different number to compare. ${n(s.pagesNotRead)} pages not read. This check cost ${s.credits.toFixed(2)} credits ($${s.costUsd.toFixed(3)}) in ${n(s.calls)} Netlify AI Gateway calls.`;
       const a = document.createElement("a");
       a.className = "btn btn-primary";
       a.href = `/app/site/${s.domain}`;
       a.textContent = "Open the saved edition";
-      done.append(p, a);
+      done.append(p);
+      if (pairs.length) {
+        const ul = document.createElement("ul");
+        ul.className = "live-log live-pairs";
+        for (const x of pairs) {
+          const li = document.createElement("li");
+          li.className = `gw ${x.verdict === "red" ? "gw-red" : "gw-grey"}`;
+          li.append(el("span", `${x.verdict === "red" ? "Real clash" : "Not a clash"}`, "gw-head mono"), el("span", `${x.a}  against  ${x.b}`, "gw-what"), el("span", x.why, "gw-meta"));
+          ul.append(li);
+        }
+        done.append(ul);
+      }
+      done.append(a);
+      void refreshStrip();
       stage.textContent = s.note ? `Saved as an edition with its own address. ${s.note}` : "Saved as an edition with its own address.";
       button.disabled = false;
       window.clearInterval(timer);
@@ -184,6 +265,9 @@ if (root) {
     after = 0;
     shown = 0;
     log.textContent = "";
+    inflight = null;
+    pairs.length = 0;
+    lastAt = Date.now();
     done.hidden = true;
     history.replaceState(null, "", `#live=${id}`);
     void poll(id);

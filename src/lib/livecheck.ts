@@ -7,6 +7,7 @@ import type { PagePlan } from "../core/discover.ts";
 import { pickFocused as pickFocusedPages } from "../core/census-plan.ts";
 import { costUsd, creditsFor, MODEL_KEY, type ModelCallResult } from "./extract.ts";
 import { runCrawl, runExtract, runJury, runPair } from "./engine.ts";
+import { closestPairs } from "../core/pair.ts";
 import { JURY_MEMBERS, JURY_SYSTEM, parseVote, type JuryMember } from "../core/jury.ts";
 import { providerOf } from "./figures.ts";
 import * as store from "./store.ts";
@@ -29,6 +30,17 @@ export const VISITOR_GAP_SECONDS = 600;
 export const FRESH_HOURS = 24;
 export const MAX_RUNNING = 2;
 export const MAX_EVENTS = 600;
+/** Pages read by the model at the same time: a small pool, so a check ends in about a minute. */
+export const EXTRACT_CONCURRENCY = 5;
+/** A jury is always given this many pairs to decide: when the strict rules find fewer, the closest ones are added. */
+export const MIN_JURY_PAIRS = 3;
+
+const pageTitleOf = (p: { title: string | null; url: string }): string => {
+  const t = (p.title ?? "").trim();
+  if (t) return t.slice(0, 80);
+  const last = decodeURIComponent(new URL(p.url).pathname.split("/").filter(Boolean).pop() ?? "Home").replace(/\.(md|html?)$/, "");
+  return last.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+};
 /** A check that has not finished after this long is closed by the sweep, and its half-read site is removed. */
 export const STALE_MINUTES = 20;
 export const EXTRACT_MODEL = "claude-haiku-5-5";
@@ -168,7 +180,7 @@ export async function startCheck(
   return { kind: "started", id: d.out_id, domain: t.host };
 }
 
-async function emit(db: Db, checkId: number, kind: "stage" | "gateway" | "note", body: Record<string, unknown>): Promise<void> {
+async function emit(db: Db, checkId: number, kind: "stage" | "gateway" | "note" | "page" | "pair", body: Record<string, unknown>): Promise<void> {
   if (kind === "gateway") await db.sql`UPDATE live_checks SET calls = calls + 1 WHERE id = ${checkId}`;
   await db.sql`
     INSERT INTO live_events (check_id, kind, body)
@@ -250,7 +262,11 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     const room = Math.max(0, Math.min(CHECK_USD_CAP, (DAILY_CREDIT_CAP - budget.usedCredits) / 180, (budget.totalCapCredits - budget.totalUsedCredits) / 180));
     const extractUsd = Math.min(EXTRACT_SHARE_USD, room);
     const ex = await runExtract(db, {
-      siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep,
+      siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep, concurrency: EXTRACT_CONCURRENCY,
+      onPage: async (page, facts) => {
+        const f = facts[0];
+        await emit(db, checkId, "page", { title: pageTitleOf(page), url: page.url, facts: facts.length, example: f ? `${f.subject}: ${f.quote}`.slice(0, 110) : null });
+      },
       call: async (system, user, maxTokens) => {
         const r = await deps.callExtract(system, user, maxTokens);
         calls++;
@@ -266,7 +282,19 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     }
 
     await stage("pair", "Lining up facts about the same thing and comparing their numbers");
-    await runPair(db, siteId, EXTRACT_MODEL, { deadline: deps.deadline });
+    const paired = await runPair(db, siteId, EXTRACT_MODEL, { deadline: deps.deadline });
+    // When the strict rules find too few pairs, the closest candidates are added so that the jury always has something to vote on.
+    const waiting = (await store.loadJuryQueue(db, siteId)).filter((p) => !p.judged).length;
+    let added = 0;
+    if (waiting < MIN_JURY_PAIRS) {
+      const facts = await store.loadPairFacts(db, siteId, MODEL_KEY(EXTRACT_MODEL));
+      const extra = closestPairs(facts, MIN_JURY_PAIRS - waiting, await store.storedPairIdentities(db, siteId));
+      if (extra.length) {
+        await store.replacePairs(db, siteId, extra, { keepOthers: true });
+        added = extra.length;
+      }
+    }
+    await emit(db, checkId, "note", { text: `${paired.pairs} pair${paired.pairs === 1 ? "" : "s"} of facts with different numbers found by the rules${added ? `; the ${added} closest other candidate${added === 1 ? "" : "s"} added so the jury has something to vote on` : ""}` });
 
     const budget2 = await budgetToday(db, now);
     const juryUsd = Math.max(0, Math.min(CHECK_USD_CAP - usd, (DAILY_CREDIT_CAP - budget2.usedCredits) / 180, (budget2.totalCapCredits - budget2.totalUsedCredits) / 180));
@@ -274,6 +302,7 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
       await stage("jury", "Three models from Anthropic, OpenAI and Google vote on each pair, through Netlify AI Gateway");
       await runJury(db, siteId, EXTRACT_MODEL, {
         members: JURY_MEMBERS, budgetUsd: juryUsd, limit: JURY_PAIR_LIMIT, deadline: deps.deadline, sleep: deps.sleep, scanKind: "live",
+        onPair: async (p) => { await emit(db, checkId, "pair", p); },
         call: async (member, system, user, maxTokens) => {
           const r = await deps.callJury(member, system, user, maxTokens);
           calls++;
@@ -291,6 +320,8 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     }
 
     await db.sql`UPDATE sites SET published_at = COALESCE(published_at, NOW()) WHERE id = ${siteId}`;
+    // the figures strip and the status are worked out again at once, so the numbers move after a check
+    await db.sql`DELETE FROM status_cache`;
     const credits = Number(creditsFor(usd).toFixed(3));
     await db.sql`UPDATE live_checks SET status = 'done', stage = 'done', cost_usd = ${usd}, credits = ${credits}, calls = ${calls}, finished_at = NOW() WHERE id = ${checkId}`;
     await emit(db, checkId, "stage", { stage: "done", text: "Saved as an edition" });

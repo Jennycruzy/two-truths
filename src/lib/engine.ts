@@ -151,6 +151,8 @@ export interface ExtractOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Read every page again. Answers already in the cache are reused, so this costs only what is new. */
   force?: boolean;
+  /** Called when a page's facts are saved. */
+  onPage?: (page: { title: string | null; url: string }, facts: ExtractedFact[]) => Promise<void> | void;
 }
 
 export interface ExtractResult {
@@ -222,6 +224,7 @@ export async function runExtract(db: Db, opts: ExtractOptions): Promise<ExtractR
       addStats(total, r.stats);
       factsStored += r.facts.length;
       processed++;
+      await opts.onPage?.({ title: page.title ?? null, url: page.url }, r.facts);
     },
     { concurrency: opts.concurrency ?? 3, delayMs: 0, shouldStop: () => !allow() },
   );
@@ -413,6 +416,8 @@ export interface JuryOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The kind of scan the finished run is saved as. A visitor's live check is saved as 'live'. */
   scanKind?: "census" | "live";
+  /** Called when a pair has its verdict, with the first vote reasons. */
+  onPair?: (p: { a: string; b: string; verdict: "red" | "grey"; why: string }) => Promise<void> | void;
 }
 
 export interface JuryResult {
@@ -543,6 +548,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
         ruleGreys++;
         judged++;
         greys++;
+        if (opts.onPair) await opts.onPair({ a: `${item.pair.a.value} ${item.pair.a.unit}`.trim(), b: `${item.pair.b.value} ${item.pair.b.unit}`.trim(), verdict: "grey", why: dated });
         return;
       }
       // A value inside a stated range or list of options is not a contradiction of it.
@@ -581,6 +587,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
       }
       await store.saveClash(db, item.pairId, verdict, fix, { escalated: verdict.escalated });
       judged++;
+      if (opts.onPair) await opts.onPair({ a: `${item.pair.a.value} ${item.pair.a.unit}`.trim() + ` · ${item.pair.a.quote.slice(0, 90)}`, b: `${item.pair.b.value} ${item.pair.b.unit}`.trim() + ` · ${item.pair.b.quote.slice(0, 90)}`, verdict: verdict.verdict === "red" ? "red" : "grey", why: (recs.map((r) => r.vote?.reason).find((x) => x) ?? "").slice(0, 160) });
       if (verdict.verdict === "red") {
         reds++;
         if (verdict.strength === "3of3") strong++;
