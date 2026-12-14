@@ -8,6 +8,7 @@ import { pickFocused as pickFocusedPages } from "../core/census-plan.ts";
 import { costUsd, creditsFor, MODEL_KEY, type ModelCallResult } from "./extract.ts";
 import { runCrawl, runExtract, runJury, runPair } from "./engine.ts";
 import { closestPairs } from "../core/pair.ts";
+import { clip, unescapeMd } from "./quote-view.ts";
 import { JURY_MEMBERS, JURY_SYSTEM, parseVote, type JuryMember } from "../core/jury.ts";
 import { providerOf } from "./figures.ts";
 import * as store from "./store.ts";
@@ -58,7 +59,7 @@ export const MIN_JURY_PAIRS = 3;
 
 const pageTitleOf = (p: { title: string | null; url: string }): string => {
   const t = (p.title ?? "").trim();
-  if (t) return t.slice(0, 80);
+  if (t) return clip(unescapeMd(t), 80);
   const last = decodeURIComponent(new URL(p.url).pathname.split("/").filter(Boolean).pop() ?? "Home").replace(/\.(md|html?)$/, "");
   return last.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 };
@@ -210,10 +211,11 @@ async function emit(db: Db, checkId: number, kind: "stage" | "gateway" | "note" 
 
 const verdictWords = (text: string): { verdict: string; reason: string | null } => {
   const p = parseVote(text);
-  if (!p.ok) return { verdict: "no usable answer", reason: null };
+  // an answer that could not be read is asked once more by the jury; the row says so instead of showing a failure
+  if (!p.ok) return { verdict: "unreadable answer, asked once more", reason: null };
   const v = p.vote;
   const verdict = v.same_fact && v.same_scope && v.conflict ? "same fact, same scope, conflict" : !v.same_fact ? "not the same fact" : !v.same_scope ? "different scope" : "no conflict";
-  return { verdict, reason: v.reason ? String(v.reason).slice(0, 140) : null };
+  return { verdict, reason: v.reason ? clip(unescapeMd(String(v.reason)), 140) : null };
 };
 
 export interface LiveDeps {
@@ -287,7 +289,7 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
       siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep, concurrency: EXTRACT_PAGES_AT_ONCE, batchConcurrency: EXTRACT_BATCHES_AT_ONCE, maxSnippetsPerPage: LIVE_SNIPPETS_PER_PAGE,
       onPage: async (page, facts) => {
         const f = facts[0];
-        await emit(db, checkId, "page", { title: pageTitleOf(page), url: page.url, facts: facts.length, example: f ? `${f.subject}: ${f.quote}`.slice(0, 110) : null });
+        await emit(db, checkId, "page", { title: pageTitleOf(page), url: page.url, facts: facts.length, example: f ? clip(`${f.subject}: ${unescapeMd(f.quote)}`, 110, unescapeMd(String(f.value))) : null });
       },
       call: async (system, user, maxTokens) => {
         const r = await inFlight(() => deps.callExtract(system, user, maxTokens));

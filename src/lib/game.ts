@@ -4,7 +4,8 @@
 import type { Db } from "./db.ts";
 import { listClashes, type ClashView } from "./store.ts";
 import { groupReds, uniqueCards, isSolidRed, pageLabel, plainTitle, sideLine, valueText } from "./clash-view.ts";
-import { splitAtValue } from "./quote-view.ts";
+import { splitAtValue, unescapeMd } from "./quote-view.ts";
+export { unescapeMd };
 import { cachedJson } from "./cache.ts";
 
 export type Truth = "clash" | "not_clash";
@@ -42,8 +43,6 @@ export const DEFAULT_ROUNDS = 8;
 export const isStrongGrey = (c: Pick<ClashView, "verdict" | "checkedNotClash" | "voted" | "agreeing">): boolean =>
   c.checkedNotClash || (c.verdict === "grey" && c.voted >= 3 && c.agreeing === 0);
 
-/** Markdown escapes that survive in a stored quote ("\\$5", "1\\.5") are shown as the characters they stand for. */
-export const unescapeMd = (t: string): string => t.replace(/\\([\\`*_{}\[\]()#+\-.!$|<>~])/g, "$1");
 
 const LOCALE_PATH = /^\/(?:ja|zh|zh-cn|zh-tw|zh-hans|zh-hant|ko|fr|de|es|pt|pt-br|ru|it|tr|id|vi|ar|hi|pl|nl|th|sv|uk|cs|he|fa)(?:\/|$)/i;
 /** A page in another language than English: a locale folder in its address, or a quote written mostly in other scripts. */

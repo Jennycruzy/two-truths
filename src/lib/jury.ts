@@ -46,7 +46,7 @@ export const fixKey = (reword: "a" | "b") => `claude-haiku-5-5/${FIX_PROMPT_VERS
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Room for a short answer and the model's own reasoning before it. */
-const MAX_TOKENS = 600;
+const MAX_TOKENS = 800;
 
 async function askOne(deps: JuryDeps, member: JuryMember, hash: string, user: string): Promise<VoteRecord> {
   const key = voteKey(member);

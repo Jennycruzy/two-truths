@@ -6,7 +6,7 @@ import { userAgent } from "../lib/engine";
 import { loadLandingCard, type LandingCard } from "../lib/landing";
 import { cachedEngineStatus } from "../lib/status";
 import type { Figure } from "../lib/numbers";
-import { daysLabel, quoteSegments, seenLabel, shortUrl } from "../lib/quote-view";
+import { daysLabel, quoteSegments, seenLabel, shortUrl, unescapeMd } from "../lib/quote-view";
 import { crawlSummary } from "../lib/store";
 import { BUILT_ON_NETLIFY } from "../lib/figures";
 import FixesRow from "../components/FixesRow.astro";
@@ -79,14 +79,14 @@ const cards = card
             <figure class="card quote" data-quote={id}>
               <p class="reading" data-reading>{daysLabel(q.days)}</p>
               <blockquote data-type>
-                {quoteSegments(q.shown, q.days).map((s) =>
+                {quoteSegments(unescapeMd(q.shown), q.days).map((s) =>
                   s.kind === "hl" ? <mark class="hl">{s.text}</mark> : s.kind === "pipe" ? <span class="pipe">{s.text}</span> : <>{s.text}</>
                 )}
               </blockquote>
               {q.quote !== q.shown && (
                 <details class="exact">
                   <summary>The whole table row</summary>
-                  <q>{q.quote}</q>
+                  <q>{unescapeMd(q.quote)}</q>
                 </details>
               )}
               <figcaption class="foot src">

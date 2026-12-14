@@ -84,3 +84,29 @@ export function creditsLabel(credits: number): string {
   const n = credits < 10 ? credits.toFixed(2) : String(Math.round(credits));
   return `${n} credits`;
 }
+
+/** Markdown escapes that survive in a stored quote ("\\$5", "1\\.5") are shown as the characters they stand for. The stored quote is not changed. */
+export const unescapeMd = (t: string): string => t.replace(/\\([\\`*_{}\[\]()#+\-.!$|<>~])/g, "$1");
+
+/**
+ * A short form of a line for a stream row: cut at a word boundary with an ellipsis, and when a number that matters is given it stays
+ * in view (the window slides to it), so a shortened quote never hides the value it is about.
+ */
+export function clip(text: string, max: number, keep?: string | null): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const k = (keep ?? "").trim();
+  const at = k ? t.toLowerCase().indexOf(k.toLowerCase()) : -1;
+  let start = 0;
+  if (at >= 0 && at + k.length > max - 1) start = Math.max(0, at + k.length - Math.floor(max * 0.7));
+  if (start > 0) {
+    const sp = t.indexOf(" ", start);
+    start = sp >= 0 && sp < at ? sp + 1 : start;
+  }
+  let end = Math.min(t.length, start + max);
+  if (end < t.length) {
+    const sp = t.lastIndexOf(" ", end);
+    if (sp > start + max * 0.5 && !(at >= 0 && sp < at + k.length)) end = sp;
+  }
+  return `${start > 0 ? "\u2026" : ""}${t.slice(start, end).trim()}${end < t.length ? "\u2026" : ""}`;
+}

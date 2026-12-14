@@ -17,19 +17,20 @@ describe("parseVote", () => {
   it("reads a JSON object inside a code fence", () => {
     expect(parseVote("```json\n" + JSON.stringify(no) + "\n```")).toEqual({ ok: true, vote: no });
   });
-  it("rejects a reason over 20 words", () => {
+  it("cuts a reason over 20 words to its first 20 instead of asking again", () => {
     const long = { ...yes, reason: Array.from({ length: 21 }, (_, i) => `w${i}`).join(" ") };
     const r = parseVote(JSON.stringify(long));
-    expect(r.ok).toBe(false);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.vote.reason.split(/\s+/)).toHaveLength(20);
   });
   it("accepts a reason of exactly 20 words", () => {
     const ok = { ...yes, reason: Array.from({ length: 20 }, (_, i) => `w${i}`).join(" ") };
     expect(parseVote(JSON.stringify(ok)).ok).toBe(true);
   });
-  it("rejects extra keys, missing keys and wrong types", () => {
-    expect(parseVote(JSON.stringify({ ...yes, extra: 1 })).ok).toBe(false);
+  it("ignores extra keys and reads yes and true as words, but a missing verdict key is not a vote", () => {
+    expect(parseVote(JSON.stringify({ ...yes, extra: 1 })).ok).toBe(true);
     expect(parseVote(JSON.stringify({ same_fact: true, conflict: true, reason: "x" })).ok).toBe(false);
-    expect(parseVote(JSON.stringify({ ...yes, conflict: "yes" })).ok).toBe(false);
+    expect(parseVote(JSON.stringify({ ...yes, conflict: "maybe" })).ok).toBe(false);
   });
   it("rejects text with no JSON", () => {
     expect(parseVote("I think they conflict.").ok).toBe(false);

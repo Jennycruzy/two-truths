@@ -31,7 +31,7 @@ if (root) {
   };
   const n = (x: number) => x.toLocaleString("en-US");
 
-  const pairs: { a: string; b: string; verdict: string; why: string }[] = [];
+  const pairs: { a: string; b: string; verdict: string; why: string; missing: string[] }[] = [];
   let lastAt = Date.now();
   let stageText = "Starting";
   let inflight: HTMLLIElement | null = null;
@@ -68,7 +68,7 @@ if (root) {
       return;
     }
     if (e.kind === "pair") {
-      pairs.push({ a: String(e.body.a), b: String(e.body.b), verdict: String(e.body.verdict), why: String(e.body.why ?? "") });
+      pairs.push({ a: String(e.body.a), b: String(e.body.b), verdict: String(e.body.verdict), why: String(e.body.why ?? ""), missing: Array.isArray(e.body.missing) ? (e.body.missing as string[]) : [] });
       return;
     }
     if (e.kind === "note") {
@@ -226,6 +226,7 @@ if (root) {
           const li = document.createElement("li");
           li.className = `gw ${x.verdict === "red" ? "gw-red" : "gw-grey"}`;
           li.append(el("span", `${x.verdict === "red" ? "Real clash" : "Not a clash"}`, "gw-head mono"), el("span", `${x.a}  against  ${x.b}`, "gw-what"), el("span", x.why, "gw-meta"));
+          if (x.missing.length) li.append(el("span", `${x.missing.join(" and ")} did not answer in time; the vote is decided by the other ${x.missing.length === 1 ? "two" : "one"}.`, "gw-meta"));
           ul.append(li);
         }
         done.append(ul);

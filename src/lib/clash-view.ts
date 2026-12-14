@@ -1,5 +1,6 @@
 // How a stored clash is shown: one fact per quote, duplicate cards grouped, and the state a card is in
 // (full red, awaiting a hand check, checked by hand, grey).
+import { unescapeMd } from "./quote-view.ts";
 import type { ClashSide, ClashView } from "./store.ts";
 import { canonUnit, foldQuote, placeFacts } from "../core/position.ts";
 import { normalizeUnit, parseValueText } from "../core/units.ts";
@@ -20,7 +21,10 @@ export interface OneFact {
  * A table row holds a value per column. A card shows the one the fact came from: the row label, the column header
  * and that cell. A quote that is not a row is already one fact and is returned as it is.
  */
-export function oneFact(quote: string, tableHeader: string | null | undefined, value: string | null, scope: string | null): OneFact {
+export function oneFact(rawQuote: string, rawHeader: string | null | undefined, value: string | null, scope: string | null): OneFact {
+  // escapes the Markdown source carries ("\\$15") are not shown; the stored quote keeps them
+  const quote = unescapeMd(rawQuote);
+  const tableHeader = rawHeader == null ? rawHeader : unescapeMd(rawHeader);
   const cells = cellsOf(quote);
   const v = fold(value ?? "");
   const columns = tableHeader && cellsOf(tableHeader).length >= 2 ? cellsOf(tableHeader).join(" | ") : null;
@@ -169,7 +173,7 @@ export const plainTitle = (c: Pick<ClashView, "subject" | "attribute" | "a" | "b
 
 /** "7 days" from a side's value and unit, without saying the unit twice. */
 export const valueText = (x: { value: string | null; unit: string | null }): string => {
-  const value = (x.value ?? "").trim();
+  const value = unescapeMd((x.value ?? "").trim());
   const unit = (x.unit ?? "").trim();
   // money is written as money: "100.00" in USD is "$100.00", and "1 USD" is "$1"
   const usd = /^(?:USD|US\$|\$|US dollars?|dollars?)$/i;

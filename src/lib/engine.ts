@@ -6,6 +6,7 @@ import { decide, decideWithEscalation, JURY_PROMPT_VERSION, needsEscalation, pai
 import { withinStatedRange } from "../core/within.ts";
 import { datedNote, datedReason } from "../core/dated.ts";
 import { judgePair, writeFix, type JuryDeps } from "./jury.ts";
+import { clip, unescapeMd } from "./quote-view.ts";
 import { MODEL_KEY, costUsd, creditsFor, requirePrices, sumCostUsd, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
 import type { Db } from "./db.ts";
 import * as store from "./store.ts";
@@ -423,7 +424,7 @@ export interface JuryOptions {
   /** The kind of scan the finished run is saved as. A visitor's live check is saved as 'live'. */
   scanKind?: "census" | "live";
   /** Called when a pair has its verdict, with the first vote reasons. */
-  onPair?: (p: { a: string; b: string; verdict: "red" | "grey"; why: string }) => Promise<void> | void;
+  onPair?: (p: { a: string; b: string; verdict: "red" | "grey"; why: string; missing?: string[] }) => Promise<void> | void;
 }
 
 export interface JuryResult {
@@ -554,7 +555,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
         ruleGreys++;
         judged++;
         greys++;
-        if (opts.onPair) await opts.onPair({ a: `${item.pair.a.value} ${item.pair.a.unit}`.trim(), b: `${item.pair.b.value} ${item.pair.b.unit}`.trim(), verdict: "grey", why: dated });
+        if (opts.onPair) await opts.onPair({ a: `${unescapeMd(item.pair.a.value)} ${item.pair.a.unit}`.trim(), b: `${unescapeMd(item.pair.b.value)} ${item.pair.b.unit}`.trim(), verdict: "grey", why: dated });
         return;
       }
       // A value inside a stated range or list of options is not a contradiction of it.
@@ -593,7 +594,7 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
       }
       await store.saveClash(db, item.pairId, verdict, fix, { escalated: verdict.escalated });
       judged++;
-      if (opts.onPair) await opts.onPair({ a: `${item.pair.a.value} ${item.pair.a.unit}`.trim() + ` · ${item.pair.a.quote.slice(0, 90)}`, b: `${item.pair.b.value} ${item.pair.b.unit}`.trim() + ` · ${item.pair.b.quote.slice(0, 90)}`, verdict: verdict.verdict === "red" ? "red" : "grey", why: (recs.map((r) => r.vote?.reason).find((x) => x) ?? "").slice(0, 160) });
+      if (opts.onPair) await opts.onPair({ a: `${unescapeMd(item.pair.a.value)} ${item.pair.a.unit}`.trim() + ` \u00b7 ${clip(unescapeMd(item.pair.a.quote), 100, unescapeMd(item.pair.a.value))}`, b: `${unescapeMd(item.pair.b.value)} ${item.pair.b.unit}`.trim() + ` \u00b7 ${clip(unescapeMd(item.pair.b.quote), 100, unescapeMd(item.pair.b.value))}`, verdict: verdict.verdict === "red" ? "red" : "grey", why: clip(unescapeMd(recs.map((r) => r.vote?.reason).find((x) => x) ?? ""), 160), missing: recs.filter((r) => !r.vote && !r.error?.includes("budget")).map((r) => r.member.label) });
       if (verdict.verdict === "red") {
         reds++;
         if (verdict.strength === "3of3") strong++;

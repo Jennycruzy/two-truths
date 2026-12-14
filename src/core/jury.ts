@@ -61,14 +61,16 @@ export function pairHash(pair: JuryPair): string {
 
 const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
-export const VoteSchema = z
-  .object({
-    same_fact: z.boolean(),
-    same_scope: z.boolean(),
-    conflict: z.boolean(),
-    reason: z.string().trim().min(1).refine((r) => wordCount(r) <= 20, "reason is longer than 20 words"),
-  })
-  .strict();
+const flag = z.union([z.boolean(), z.enum(["true", "false", "yes", "no"]).transform((v) => v === "true" || v === "yes")]);
+/** A reason longer than 20 words is cut to its first 20: the verdict is what matters, and a long reason is not a reason to ask again. */
+const shortReason = (r: string) => (wordCount(r) <= 20 ? r : `${r.split(/\s+/).slice(0, 20).join(" ")}\u2026`);
+
+export const VoteSchema = z.object({
+  same_fact: flag,
+  same_scope: flag,
+  conflict: flag,
+  reason: z.string().trim().min(1).transform(shortReason).catch("no reason given"),
+});
 
 export type Vote = z.infer<typeof VoteSchema>;
 
@@ -76,18 +78,25 @@ export type ParsedVote = { ok: true; vote: Vote } | { ok: false; error: string }
 
 /** Reads a model's answer: one JSON object, possibly inside a code fence. Anything else is not a vote. */
 export function parseVote(text: string): ParsedVote {
+  // fenced, or with a sentence before or after the object, or with trailing commas and typographic quotes: all read
   const body = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const tidy = (s: string) => s.replace(/[\u201c\u201d]/g, '"').replace(/,\s*([}\]])/g, "$1");
   let json: unknown;
   try {
     json = JSON.parse(body);
   } catch {
-    const m = body.match(/\{[\s\S]*\}/);
+    const m = body.match(/\{[\s\S]*\}/) ?? body.match(/\{[\s\S]*/);
     if (!m) return { ok: false, error: "no JSON object" };
-    try {
-      json = JSON.parse(m[0]);
-    } catch {
-      return { ok: false, error: "bad JSON" };
+    const cands = [m[0], tidy(m[0]), tidy(m[0]) + "}", tidy(m[0]).replace(/,?\s*"reason"\s*:\s*"[^"]*$/, "") + "}"];
+    for (const c of cands) {
+      try {
+        json = JSON.parse(c);
+        break;
+      } catch {
+        /* try the next form */
+      }
     }
+    if (json === undefined) return { ok: false, error: "bad JSON" };
   }
   const r = VoteSchema.safeParse(json);
   return r.success ? { ok: true, vote: r.data } : { ok: false, error: r.error.issues.map((i) => i.message).join("; ").slice(0, 200) };
