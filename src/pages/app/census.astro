@@ -83,7 +83,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                     {fixesOf(s.domain, fixes).length > 0 ? (
                       <ul class="fix-cell">
                         {fixesOf(s.domain, fixes).map((f) => (
-                          <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span> {cardOfFix(f, s.redRefs) ? <a class="fix-card" href={`/app/site/${s.domain}/clash/${cardOfFix(f, s.redRefs)!.id}`}>card {cardOfFix(f, s.redRefs)!.id}</a> : <span class="g-note">fix tracked from an earlier read{f.line.startsWith("Merged") ? ": merged, so this read finds no card for it" : ": this read finds no red card for it"}</span>}</li>
+                          <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span>{f.noticeUrl && <> <a class="mono" href={f.noticeUrl} rel="noopener">closing comment</a></>} {cardOfFix(f, s.redRefs) ? <a class="fix-card" href={`/app/site/${s.domain}/clash/${cardOfFix(f, s.redRefs)!.id}`}>card {cardOfFix(f, s.redRefs)!.id}</a> : <span class="g-note">fix tracked from an earlier read{f.line.startsWith("Merged") ? ": merged, so this read finds no card for it" : ": this read finds no red card for it"}</span>}</li>
                         ))}
                       </ul>
                     ) : "none"}

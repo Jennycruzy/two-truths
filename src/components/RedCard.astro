@@ -90,7 +90,7 @@ const plain = (x: ClashView) => `${x.subject}: ${x.attribute}${x.a.scope && x.a.
                     <h3 class="fix-q">Fix status</h3>
                     <ul class="fix-list">
                       {fixes.map((f) => (
-                        <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span> <span class="g-note">{f.where}</span></li>
+                        <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span>{f.noticeUrl && <> <a class="mono" href={f.noticeUrl} rel="noopener">closing comment</a></>} <span class="g-note">{f.where}</span></li>
                       ))}
                     </ul>
                   </div>

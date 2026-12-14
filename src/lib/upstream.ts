@@ -13,6 +13,8 @@ export interface UpstreamFix {
   url: string | null;
   /** The two numbers the pages disagreed on, so the fix can be tied to its card. */
   values?: [string, string];
+  /** The comment that says this pull request was taken in elsewhere, kept here too until the tracker has read it. */
+  notice?: string;
   repo?: string;
   number?: number;
 }

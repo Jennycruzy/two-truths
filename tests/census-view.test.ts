@@ -32,7 +32,7 @@ describe("sortSites", () => {
 });
 
 describe("fixesOf", () => {
-  const fix = (site: string, label: string): FixRow => ({ site, where: "w", what: "x", url: null, label, line: "Open", live: true, values: null });
+  const fix = (site: string, label: string): FixRow => ({ site, where: "w", what: "x", url: null, label, line: "Open", live: true, noticeUrl: null, values: null });
   it("keeps only the fixes of one site", () => {
     const all = [fix("a.test", "one"), fix("b.test", "two"), fix("a.test", "three")];
     expect(fixesOf("a.test", all).map((f) => f.label)).toEqual(["one", "three"]);

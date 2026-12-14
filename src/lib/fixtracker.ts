@@ -35,6 +35,16 @@ export async function seedUpstream(db: Db): Promise<void> {
   }
 }
 
+/**
+ * The comment that says a closed pull request was taken in somewhere else: a migration notice (a bot or a maintainer saying the work was
+ * moved into an internal repository with its authorship kept), or a plain statement that closing is the merge path and not a rejection.
+ * Returns its address, or null when no comment says so, in which case a closed pull request is shown as closed.
+ */
+export function findNotice(comments: { html_url?: string; body?: string | null }[]): string | null {
+  const re = /<!--\s*[\w-]*migration-notice\s*-->|migrated into [^.]{0,60}(?:monorepo|internal|private)|not a rejection|merge path for external contributions/i;
+  return comments.find((c) => re.test(c.body ?? ""))?.html_url ?? null;
+}
+
 /** The decision on a pull request from its reviews: the latest answer of each reviewer counts. */
 export function reviewDecision(reviews: { user?: { login?: string } | null; state?: string }[], requested: number): "approved" | "changes_requested" | "review_required" | null {
   const latest = new Map<string, string>();
@@ -81,7 +91,16 @@ export async function syncFixes(db: Db, o: { fetchImpl: Fetch; userAgent: string
       if (main.status !== 200) throw new Error(`GitHub answered ${main.status}`);
       const j = (await main.json()) as { state?: string; merged?: boolean; merged_at?: string | null; title?: string; requested_reviewers?: unknown[] };
       const state = j.merged || j.merged_at ? "merged" : j.state === "closed" ? "closed" : "open";
-      await db.sql`UPDATE fixes SET state = ${state}, merged_at = ${j.merged_at ?? null}::timestamptz, title = coalesce(${j.title ?? null}::text, title), etag = ${main.headers.get("etag")}::text, checked_at = ${new Date(now()).toISOString()}, poll_error = NULL WHERE id = ${row.id}`;
+      // a closed pull request that was not merged is "closed" only when no comment says it was taken in elsewhere
+      let notice: string | null = null;
+      if (state === "closed" && ref.kind === "pr") {
+        const cm = await get(o.fetchImpl, `${api}/issues/${ref.number}/comments?per_page=100`, null, o.userAgent);
+        if (cm.status === 200) {
+          const body = await cm.json();
+          if (Array.isArray(body)) notice = findNotice(body as { html_url?: string; body?: string | null }[]);
+        }
+      }
+      await db.sql`UPDATE fixes SET state = ${state}, merged_at = ${j.merged_at ?? null}::timestamptz, notice_url = ${notice}::text, title = coalesce(${j.title ?? null}::text, title), etag = ${main.headers.get("etag")}::text, checked_at = ${new Date(now()).toISOString()}, poll_error = NULL WHERE id = ${row.id}`;
       out.changed++;
       if (ref.kind === "pr") await pollReview(db, o.fetchImpl, o.userAgent, row, `${api}/pulls/${ref.number}`, (j.requested_reviewers ?? []).length);
     } catch (e) {
@@ -112,13 +131,15 @@ export interface TrackedFix {
   review: string | null;
   mergedAt: string | null;
   checkedAt: string | null;
+  /** The comment that says a closed pull request was taken in elsewhere. */
+  noticeUrl: string | null;
 }
 
 /** The tracked fixes of the list in src/data, as stored; with a domain, only that site's. */
 export async function listTracked(db: Db, domain?: string): Promise<TrackedFix[]> {
-  const rows = await db.sql<{ upstream_key: string; site_domain: string; title: string; what: string; url: string; kind: string; state: string; review: string | null; merged_at: Date | string | null; checked_at: Date | string | null }>`
-    SELECT upstream_key, site_domain, title, what, url, kind, state, review, merged_at, checked_at FROM fixes
+  const rows = await db.sql<{ upstream_key: string; site_domain: string; title: string; what: string; url: string; kind: string; state: string; review: string | null; merged_at: Date | string | null; checked_at: Date | string | null; notice_url: string | null }>`
+    SELECT upstream_key, site_domain, title, what, url, kind, state, review, merged_at, checked_at, notice_url FROM fixes
     WHERE upstream_key IS NOT NULL AND (${domain ?? null}::text IS NULL OR site_domain = ${domain ?? null}::text) ORDER BY id`;
   const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
-  return rows.map((r) => ({ key: r.upstream_key, site: r.site_domain, where: r.title, what: r.what, url: r.url.startsWith("upstream:") ? null : r.url, kind: r.kind, state: r.state, review: r.review, mergedAt: iso(r.merged_at), checkedAt: iso(r.checked_at) }));
+  return rows.map((r) => ({ key: r.upstream_key, site: r.site_domain, where: r.title, what: r.what, url: r.url.startsWith("upstream:") ? null : r.url, kind: r.kind, state: r.state, review: r.review, mergedAt: iso(r.merged_at), checkedAt: iso(r.checked_at), noticeUrl: r.notice_url }));
 }

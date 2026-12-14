@@ -68,7 +68,8 @@ describe("the request limiter", () => {
   it("is called by the hourly function and the footer states the retention the code uses", async () => {
     const { readFileSync } = await import("node:fs");
     expect(readFileSync("netlify/functions/landing-refresh.mts", "utf8")).toContain("purgeRateLimits(db)");
-    expect(readFileSync("src/layouts/Base.astro", "utf8")).toContain("deleted within two hours");
+    expect(readFileSync("src/pages/privacy.astro", "utf8")).toContain("deleted within two hours");
+    expect(readFileSync("src/layouts/Base.astro", "utf8")).toContain("/privacy");
     expect(RATE_KEEP_SECONDS).toBe(3600);
     expect(readFileSync("netlify/database/migrations/0015_rate_limits_window_index.sql", "utf8")).toContain("ON rate_limits (window_start)");
   });

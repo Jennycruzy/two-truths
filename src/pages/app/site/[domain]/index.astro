@@ -121,7 +121,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
             <h2>Fixes reported</h2>
             <ul class="fix-list">
               {tracked.map((f) => (
-                <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span>{f.label}</span>} <span class="fix-state">{f.line}</span> <span class="g-note">{f.what}</span></li>
+                <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span>{f.label}</span>} <span class="fix-state">{f.line}</span>{f.noticeUrl && <> <a class="mono" href={f.noticeUrl} rel="noopener">closing comment</a></>} <span class="g-note">{f.what}</span></li>
               ))}
             </ul>
           </div>

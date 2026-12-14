@@ -86,9 +86,9 @@ While building the answer key we reported contradictions we found in public docs
 | Cloudflare Durable Objects | A footnote says 1 GB of SQLite storage, the limits page says 10 GB | [cloudflare-docs #36344](https://github.com/cloudflare/cloudflare-docs/pull/36344) | Open, review requested |
 | Cloudflare R2 | Default bucket limit: 1,000,000 in the TooManyBuckets error, 100,000 on the limits page | [cloudflare-docs #36345](https://github.com/cloudflare/cloudflare-docs/pull/36345) | Open, review requested |
 | Cloudflare Workers pricing | Vectorize on Workers Free: the pricing page says paid only, the Vectorize pricing page says Free and Paid | [cloudflare-docs #36346](https://github.com/cloudflare/cloudflare-docs/pull/36346) | Open, review requested |
-| Clerk CLI migration guide | Production Backend API rate: 100 per second in the guide, 2000 per 10 seconds on the limits page | [clerk-docs #3554](https://github.com/clerk/clerk-docs/pull/3554) | Open |
+| Clerk CLI migration guide | Production Backend API rate: 100 per second in the guide, 2000 per 10 seconds on the limits page | [clerk-docs #3554](https://github.com/clerk/clerk-docs/pull/3554) | Accepted into Clerk's internal repo, waiting for review |
 | Temporal Cloud | Retention: 30-90 days in the comparison table, 1 to 90 days on the limits page | [documentation #5959](https://github.com/temporalio/documentation/pull/5959) | Open |
-| PostHog | First paid event price: $0.000015 on the start page, $0.00005 on the pricing page | [posthog.com #23572](https://github.com/PostHog/posthog.com/pull/23572) | Open |
+| PostHog | First paid event price: $0.000015 on the start page, $0.00005 on the pricing page | [posthog.com #23572](https://github.com/PostHog/posthog.com/pull/23572) | Merged 14 Dec |
 | Fly.io, Elixir Heroku guide | Prices and totals in the migration guide against the pricing page | [superfly/docs #2734](https://github.com/superfly/docs/pull/2734) | Open |
 | Railway (no public docs repo) | Hobby replicas: 5 on the pricing card, 6 in the plan table; metrics retention: 30 against 90 days | [Station feedback post](https://station.railway.com/feedback/pricing-page-and-docs-disagree-hobby-re-0e6e83ad) | Reported |
 | Netlify (no public docs repo) | The backup clash above | Docs feedback form and a community forum post | Reported |

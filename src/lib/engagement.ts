@@ -80,14 +80,15 @@ export interface FixLink {
   mergedAt: string | null;
   checkedAt: string | null;
   title: string | null;
+  noticeUrl?: string | null;
 }
 
 /** The fix links of a card that a person approved; nothing pending is ever returned here. */
 export async function approvedFixes(db: Db, clashId: number): Promise<FixLink[]> {
-  const rows = await db.sql<{ id: number; url: string; kind: string; state: string; review: string | null; merged_at: Date | string | null; checked_at: Date | string | null; title: string | null }>`
-    SELECT id, url, kind, state, review, merged_at, checked_at, title FROM fixes WHERE clash_id = ${clashId} AND approved_at IS NOT NULL ORDER BY id`;
+  const rows = await db.sql<{ id: number; url: string; kind: string; state: string; review: string | null; merged_at: Date | string | null; checked_at: Date | string | null; title: string | null; notice_url: string | null }>`
+    SELECT id, url, kind, state, review, merged_at, checked_at, title, notice_url FROM fixes WHERE clash_id = ${clashId} AND approved_at IS NOT NULL ORDER BY id`;
   const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
-  return rows.map((r) => ({ id: r.id, url: r.url, kind: r.kind, state: r.state, review: r.review, mergedAt: iso(r.merged_at), checkedAt: iso(r.checked_at), title: r.title }));
+  return rows.map((r) => ({ id: r.id, url: r.url, kind: r.kind, state: r.state, review: r.review, mergedAt: iso(r.merged_at), checkedAt: iso(r.checked_at), title: r.title, noticeUrl: r.notice_url }));
 }
 
 /** For the admin route: links waiting for a person. */

@@ -183,7 +183,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
             <thead><tr><th>Where</th><th>Fix</th><th>State</th></tr></thead>
             <tbody>
               {upstream.map((f) => (
-                <tr><td>{f.where}<span class="g-note"> {f.what}</span></td><td>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : f.label}</td><td>{f.line}</td></tr>
+                <tr><td>{f.where}<span class="g-note"> {f.what}</span></td><td>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : f.label}</td><td>{f.line}{f.noticeUrl && <> · <a class="mono" href={f.noticeUrl} rel="noopener">closing comment</a></>}</td></tr>
               ))}
             </tbody>
           </table>

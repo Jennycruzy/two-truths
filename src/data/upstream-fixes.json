@@ -96,7 +96,7 @@
     "site": "clerk.com",
     "where": "Clerk CLI migration guide",
     "what": "Production Backend API rate: 100 per second in the guide, 2000 per 10 seconds on the limits page",
-    "state": "Open",
+    "state": "Accepted into Clerk's internal repo, waiting for review",
     "kind": "pr",
     "label": "clerk-docs #3554",
     "url": "https://github.com/clerk/clerk-docs/pull/3554",
@@ -105,7 +105,8 @@
     "values": [
       "100",
       "2000"
-    ]
+    ],
+    "notice": "https://github.com/clerk/clerk-docs/pull/3554#issuecomment-7705641445"
   },
   {
     "key": "temporalio/documentation#5959",
@@ -124,7 +125,7 @@
     "site": "posthog.com",
     "where": "PostHog",
     "what": "First paid event price: $0.000015 on the start page, $0.00005 on the pricing page",
-    "state": "Open",
+    "state": "Merged 14 Dec",
     "kind": "pr",
     "label": "posthog.com #23572",
     "url": "https://github.com/PostHog/posthog.com/pull/23572",

@@ -1,6 +1,7 @@
 import { requirePrices } from "../../src/lib/extract.ts";
 import type { Config } from "@netlify/functions";
 import { openDb } from "../../src/lib/db.ts";
+import { syncFixes } from "../../src/lib/fixtracker.ts";
 import { applyDatedPages, pageCapFrom, runCrawl, runExtract, runJury, runJuryRecord, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
 import { JURY_MEMBERS, STRONG_MEMBERS, buildJuryPrompt, JURY_SYSTEM, type JuryMember, type JuryPair } from "../../src/core/jury.ts";
 import { cacheDelete, cachePut } from "../../src/lib/store.ts";
@@ -106,6 +107,8 @@ export default async (req: Request) => {
         const r = await runJury(db, site.id, body.model ?? "claude-haiku-5-5", { members, strong: body.strong ? STRONG_MEMBERS : undefined, rejudge: body.rejudge === true, call, budgetUsd: body.budgetUsd ?? 0.3, limit: body.limit, deadline });
         console.log("jury done", JSON.stringify(r));
       }
+    } else if (body.stage === "fixes") {
+      console.log("fixes done", JSON.stringify(await syncFixes(db, { fetchImpl: fetch as never, userAgent: userAgent(siteUrl) })));
     } else if (body.stage === "landing") {
       const r = await refreshLanding(db, { userAgent: userAgent(siteUrl), timeoutMs: 8000, maxBytes: 3_000_000, fetchImpl: fetch });
       console.log("landing done", JSON.stringify(r));
