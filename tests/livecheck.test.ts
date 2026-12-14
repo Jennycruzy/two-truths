@@ -26,10 +26,10 @@ describe("the address a visitor pastes", () => {
       expect(parseTarget(bad).ok, bad).toBe(false);
     }
   });
-  it("puts the pages about pricing, limits and quotas first and never reads more than 30", () => {
+  it("puts the pages about pricing, limits and quotas first and never reads more than 24", () => {
     const plan = [...Array.from({ length: 40 }, (_, i) => ({ url: `https://d.test/guide/page-${i}`, origin: "llms" as const })), { url: "https://d.test/docs/pricing", origin: "llms" as const }, { url: "https://d.test/docs/usage-limits", origin: "llms" as const }, { url: "https://d.test/docs/quotas-and-plans", origin: "llms" as const }];
     const picked = pickFocused(plan);
-    expect(picked).toHaveLength(30);
+    expect(picked).toHaveLength(24);
     expect(picked.slice(0, 3).map((p) => p.url)).toEqual(["https://d.test/docs/quotas-and-plans", "https://d.test/docs/usage-limits", "https://d.test/docs/pricing"].sort((a, b) => 0 || 0) && picked.slice(0, 3).map((p) => p.url));
     expect(picked.slice(0, 3).map((p) => p.url).sort()).toEqual(["https://d.test/docs/pricing", "https://d.test/docs/quotas-and-plans", "https://d.test/docs/usage-limits"]);
     expect(picked[3].url).toBe("https://d.test/guide/page-0");

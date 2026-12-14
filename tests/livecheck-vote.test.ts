@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { testDb } from "./helpers/db.ts";
 import { fakeFetch, fakeModel } from "./helpers/fakes.ts";
-import { runLiveCheck, startCheck, liveState, EXTRACT_CONCURRENCY, MIN_JURY_PAIRS, type LiveDeps } from "../src/lib/livecheck.ts";
+import { runLiveCheck, startCheck, liveState, EXTRACT_CONCURRENCY, MIN_JURY_PAIRS, gate, type LiveDeps } from "../src/lib/livecheck.ts";
 import { closestPairs, type PairFact } from "../src/core/pair.ts";
 import { JURY_SYSTEM } from "../src/core/jury.ts";
 import { normaliseFactValue } from "../src/core/units.ts";
@@ -27,10 +27,14 @@ describe("the jury always has something to vote on", () => {
     const out = closestPairs([fact(1, "a", "backup retention", "3", "days"), fact(2, "a", "backup retention", "7", "days"), fact(3, "b", "backup retention", "3", "days")], 3);
     expect(out.map((x) => [x.a.id, x.b.id].sort())).toEqual([[2, 3]]);
   });
-  it("reads pages five at a time and asks for at least three pairs", () => {
+  it("keeps at most six reading calls in flight and asks for at least three pairs", async () => {
     expect(EXTRACT_CONCURRENCY).toBeGreaterThanOrEqual(4);
     expect(EXTRACT_CONCURRENCY).toBeLessThanOrEqual(6);
     expect(MIN_JURY_PAIRS).toBe(3);
+    const g = gate(EXTRACT_CONCURRENCY);
+    let now = 0, peak = 0;
+    await Promise.all(Array.from({ length: 30 }, () => g(async () => { now++; peak = Math.max(peak, now); await new Promise((r) => setTimeout(r, 5)); now--; })));
+    expect(peak).toBe(EXTRACT_CONCURRENCY);
   });
 });
 

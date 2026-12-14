@@ -24,19 +24,35 @@ export const totalCapCredits = (env: Record<string, string | undefined> = (globa
 /** One check may spend at most 15 credits ($0.0833). */
 export const CHECK_USD_CAP = 15 / 180;
 export const EXTRACT_SHARE_USD = 10 / 180;
-export const MAX_PAGES = 30;
+export const MAX_PAGES = 24;
 export const VISITOR_GAP_SECONDS = 600;
 /** A site checked live within this many hours opens its saved edition instead of a new check. */
 export const FRESH_HOURS = 24;
 export const MAX_RUNNING = 2;
 export const MAX_EVENTS = 600;
 /** Pages read by the model at the same time: a small pool, so a check ends in about a minute. */
-export const EXTRACT_PAGES_AT_ONCE = 2;
-export const EXTRACT_BATCHES_AT_ONCE = 3;
-/** At most this many calls are in flight at once. */
-export const EXTRACT_CONCURRENCY = EXTRACT_PAGES_AT_ONCE * EXTRACT_BATCHES_AT_ONCE;
+export const EXTRACT_PAGES_AT_ONCE = 5;
+export const EXTRACT_BATCHES_AT_ONCE = 2;
+/** At most this many fact-reading calls are in flight at once, whatever the pages and batches ask for. */
+export const EXTRACT_CONCURRENCY = 6;
+
+/** A counting gate: at most `n` jobs run at once, the rest wait in order. */
+export function gate(n: number): <T>(job: () => Promise<T>) => Promise<T> {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(job: () => Promise<T>): Promise<T> => {
+    if (running >= n) await new Promise<void>((ok) => waiting.push(ok));
+    running++;
+    try {
+      return await job();
+    } finally {
+      running--;
+      waiting.shift()?.();
+    }
+  };
+}
 /** A page with more snippets than this is read from its first ones, so one huge page cannot take the whole check. */
-export const LIVE_SNIPPETS_PER_PAGE = 24;
+export const LIVE_SNIPPETS_PER_PAGE = 16;
 /** A jury is always given this many pairs to decide: when the strict rules find fewer, the closest ones are added. */
 export const MIN_JURY_PAIRS = 3;
 
@@ -266,6 +282,7 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     const budget = await budgetToday(db, now);
     const room = Math.max(0, Math.min(CHECK_USD_CAP, (DAILY_CREDIT_CAP - budget.usedCredits) / 180, (budget.totalCapCredits - budget.totalUsedCredits) / 180));
     const extractUsd = Math.min(EXTRACT_SHARE_USD, room);
+    const inFlight = gate(EXTRACT_CONCURRENCY);
     const ex = await runExtract(db, {
       siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep, concurrency: EXTRACT_PAGES_AT_ONCE, batchConcurrency: EXTRACT_BATCHES_AT_ONCE, maxSnippetsPerPage: LIVE_SNIPPETS_PER_PAGE,
       onPage: async (page, facts) => {
@@ -273,7 +290,7 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
         await emit(db, checkId, "page", { title: pageTitleOf(page), url: page.url, facts: facts.length, example: f ? `${f.subject}: ${f.quote}`.slice(0, 110) : null });
       },
       call: async (system, user, maxTokens) => {
-        const r = await deps.callExtract(system, user, maxTokens);
+        const r = await inFlight(() => deps.callExtract(system, user, maxTokens));
         calls++;
         await pay(EXTRACT_MODEL, r);
         await emit(db, checkId, "gateway", { provider: providerOf(EXTRACT_MODEL), model: EXTRACT_MODEL, purpose: "read the numbers in a snippet", ok: r.ok, ms: r.ms, tokensIn: r.tokensIn, tokensOut: r.tokensOut, verdict: r.ok ? "facts returned" : "call failed" });

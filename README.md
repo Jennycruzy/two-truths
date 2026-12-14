@@ -108,12 +108,12 @@ No keys and no account.
 
 On the [check page](https://twotruths-docs.netlify.app/app/check) a visitor pastes a docs site address (or picks one of five suggestions) and a capped check runs now.
 
-- It lists the site's pages from `llms.txt` and the sitemap, picks at most 30, the ones whose address mentions pricing, limits, quotas, plans and the like first, and reads them with the same fetcher rules as every other check (robots.txt, same site only, no private addresses).
-- The page shows progress as it happens ("read 12/30 pages, 140 facts, 3 possible clashes") and every call to Netlify AI Gateway as it is made: the provider, the model, what it was asked, its answer and how long it took. Fact reading goes to Anthropic; each pair is voted on by three models from Anthropic, OpenAI and Google.
+- It lists the site's pages from `llms.txt` and the sitemap, picks at most 24, the ones whose address mentions pricing, limits, quotas, plans and the like first, and reads them with the same fetcher rules as every other check (robots.txt, same site only, no private addresses).
+- The page shows progress as it happens ("read 12/24 pages, 140 facts, 3 possible clashes") and every call to Netlify AI Gateway as it is made: the provider, the model, what it was asked, its answer and how long it took. Fact reading goes to Anthropic; each pair is voted on by three models from Anthropic, OpenAI and Google.
 - The result is saved as an edition with its own address, `/app/site/{domain}`, listed with its red and grey cards and the pages that were not read.
 - Limits, all in code (`src/lib/livecheck.ts`): one check per visitor every 10 minutes (counted by a salted hash of the address); at most two checks at once; no new check once the day's spend reaches 45 credits across all visitors, or all live checks together have spent 60 credits (`LIVE_TOTAL_CAP_CREDITS` sets the second cap), when the page says new checks are paused and every saved edition still opens; no model call is made at all unless `AI_CALLS_ENABLED=1` is set; a site checked live in the last 24 hours, and every census edition, opens as it is instead of being checked again; one check spends at most 15 credits.
 - Credits are tokens times each model's published price times 180 per dollar, from the call ledger. Checked against Netlify's AI inference bill on 14 Dec: the ledger said 414 credits and the bill said 422 (Claude Haiku 265.1 against 265.1, GPT nano 37.4 against 37.4); the gap was Gemini's thinking tokens, which are now counted as output.
-- Real cost, measured on the preview with 30 pages each: a small docs site (hono.dev) cost 0.88 credits ($0.005) in 16 gateway calls; a pricing-heavy one (neon.com) cost 8.3 credits ($0.046) in 80 calls, with 10 red and 4 grey cards.
+- Real cost, measured on the preview, at 30 pages (now 24) each, before pages were read side by side: a small docs site (hono.dev) cost 0.88 credits ($0.005) in 16 gateway calls; a pricing-heavy one (neon.com) cost 8.3 credits ($0.046) in 80 calls, with 10 red and 4 grey cards.
 
 ## Share images and the first screen
 

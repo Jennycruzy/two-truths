@@ -78,14 +78,14 @@ describe("README claims", () => {
   it("documents the live check limits as the code has them", async () => {
     const code = readFileSync("src/lib/livecheck.ts", "utf8");
     expect(code).toContain("DAILY_CREDIT_CAP = 45");
-    expect(code).toContain("MAX_PAGES = 30");
+    expect(code).toContain("MAX_PAGES = 24");
     expect(code).toContain("VISITOR_GAP_SECONDS = 600");
     expect(code).toContain("FRESH_HOURS = 24");
     expect(code).toContain("MAX_RUNNING = 2");
     const { CHECK_USD_CAP } = await import("../src/lib/livecheck.ts");
     expect(Math.round(CHECK_USD_CAP * 180 * 10) / 10).toBe(15);
     const live = readme.slice(readme.indexOf("## Live check"), readme.indexOf("## Cards, site desks and feeds"));
-    for (const phrase of ["45 credits", "60 credits", "every 10 minutes", "24 hours", "15 credits", "at most 30"]) expect(live, phrase).toContain(phrase);
+    for (const phrase of ["45 credits", "60 credits", "every 10 minutes", "24 hours", "15 credits", "at most 24"]) expect(live, phrase).toContain(phrase);
     for (const f of ["src/pages/api/live/start.ts", "netlify/functions/live-check-background.mts"]) expect(existsSync(f), f).toBe(true);
   });
 });

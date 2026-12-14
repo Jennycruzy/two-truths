@@ -12,7 +12,7 @@ import { siteFigures, siteFunnel, totalFigures, type Figure, type SiteCards, typ
 export interface SiteStatus {
   domain: string;
   source: string;
-  /** "census": read in full for the census. "live": a capped live check a visitor started (up to 30 pages). */
+  /** "census": read in full for the census. "live": a capped live check a visitor started (up to 24 pages). */
   edition: "census" | "live";
   listed: number;
   /** How the pages were chosen when the site was too big to read in full ("pricing, limits and quotas pages"); null when every listed page was read. */
