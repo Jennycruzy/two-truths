@@ -264,12 +264,15 @@ function swapOwnNumber(c: Pick<ClashView, "a" | "b"> & { attribute?: string; sub
   const quote = mine.quote;
   let pos = mine.valuePos ?? null;
   let occ = mine.valueOcc ?? null;
-  if (pos == null || occ == null) {
+  {
+    // the place is worked out again from the quote: a position stored by an older run is used only when code cannot settle it now
     const p = placeFacts([{ quote, valueText: mine.value, unit: mine.unit ?? "", unitNorm: mine.unitNorm ?? null, attribute: c.attribute ?? "", subject: c.subject ?? "", scope: mine.scope ?? "", tableHeader: mine.tableHeader }])[0];
-    pos = p.pos;
-    occ = p.occ;
+    if (p.occ === 0 || pos == null || occ == null) {
+      pos = p.pos;
+      occ = p.occ;
+    }
   }
-  if (pos <= 0 || occ === -1) return null;
+  if (pos == null || occ == null || pos <= 0 || occ === -1) return null;
   const at = unfoldedIndex(quote, pos);
   if (at < 0) return null;
   const mineTok = NUMBER_AT.exec(quote.slice(at))?.[0];

@@ -144,3 +144,38 @@ describe("one card, one rendering", () => {
     expect(comp).toContain("Fix status");
   });
 });
+
+describe("the R2 card", () => {
+  const cards = JSON.parse(readFileSync("tests/fixtures/census-cards.json", "utf8")) as Card[];
+  it("swaps the default limit, never the price threshold that repeats the same number", () => {
+    const r2 = cards.filter((c) => c.b.quote.startsWith("Unlimited, with a default limit of 100,000"));
+    expect(r2.length).toBeGreaterThan(0);
+    for (const c of r2) {
+      const b = fixOptions({ ...c, checkedNotClash: false, greyNote: null } as never).find((o) => o.page === "B");
+      if (b) expect(b.wording, `card ${c.id}`).toBe("Unlimited, with a default limit of 1,000,000. Each bucket above 100,000 costs $0.10 per month.");
+    }
+    expect(r2.some((c) => fixOptions({ ...c, checkedNotClash: false, greyNote: null } as never).some((o) => o.page === "B"))).toBe(true);
+  });
+  it("every suggested line keeps all of its own quote except the one number that moved", () => {
+    let lines = 0;
+    for (const raw of cards) {
+      const c = { ...raw, checkedNotClash: false, greyNote: null };
+      for (const o of fixOptions(c as never)) {
+        const mine = o.page === "A" ? c.a : c.b;
+        if (mine.quote.includes(" | ")) continue;
+        lines++;
+        const [x, y] = [nums(mine.quote), nums(o.wording)];
+        expect(y.length, `card ${c.id}`).toBe(x.length);
+        const moved = y.map((n, i) => (n === x[i] ? -1 : i)).filter((i) => i >= 0);
+        expect(moved.length, `card ${c.id}: ${o.wording}`).toBeLessThanOrEqual(1);
+        // the number that moved is the first occurrence of the fact's own value, unless an earlier one is a threshold
+        if (moved.length === 1 && mine.value && x.filter((n) => n === nums(mine.value!)[0]).length > 1) {
+          const first = x.indexOf(nums(mine.value ?? "")[0]);
+          const before = mine.quote.slice(0, mine.quote.indexOf(x[moved[0]]));
+          expect(moved[0] === first || /(above|over|more than|exceed)/i.test(before), `card ${c.id}: ${o.wording}`).toBe(true);
+        }
+      }
+    }
+    expect(lines).toBeGreaterThan(30);
+  });
+});

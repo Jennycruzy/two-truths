@@ -107,6 +107,11 @@ function candidates(nq: string, f: PlaceInput): { spots: number[]; settled: bool
   let pick = scored.filter((h) => h.score === best).map((h) => h.at);
   if (pick.length === 1) return { spots: pick, settled: true };
 
+  // a number that follows "above", "over" or "more than" marks where something else begins (a price per extra bucket), not the limit itself
+  const notThreshold = pick.filter((at) => !/(?:above|over|more than|exceeding|exceeds|beyond|greater than)\s*$/.test(nq.slice(Math.max(0, at - 16), at)));
+  if (notThreshold.length > 0 && notThreshold.length < pick.length) pick = notThreshold;
+  if (pick.length === 1) return { spots: pick, settled: true };
+
   // the number written as the fact wrote it ("125k" against "125,000") when only one place is written that way
   const written = f.valueText.replace(/\s+/g, "").toLowerCase();
   const literal = pick.filter((at) => nq.slice(at).replace(/\s+/g, "").startsWith(written));
