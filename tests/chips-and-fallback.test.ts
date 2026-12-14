@@ -73,3 +73,39 @@ describe("the page counts", () => {
     expect(s).toContain("chosen pages read");
   });
 });
+
+describe("the wait is never a dead end", () => {
+  const o = (input: string, bucket = "b1", chip = true) => ({ input, bucket, chip, now: () => Date.now(), fetchImpl: fakeFetch, resolve: async () => ["93.184.216.34"] });
+  it("a visitor inside the wait gets the time left and the site's latest finished run", async () => {
+    const d = await testDb();
+    const first = await startCheck(d, o("docs.together.ai"));
+    const id = (first as { id: number }).id;
+    await d.sql`UPDATE live_checks SET status = 'done' WHERE id = ${id}`;
+    await d.sql`INSERT INTO sites (domain, source, base_url, published_at) VALUES ('docs.together.ai', 'llms', 'https://docs.together.ai', NOW()) ON CONFLICT DO NOTHING`;
+    const again = await startCheck(d, o("docs.together.ai"));
+    expect(again).toMatchObject({ kind: "refused", reason: "visitor", replayId: id, edition: "/app/site/docs.together.ai" });
+    const left = (again as { retryAfter: number }).retryAfter;
+    expect(left).toBeGreaterThan(590);
+    expect(left).toBeLessThanOrEqual(600);
+    await d.close();
+  }, 60000);
+  it("the start route answers a wait with the run to open, never a bare 429, and the page counts down", () => {
+    expect(readFileSync("src/pages/api/live/start.ts", "utf8")).toContain("wait: true");
+    const page = readFileSync("src/scripts/livecheck.ts", "utf8");
+    expect(page).toContain("Your next fresh check is ready in");
+    expect(page).toContain("b.disabled = left > 0");
+  });
+  it("the header count is the sum of the rows of that run", async () => {
+    const d = await testDb();
+    const { savedInfo } = await import("../src/lib/live-sites.ts");
+    const a = await startCheck(d, o("docs.e2b.dev"));
+    const id = (a as { id: number }).id;
+    await d.sql`UPDATE live_checks SET status = 'done', calls = 9 WHERE id = ${id}`;
+    await d.sql`INSERT INTO sites (domain, source, base_url, published_at) VALUES ('docs.e2b.dev', 'llms', 'https://docs.e2b.dev', NOW()) ON CONFLICT DO NOTHING`;
+    for (const m of ["claude-haiku-5-5", "gpt-5.4-nano", "gpt-5.4-nano"]) await d.sql`INSERT INTO live_events (check_id, kind, body) VALUES (${id}, 'gateway', ${JSON.stringify({ provider: "x", model: m, purpose: "p", verdict: "v" })}::jsonb)`;
+    const info = (await savedInfo(d, "docs.e2b.dev"))!;
+    expect(info.calls).toBe(3);
+    expect(info.byModel.reduce((n, m) => n + m.calls, 0)).toBe(info.calls);
+    await d.close();
+  }, 60000);
+});

@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { openDb } from "../../../lib/db";
 import { callerBucket } from "../../../lib/ratelimit";
-import { startCheck } from "../../../lib/livecheck";
+import { startCheck, VISITOR_GAP_SECONDS } from "../../../lib/livecheck";
 import { CHIP_POOL, pickChips, savedInfo } from "../../../lib/live-sites";
 import { guardPost } from "../../../lib/request-guard";
 
@@ -23,6 +23,11 @@ export const POST: APIRoute = async ({ request, url, clientAddress }) => {
       const chips = pickChips(CHIP_POOL, new Set<string>(), 5);
       return json(200, { ok: true, saved: true, domain: r.domain, edition: `/app/site/${r.domain}`, info, chips });
     }
+    if (r.kind === "refused" && r.reason === "visitor") {
+      // a visitor inside the wait gets the site's latest saved run to watch again, and the time left; never a bare refusal
+      const info = r.edition ? await savedInfo(db, r.edition.replace("/app/site/", "")).catch(() => null) : null;
+      return json(200, { ok: true, wait: true, retryAfter: r.retryAfter, id: r.replayId ?? null, domain: new URL(r.edition ?? "https://x/").pathname.split("/").pop() || null, edition: r.edition ?? null, info, chips: pickChips(CHIP_POOL, new Set<string>(), 5), message: r.error });
+    }
     if (r.kind === "refused") {
       const status = r.reason === "invalid" ? 400 : r.reason === "busy" ? 503 : 429;
       return json(status, { ok: false, reason: r.reason, error: r.error, budget: r.budget ?? null }, r.retryAfter ? { "retry-after": String(r.retryAfter) } : {});
@@ -35,7 +40,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress }) => {
         return json(502, { ok: false, error: "the check could not be started, try again in a minute" });
       }
     }
-    return json(200, { ok: true, id: r.id, domain: r.domain, joined: r.kind === "joined" });
+    return json(200, { ok: true, id: r.id, domain: r.domain, joined: r.kind === "joined", nextIn: r.kind === "started" ? VISITOR_GAP_SECONDS : undefined });
   } catch (err) {
     console.error("live start failed", err);
     return json(500, { ok: false, error: "the check could not be started right now" });

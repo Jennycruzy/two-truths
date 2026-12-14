@@ -110,11 +110,37 @@ if (root) {
     if (cls) x.className = cls;
     return x;
   };
-  const wireChip = (b: HTMLButtonElement) =>
+  const wireChip = (b: HTMLButtonElement) => {
     b.addEventListener("click", () => {
+      if (b.disabled) return;
       input.value = b.dataset.suggest ?? "";
       void start(input.value, true);
     });
+    paintWait();
+  };
+
+  /** The visitor's next fresh check: the time is kept in this browser and set from the server's answer, so the countdown survives a reload. */
+  const waitLine = root.querySelector<HTMLElement>("[data-live-wait]");
+  let nextAt = Number(sessionStorage.getItem("tt-next-at") ?? 0) || 0;
+  const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+  function setWait(seconds: number) {
+    nextAt = Date.now() + seconds * 1000;
+    sessionStorage.setItem("tt-next-at", String(nextAt));
+    paintWait();
+  }
+  function paintWait() {
+    const left = nextAt - Date.now();
+    if (waitLine) {
+      waitLine.hidden = left <= 0;
+      if (left > 0) waitLine.textContent = `Your next fresh check is ready in ${mmss(left)}`;
+    }
+    root!.querySelectorAll<HTMLButtonElement>("[data-suggest]").forEach((b) => {
+      const host = b.dataset.suggest ?? "";
+      b.disabled = left > 0;
+      b.textContent = left > 0 ? `${host} · ${mmss(left)}` : host;
+    });
+  }
+  window.setInterval(paintWait, 1000);
 
   /** A site that opens as it is: say so plainly, show the calls that were made when it was checked, and offer fresh sites. */
   function showSaved(j: { domain: string; edition: string; info: { kind: string; hoursAgo: number | null; calls: number; byModel: { model: string; provider: string; calls: number }[]; stored: { provider: string; model: string; purpose: string; verdict: string }[] } | null; chips: { host: string; note: string }[] }) {
@@ -123,8 +149,8 @@ if (root) {
     saved.textContent = "";
     const i = j.info;
     const when = i?.hoursAgo == null ? "recently" : i.hoursAgo < 1 ? "less than an hour ago" : `${Math.round(i.hoursAgo)} h ago`;
-    saved.append(el("h3", `Checked ${when}: ${n(i?.calls ?? 0)} Netlify AI Gateway calls made then, 0 new now`, "live-logtitle"));
-    saved.append(el("p", `${j.domain} was read ${when}${i?.kind === "live" ? " by a live check" : " by the census"}, so it opens as it is and makes no new calls. These are the calls that read it:`, "lede"));
+    saved.append(el("h3", `Checked ${when}: ${n(i?.calls ?? 0)} Netlify AI Gateway calls made in that run, 0 new now`, "live-logtitle"));
+    saved.append(el("p", `${j.domain} was read ${when}${i?.kind === "live" ? " by a live check" : " by the census"}, so it opens as it is and makes no new calls. These are the calls of that one run, by model:`, "lede"));
     if (i && i.byModel.length) {
       const ul = document.createElement("ul");
       ul.className = "live-log";
@@ -296,6 +322,22 @@ if (root) {
     try {
       const r = await fetch("/api/live/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: value, chip }) });
       const j = await r.json();
+      if (j.ok && j.nextIn) setWait(j.nextIn);
+      if (j.ok && j.wait) {
+        // inside the wait: the site's latest run opens at once, with its whole stream and votes, and the time left counts down
+        setWait(j.retryAfter ?? 600);
+        button.disabled = false;
+        if (j.id) {
+          say("");
+          watch(j.id);
+          button.disabled = false;
+        } else if (j.edition) {
+          showSaved(j);
+        } else {
+          say("No run of this site is saved yet. You can start one when the time below is up, or try one of the suggestions.");
+        }
+        return;
+      }
       if (j.ok && j.saved) {
         showSaved(j);
         button.disabled = false;

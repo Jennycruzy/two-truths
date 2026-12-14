@@ -155,7 +155,7 @@ export type StartResult =
   | { kind: "started"; id: number; domain: string }
   | { kind: "joined"; id: number; domain: string }
   | { kind: "saved"; domain: string }
-  | { kind: "refused"; reason: "invalid" | "budget" | "busy" | "visitor"; error: string; budget?: Budget; retryAfter?: number };
+  | { kind: "refused"; reason: "invalid" | "budget" | "busy" | "visitor"; error: string; budget?: Budget; retryAfter?: number; replayId?: number | null; edition?: string | null };
 
 /**
  * Decides whether a check starts. In this order: the address must be a public docs site; a saved edition is opened as it is (a site
@@ -201,7 +201,14 @@ export async function startCheck(
     return { kind: "refused", reason: "budget", budget, error: `Today's live-check budget is used up (${budget.usedCredits} of ${budget.capCredits} credits). New checks start again tomorrow. Every saved edition can still be opened.` };
   }
   if (d.out_outcome === "busy") return { kind: "refused", reason: "busy", error: "Two checks are running right now. Try again in a minute." };
-  if (d.out_outcome === "visitor") return { kind: "refused", reason: "visitor", retryAfter: VISITOR_GAP_SECONDS, error: "One live check per visitor every 10 minutes. Saved editions can be opened at any time." };
+  if (d.out_outcome === "visitor") {
+    // the wait is never a dead end: it says how long is left, and names the site's latest finished run so the page can open it
+    const [last] = await db.sql<{ at: Date | string }>`SELECT created_at AS at FROM live_checks WHERE bucket = ${o.bucket} ORDER BY created_at DESC LIMIT 1`;
+    const left = last ? Math.ceil((new Date(last.at).getTime() + VISITOR_GAP_SECONDS * 1000 - now()) / 1000) : VISITOR_GAP_SECONDS;
+    const [rep] = await db.sql<{ id: number }>`SELECT id FROM live_checks WHERE domain = ${t.host} AND status = 'done' ORDER BY id DESC LIMIT 1`;
+    const [pub] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${t.host} AND published_at IS NOT NULL`;
+    return { kind: "refused", reason: "visitor", retryAfter: Math.max(1, Math.min(VISITOR_GAP_SECONDS, left)), replayId: rep?.id ?? null, edition: pub ? `/app/site/${t.host}` : null, error: "One live check per visitor every 10 minutes. Saved editions can be opened at any time." };
+  }
   return { kind: "started", id: d.out_id, domain: t.host };
 }
 

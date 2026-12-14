@@ -68,16 +68,23 @@ export async function savedInfo(db: Db, domain: string, now: () => number = Date
     SELECT mc.model, count(*)::int FROM model_calls mc JOIN runs r ON r.id = mc.run_id WHERE r.site_id = ${site.id} AND r.stage = 'extract' AND mc.import_batch IS NULL GROUP BY mc.model`;
   const merged = new Map<string, number>();
   for (const r of perModel) merged.set(r.model.split("/")[0], (merged.get(r.model.split("/")[0]) ?? 0) + r.calls);
-  const byModel = [...merged.entries()].map(([model, calls]) => ({ model, provider: providerOf(model), calls })).sort((a, b) => b.calls - a.calls);
+  const toList = () => [...merged.entries()].map(([model, calls]) => ({ model, provider: providerOf(model), calls })).sort((a, b) => b.calls - a.calls);
   const [chk] = await db.sql<{ id: number; calls: number }>`SELECT id, calls FROM live_checks WHERE domain = ${domain} AND status = 'done' ORDER BY id DESC LIMIT 1`;
+  // one run, one number: when a live check made the edition, its rows are that run's own calls, and the header is their sum
+  if (chk) {
+    const rows = await db.sql<{ model: string; calls: number }>`SELECT body->>'model' AS model, count(*)::int AS calls FROM live_events WHERE check_id = ${chk.id} AND kind = 'gateway' GROUP BY 1`;
+    merged.clear();
+    for (const r of rows) merged.set(String(r.model).split("/")[0], (merged.get(String(r.model).split("/")[0]) ?? 0) + r.calls);
+  }
   const stored = chk
     ? (await db.sql<{ body: Record<string, string> }>`SELECT body FROM live_events WHERE check_id = ${chk.id} AND kind = 'gateway' ORDER BY id LIMIT 40`).map((e) => ({
         provider: String(e.body.provider ?? ""), model: String(e.body.model ?? ""), purpose: String(e.body.purpose ?? ""), verdict: String(e.body.verdict ?? ""),
       }))
     : [];
+  const byModel = toList();
   const at = site.at ? new Date(site.at).toISOString() : null;
   return {
     domain, kind: site.kind ?? "census", checkedAt: at, hoursAgo: at ? Math.max(0, Math.round((now() - new Date(at).getTime()) / 360_000) / 10) : null,
-    calls: chk ? chk.calls : byModel.reduce((n, m) => n + m.calls, 0), byModel, stored,
+    calls: byModel.reduce((n, m) => n + m.calls, 0), byModel, stored,
   };
 }
