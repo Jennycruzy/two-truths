@@ -121,7 +121,8 @@ export default async (req: Request) => {
       console.log("engine run: unknown stage", body.stage);
     }
   } catch (err) {
-    console.log("engine run failed", String(err).slice(0, 300));
+    const cause = (err as { cause?: { message?: string } } | null)?.cause?.message;
+    console.log("engine run failed", `${String(err).slice(0, 120)} | ${cause ? `cause: ${String(cause).slice(0, 400)}` : "no cause given"}`);
   }
 };
 
