@@ -1,6 +1,7 @@
 // The I/O half of fetching: polite requests with timeouts and size limits, robots.txt, and
 // reading one page into plain text. Every page that cannot be read comes back as not_read
 // with a plain reason, never as a silent skip.
+import { publishedFrom } from "../core/dated.ts";
 import { getDomain } from "tldts";
 import {
   detectMdStyle, isAllowed, mdTwinFor, parseLlmsTxt, parseRobots, parseSitemap, planPages, rulesFor,
@@ -226,6 +227,8 @@ export type PageResult =
       httpStatus: number;
       sha256: string;
       page: PageText;
+      /** The date the page says it was published, from its metadata (YYYY-MM-DD). */
+      publishedOn?: string | null;
     }
   | {
       ok: false;
@@ -277,7 +280,7 @@ export async function readPage(plan: PagePlan, ctx: ReadContext): Promise<PageRe
     if (raw.kind === "response" && raw.status === 200 && !isHtmlType(raw.contentType) && raw.text.trim() !== "") {
       const page = layoutPage(parseMarkdown(raw.text));
       if (page.text.trim() !== "") {
-        return { ok: true, url: plan.url, mdUrl, contentKind: "md", httpStatus: 200, sha256: sha256Hex(page.text), page };
+        return { ok: true, url: plan.url, mdUrl, contentKind: "md", httpStatus: 200, sha256: sha256Hex(page.text), page, publishedOn: publishedFrom(raw.text, "md") };
       }
     }
     // A twin that is missing, empty or really HTML: fall through to the HTML page.
@@ -306,6 +309,7 @@ export async function readPage(plan: PagePlan, ctx: ReadContext): Promise<PageRe
     httpStatus: raw.status,
     sha256: sha256Hex(page.text),
     page,
+    publishedOn: publishedFrom(raw.text, markdownLike ? "md" : "html"),
   };
 }
 

@@ -4,6 +4,7 @@ import { discoverSite, readPage, type FetchOptions } from "./fetcher.ts";
 import { runPool } from "./pool.ts";
 import { decide, decideWithEscalation, JURY_PROMPT_VERSION, needsEscalation, pairHash, type JuryMember, type JuryPair } from "../core/jury.ts";
 import { withinStatedRange } from "../core/within.ts";
+import { datedNote, datedReason } from "../core/dated.ts";
 import { judgePair, writeFix, type JuryDeps } from "./jury.ts";
 import { MODEL_KEY, costUsd, creditsFor, requirePrices, sumCostUsd, extractPage, addStats, emptyStats, type ModelCallResult, type PageExtractionStats } from "./extract.ts";
 import type { Db } from "./db.ts";
@@ -444,6 +445,39 @@ export function juryOrder(q: store.QueuedPair[]): store.QueuedPair[] {
   return [...q].sort((x, y) => rank(x) - rank(y) || x.pairId - y.pairId);
 }
 
+/** The reason a pair is grey on sight: a side that is a dated page (a blog post, a changelog entry) is never a rival to a current page. */
+export function datedPairNote(q: store.QueuedPair): string | null {
+  const a = datedReason({ url: q.pair.a.url, publishedOn: q.publishedA, headingPath: q.pair.a.headingPath });
+  const b = datedReason({ url: q.pair.b.url, publishedOn: q.publishedB, headingPath: q.pair.b.headingPath });
+  if (!a && !b) return null;
+  return datedNote(a && b ? "both" : a ? "A" : "B", (a ?? b)!);
+}
+
+/**
+ * Code only, no model calls: every pair of the site with a dated side becomes grey with the reason "dated page", whether the
+ * jury has seen it or not. A pair a person checked is left as the person ruled. Safe to repeat.
+ */
+export async function applyDatedPages(db: Db, siteId: number): Promise<{ marked: number; wasRed: number; handKept: number; twinsRuled: number }> {
+  let marked = 0;
+  let wasRed = 0;
+  let handKept = 0;
+  const reds = new Set((await db.sql<{ pair_id: number }>`SELECT c.pair_id FROM clashes c JOIN pairs pr ON pr.id = c.pair_id WHERE pr.site_id = ${siteId} AND c.verdict = 'red'`).map((r) => r.pair_id));
+  for (const item of await store.loadJuryQueue(db, siteId)) {
+    const note = datedPairNote(item);
+    if (!note) continue;
+    if (item.handChecked) {
+      handKept++;
+      continue;
+    }
+    await store.saveVotes(db, item.pairId, []);
+    await store.saveClash(db, item.pairId, { verdict: "grey", strength: null, agreeing: 0, voted: 0 }, null, { greyNote: note });
+    marked++;
+    if (reds.has(item.pairId)) wasRed++;
+  }
+  const twinsRuled = await store.spreadHandChecksToTwins(db, siteId);
+  return { marked, wasRed, handKept, twinsRuled };
+}
+
 export async function runJury(db: Db, siteId: number, model: string, opts: JuryOptions): Promise<JuryResult> {
   const runId = await store.startRun(db, siteId, "jury", false);
   try {
@@ -501,7 +535,17 @@ export async function runJury(db: Db, siteId: number, model: string, opts: JuryO
       if (!allow()) return;
       const fa = factById.get(item.factA);
       const fb = factById.get(item.factB);
-      // Code first: a value inside a stated range or list of options is not a contradiction of it.
+      // Code first: a dated page is never a rival to a current page.
+      const dated = datedPairNote(item);
+      if (dated) {
+        await store.saveVotes(db, item.pairId, []);
+        await store.saveClash(db, item.pairId, { verdict: "grey", strength: null, agreeing: 0, voted: 0 }, null, { greyNote: dated });
+        ruleGreys++;
+        judged++;
+        greys++;
+        return;
+      }
+      // A value inside a stated range or list of options is not a contradiction of it.
       const within = fa && fb ? withinStatedRange(fa, fb) : null;
       if (within) {
         // The rule decided this pair, so no earlier model vote stays on file beside it.

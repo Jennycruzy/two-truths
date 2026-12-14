@@ -1,7 +1,7 @@
 import { requirePrices } from "../../src/lib/extract.ts";
 import type { Config } from "@netlify/functions";
 import { openDb } from "../../src/lib/db.ts";
-import { pageCapFrom, runCrawl, runExtract, runJury, runJuryRecord, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
+import { applyDatedPages, pageCapFrom, runCrawl, runExtract, runJury, runJuryRecord, runPair, runRecord, userAgent, type RecordPage } from "../../src/lib/engine.ts";
 import { JURY_MEMBERS, STRONG_MEMBERS, buildJuryPrompt, JURY_SYSTEM, type JuryMember, type JuryPair } from "../../src/core/jury.ts";
 import { cacheDelete, cachePut } from "../../src/lib/store.ts";
 import { callModel } from "../../src/lib/gateway.ts";
@@ -76,6 +76,10 @@ export default async (req: Request) => {
       if (!site) throw new Error(`no crawled site ${domain}`);
       const r = await runPair(db, site.id, body.model ?? "claude-haiku-5-5", { deadline });
       console.log("pair done", JSON.stringify(r));
+    } else if (body.stage === "dated") {
+      const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
+      if (!site) throw new Error(`no crawled site ${domain}`);
+      console.log("dated done", JSON.stringify(await applyDatedPages(db, site.id)));
     } else if (body.stage === "jury" || body.stage === "jury-record" || body.stage === "jury-probe") {
       const members = body.members ?? JURY_MEMBERS.map((m) => (m.id === "gpt" && body.gpt ? { ...m, model: body.gpt } : m));
       requirePrices(members.map((m) => m.model));
