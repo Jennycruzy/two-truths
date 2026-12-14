@@ -3,16 +3,20 @@ import Base from "../../layouts/Base.astro";
 import "../../styles/landing.css";
 import { openDb } from "../../lib/db";
 import { cachedEngineStatus, type SiteStatus } from "../../lib/status";
-import { pagesLabel, sortSites } from "../../lib/census-view";
+import { listTracked } from "../../lib/fixtracker";
+import { fixRows, type FixRow } from "../../lib/fix-view";
+import { fixesOf, pagesLabel, sortSites } from "../../lib/census-view";
 import type { Figure } from "../../lib/numbers";
 
 let sites: SiteStatus[] = [];
 let headline: Figure[] = [];
+let fixes: FixRow[] = fixRows([]);
 try {
   const db = openDb();
   const status = await cachedEngineStatus(db);
   sites = sortSites(status.sites);
   headline = status.totalFigures ?? [];
+  fixes = fixRows(await listTracked(db).catch(() => []));
 } catch {
   sites = [];
 }
@@ -58,6 +62,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                 <th class="num">Red cards</th>
                 <th class="num">Red cards checked by hand</th>
                 <th class="num">Grey cards</th>
+                <th>Fixes</th>
               </tr>
             </thead>
             <tbody>
@@ -70,6 +75,15 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
                   <td class="num" data-label="Red cards">{n(s.cards.red)}</td>
                   <td class="num" data-label="Red cards checked by hand">{n(s.cards.redCheckedByHand)}</td>
                   <td class="num" data-label="Grey cards">{n(s.cards.grey)}</td>
+                  <td data-label="Fixes">
+                    {fixesOf(s.domain, fixes).length > 0 ? (
+                      <ul class="fix-cell">
+                        {fixesOf(s.domain, fixes).map((f) => (
+                          <li>{f.url ? <a class="mono" href={f.url} rel="noopener">{f.label}</a> : <span class="mono">{f.label}</span>} <span class="fix-state">{f.line}</span></li>
+                        ))}
+                      </ul>
+                    ) : "none"}
+                  </td>
                 </tr>
               ))}
             </tbody>

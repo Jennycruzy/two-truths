@@ -1068,3 +1068,13 @@ table.tracker td, table.tracker th { white-space: normal; }
   font-size: 1.9rem;
   font-weight: 600;
 }
+.fix-cell {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.fix-cell li {
+  overflow-wrap: anywhere;
+}

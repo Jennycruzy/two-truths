@@ -19,6 +19,8 @@ export function fixLine(f: Pick<FixLink, "kind" | "state" | "review" | "mergedAt
 
 
 export interface FixRow {
+  /** The census site the fix belongs to. */
+  site: string;
   where: string;
   what: string;
   url: string | null;
@@ -34,6 +36,6 @@ export function fixRows(tracked: TrackedFix[], domain?: string): FixRow[] {
   return UPSTREAM.filter((f) => !domain || f.site === domain).map((f) => {
     const t = by.get(f.key);
     const live = !!t?.checkedAt;
-    return { where: f.where, what: f.what, url: f.url, label: f.label, line: live && t ? fixLine({ kind: t.kind, state: t.state, review: t.review, mergedAt: t.mergedAt }) : f.state, live };
+    return { site: f.site, where: f.where, what: f.what, url: f.url, label: f.label, line: live && t ? fixLine({ kind: t.kind, state: t.state, review: t.review, mergedAt: t.mergedAt }) : f.state, live };
   });
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { pagesLabel, sortSites } from "../src/lib/census-view.ts";
+import { fixesOf, pagesLabel, sortSites } from "../src/lib/census-view.ts";
+import type { FixRow } from "../src/lib/fix-view.ts";
 
 describe("pagesLabel", () => {
   it("says how many pages were read of how many are listed, with the plan", () => {
@@ -28,6 +29,15 @@ describe("sortSites", () => {
     expect(given.map((r) => r.domain)).toEqual(["b.test", "a.test"]);
   });
   it("handles no sites", () => expect(sortSites([])).toEqual([]));
+});
+
+describe("fixesOf", () => {
+  const fix = (site: string, label: string): FixRow => ({ site, where: "w", what: "x", url: null, label, line: "Open", live: true });
+  it("keeps only the fixes of one site", () => {
+    const all = [fix("a.test", "one"), fix("b.test", "two"), fix("a.test", "three")];
+    expect(fixesOf("a.test", all).map((f) => f.label)).toEqual(["one", "three"]);
+    expect(fixesOf("none.test", all)).toEqual([]);
+  });
 });
 
 describe("the headline figures", () => {

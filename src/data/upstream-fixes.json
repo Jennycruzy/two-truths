@@ -109,7 +109,7 @@
   },
   {
     "key": "superfly/docs#2734",
-    "site": "fly.io",
+    "site": "docs.fly.io",
     "where": "Fly.io, Elixir Heroku guide",
     "what": "Prices and totals in the migration guide against the pricing page",
     "state": "Open",
