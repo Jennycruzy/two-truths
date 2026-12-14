@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { engineStatus } from "../src/lib/status.ts";
+import { engineStatus, STATUS_CACHE_MS } from "../src/lib/status.ts";
 import { parseMarkdown } from "../src/core/markdown.ts";
 import { layoutPage } from "../src/core/page.ts";
 import { sha256Hex } from "../src/core/text.ts";
@@ -52,9 +52,9 @@ describe("the public status is worked out once a minute", () => {
     const t = 1_800_000_000_000;
     for (let i = 0; i < 50; i++) await cachedEngineStatus(c.wrapped, () => t + i * 1000);
     expect(c.counts()).toBe(1);
-    await cachedEngineStatus(c.wrapped, () => t + 61_000);
+    await cachedEngineStatus(c.wrapped, () => t + STATUS_CACHE_MS + 1000);
     expect(c.counts()).toBe(2);
-    await cachedEngineStatus(c.wrapped, () => t + 61_500);
+    await cachedEngineStatus(c.wrapped, () => t + STATUS_CACHE_MS + 1500);
     expect(c.counts()).toBe(2);
     await db.close();
   });

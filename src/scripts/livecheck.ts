@@ -124,7 +124,7 @@ if (root) {
     try {
       const r = await fetch("/api/live/budget", { cache: "no-store" });
       const j = await r.json();
-      if (j.ok) budget.textContent = `Today's live-check budget: ${j.budget.usedCredits} of ${j.budget.capCredits} credits used.`;
+      if (j.ok) budget.textContent = j.budget.paused ? "New live checks are paused. Saved editions still open." : `Today's live-check budget: ${j.budget.usedCredits} of ${j.budget.capCredits} credits used.`;
     } catch {
       /* the figure printed with the page stays */
     }

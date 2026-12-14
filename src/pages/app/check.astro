@@ -67,7 +67,7 @@ const n = (x: number) => x.toLocaleString("en-US");
 const extract = (site?.lastExtract ?? null) as { stats?: { rejected?: { quote_not_on_page: number; value_not_in_quote: number } } } | null;
 const rejected = extract?.stats?.rejected ? extract.stats.rejected.quote_not_on_page + extract.stats.rejected.value_not_in_quote : null;
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
-Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, stale-while-revalidate=1800");
 ---
 <Base title="Check your docs" current="check" description="How Two Truths reads a docs site: the pages it lists, what it keeps, and what it found on the last site it read.">
   <section class="page-head wrap">
@@ -96,7 +96,7 @@ Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, s
         <ul class="live-log" data-live-log></ul>
         <div class="live-done" data-live-done hidden></div>
       </div>
-      <p class="hint" data-live-budget>{liveBudget ? `Today's live-check budget: ${liveBudget.usedCredits} of ${liveBudget.capCredits} credits used.` : ""}</p>
+      <p class="hint" data-live-budget>{liveBudget ? (liveBudget.paused ? "New live checks are paused. Every saved edition still opens." : `Today's live-check budget: ${liveBudget.usedCredits} of ${liveBudget.capCredits} credits used.`) : ""}</p>
       <p class="hint">One check per visitor every 10 minutes; a site checked in the last 24 hours opens its saved edition and says what was called then.</p>
       <noscript><p class="hint">The live check needs JavaScript. The saved editions below work without it.</p></noscript>
     </div>

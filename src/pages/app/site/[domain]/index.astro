@@ -50,7 +50,7 @@ const byReason = new Map<string, DeskPage[]>();
 for (const p of notRead) byReason.set(p.reasonCode, [...(byReason.get(p.reasonCode) ?? []), p]);
 const kindLabel: Record<string, string> = { live: "live check", nightly: "nightly scan", census: "census edition" };
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
-Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=120, stale-while-revalidate=600");
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, stale-while-revalidate=1800");
 ---
 <Base title={site ? `${site.domain} desk` : "Site"} description={site ? `What Two Truths found in the docs of ${site.domain}: every clash, the pages it read and the ones it could not.` : "This site could not be read right now."}>
   <Fragment slot="head">

@@ -5,7 +5,7 @@ import { refreshLandingIfDue } from "../../src/lib/landing.ts";
 import { purgeRateLimits } from "../../src/lib/ratelimit.ts";
 import { sweepStaleChecks } from "../../src/lib/livecheck.ts";
 
-// Runs every hour. Deletes the request counts of finished windows, then reads the three Netlify pages when the card is more than 20 hours old, or when the wait after failed reads has passed, and stores the landing card. Page views only read the stored card.
+// Runs every 6 hours. Deletes the request counts of finished windows, then reads the three Netlify pages when the card is more than 20 hours old, or when the wait after failed reads has passed, and stores the landing card. Page views only read the stored card.
 // After failed reads the next attempt waits longer (see landingDue); a failure never changes the stored card.
 export default async () => {
   const siteUrl = process.env.URL ?? "https://twotruths-docs.netlify.app";
@@ -29,4 +29,4 @@ export default async () => {
   }
 };
 
-export const config: Config = { schedule: "@hourly" };
+export const config: Config = { schedule: "0 */6 * * *" };

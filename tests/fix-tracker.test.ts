@@ -136,9 +136,9 @@ describe("the tracker run", () => {
 });
 
 describe("the scheduled function", () => {
-  it("runs hourly and reads no token", () => {
+  it("runs every 6 hours and reads no token", () => {
     const src = readFileSync("netlify/functions/fix-tracker.mts", "utf8");
-    expect(src).toContain('schedule: "@hourly"');
+    expect(src).toContain('schedule: "0 */6 * * *"');
     expect(src).not.toMatch(/token|authorization|process\.env\.(GITHUB|GH)/i);
     expect(readFileSync("src/lib/fixtracker.ts", "utf8")).not.toMatch(/authorization:|bearer/i);
   });

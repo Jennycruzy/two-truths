@@ -134,7 +134,7 @@ export async function engineStatus(db: Db): Promise<EngineStatus> {
 }
 
 /** How long the public pages reuse one reading of the status. */
-export const STATUS_CACHE_MS = 60_000;
+export const STATUS_CACHE_MS = 5 * 60_000;
 
 /**
  * The status, worked out at most once per STATUS_CACHE_MS for the whole site and kept in the database, so a page that is asked for

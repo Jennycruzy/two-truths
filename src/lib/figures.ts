@@ -14,7 +14,7 @@ export interface Figures {
   rows: number;
 }
 
-export const FIGURES_CACHE_MS = 60_000;
+export const FIGURES_CACHE_MS = 5 * 60_000;
 
 /** The provider a model name belongs to. */
 export const providerOf = (model: string): string => {

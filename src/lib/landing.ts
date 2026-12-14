@@ -268,7 +268,7 @@ export async function getCensusNumbers(db: Db): Promise<CensusNumbers> {
 }
 
 const HOUR = 3600 * 1000;
-/** A good read is renewed after 20 hours: the refresh runs every hour, so the card is read about once a day, never every other day. */
+/** A good read is renewed after 20 hours: the refresh runs every 6 hours, so the card is read about once a day, never every other day, and a stored card is kept whatever a read does. */
 export const REFRESH_AFTER_MS = 20 * HOUR;
 /**
  * A run ends a few seconds after the hourly tick that started it, so the next tick finds a wait of 1 h minus those seconds.

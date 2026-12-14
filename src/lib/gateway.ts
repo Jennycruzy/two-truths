@@ -40,7 +40,8 @@ export function parseGemini(body: any): Pick<ModelReply, "text" | "tokensIn" | "
   return {
     text,
     tokensIn: num(body?.usageMetadata?.promptTokenCount),
-    tokensOut: num(body?.usageMetadata?.candidatesTokenCount),
+    // a model that thinks before it answers is billed for the thinking as output
+    tokensOut: num(body?.usageMetadata?.candidatesTokenCount) + num(body?.usageMetadata?.thoughtsTokenCount),
   };
 }
 
@@ -118,6 +119,10 @@ export async function callModel(
   env: Env,
   options: CallOptions = {},
 ): Promise<ModelReply> {
+  // Every model call costs Netlify credits. Nothing is asked unless the site's environment says calls are on (AI_CALLS_ENABLED=1).
+  if ((env.AI_CALLS_ENABLED ?? (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AI_CALLS_ENABLED) !== "1") {
+    return { provider, model, ok: false, status: 0, text: "", ms: 0, tokensIn: 0, tokensOut: 0, error: "model calls are paused" };
+  }
   const { url, init } = buildRequest(provider, model, prompt, maxTokens, env, options);
   const t0 = Date.now();
   try {

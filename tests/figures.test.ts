@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { testDb } from "./helpers/db.ts";
-import { BUILT_ON_NETLIFY, cachedFigures, figuresNow, providerOf } from "../src/lib/figures.ts";
+import { BUILT_ON_NETLIFY, FIGURES_CACHE_MS, cachedFigures, figuresNow, providerOf } from "../src/lib/figures.ts";
 
 describe("the Netlify figures shown on every page", () => {
   it("names the provider of each model", () => {
@@ -35,7 +35,7 @@ describe("the Netlify figures shown on every page", () => {
     const a = await cachedFigures(d, () => t);
     await d.sql`INSERT INTO sites (domain, source, base_url, published_at) VALUES ('t.test', 'llms', 'https://t.test', NOW())`;
     expect((await cachedFigures(d, () => t + 30_000)).rows).toBe(a.rows);
-    expect((await cachedFigures(d, () => t + 61_000)).rows).toBe(a.rows + 1);
+    expect((await cachedFigures(d, () => t + FIGURES_CACHE_MS + 1000)).rows).toBe(a.rows + 1);
     await d.close();
   }, 60000);
 });

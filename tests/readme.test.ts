@@ -17,8 +17,8 @@ describe("README claims", () => {
     expect(readme).not.toContain("kept for about an hour");
   });
   it("states the schedule, the retention and the escalation as the code has them", () => {
-    expect(readFileSync("netlify/functions/landing-refresh.mts", "utf8")).toContain('schedule: "@hourly"');
-    expect(readme).toContain("runs every hour");
+    expect(readFileSync("netlify/functions/landing-refresh.mts", "utf8")).toContain('schedule: "0 */6 * * *"');
+    expect(readme).toContain("runs every 6 hours");
     expect(readme).toContain("deleted within two hours");
     expect(readme).toContain("off by default and on per run");
   });
@@ -56,7 +56,7 @@ describe("README claims", () => {
     expect(readme).not.toContain("where the number sits in the quote");
     expect(readme).toContain("a visitor sees exactly what was there before");
     
-    expect(readme).toContain("within five minutes");
+    expect(readme).toContain("meeting each wait at the next 6-hour tick");
   });
 
   it("documents the card, desk, feed, JSON and llms.txt routes, and each one exists", () => {
@@ -83,9 +83,9 @@ describe("README claims", () => {
     expect(code).toContain("FRESH_HOURS = 24");
     expect(code).toContain("MAX_RUNNING = 2");
     const { CHECK_USD_CAP } = await import("../src/lib/livecheck.ts");
-    expect(Math.round(CHECK_USD_CAP * 180 * 10) / 10).toBe(12.6);
+    expect(Math.round(CHECK_USD_CAP * 180 * 10) / 10).toBe(15);
     const live = readme.slice(readme.indexOf("## Live check"), readme.indexOf("## Cards, site desks and feeds"));
-    for (const phrase of ["45 credits ($0.25)", "every 10 minutes", "24 hours", "12.6 credits", "at most 30"]) expect(live, phrase).toContain(phrase);
+    for (const phrase of ["45 credits", "60 credits", "every 10 minutes", "24 hours", "15 credits", "at most 30"]) expect(live, phrase).toContain(phrase);
     for (const f of ["src/pages/api/live/start.ts", "netlify/functions/live-check-background.mts"]) expect(existsSync(f), f).toBe(true);
   });
 });

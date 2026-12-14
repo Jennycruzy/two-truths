@@ -104,7 +104,8 @@ export default async (req: Request) => {
       } else {
         const [site] = await db.sql<{ id: number }>`SELECT id FROM sites WHERE domain = ${domain}`;
         if (!site) throw new Error(`no crawled site ${domain}`);
-        const r = await runJury(db, site.id, body.model ?? "claude-haiku-5-5", { members, strong: body.strong ? STRONG_MEMBERS : undefined, rejudge: body.rejudge === true, call, budgetUsd: body.budgetUsd ?? 0.3, limit: body.limit, deadline });
+        const r = await runJury(db, site.id, body.model ?? "claude-haiku-5-5", { members, strong: undefined, // the stronger jury (claude-sonnet-5-5, gpt-5.4-mini) is not asked: its calls cost the most
+           rejudge: body.rejudge === true, call, budgetUsd: body.budgetUsd ?? 0.3, limit: body.limit, deadline });
         console.log("jury done", JSON.stringify(r));
       }
     } else if (body.stage === "fixes") {

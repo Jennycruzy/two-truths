@@ -11,11 +11,18 @@ import { JURY_MEMBERS, JURY_SYSTEM, parseVote, type JuryMember } from "../core/j
 import { providerOf } from "./figures.ts";
 import * as store from "./store.ts";
 
-/** Stop starting new checks when the day's spend reaches this many credits (45 credits is $0.25). */
+/** Stop starting new checks when the day's spend reaches this many credits, across all visitors. */
 export const DAILY_CREDIT_CAP = 45;
+/** Stop starting new checks for good when all live checks together have spent this many credits (LIVE_TOTAL_CAP_CREDITS overrides). */
+export const DEFAULT_TOTAL_CAP_CREDITS = 60;
+export const totalCapCredits = (env: Record<string, string | undefined> = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}): number => {
+  const v = Number(env.LIVE_TOTAL_CAP_CREDITS);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_TOTAL_CAP_CREDITS;
+};
 /** What one check may spend on fact reading and the jury together. */
-export const CHECK_USD_CAP = 0.07;
-export const EXTRACT_SHARE_USD = 0.045;
+/** One check may spend at most 15 credits ($0.0833). */
+export const CHECK_USD_CAP = 15 / 180;
+export const EXTRACT_SHARE_USD = 10 / 180;
 export const MAX_PAGES = 30;
 export const VISITOR_GAP_SECONDS = 600;
 /** A site checked live within this many hours opens its saved edition instead of a new check. */
@@ -60,12 +67,23 @@ export interface Budget {
   usedCredits: number;
   capCredits: number;
   open: boolean;
+  /** Everything live checks have spent since the start, against the hard cap. */
+  totalUsedCredits: number;
+  totalCapCredits: number;
+  /** True when new checks are paused: the hard cap is reached or model calls are switched off. */
+  paused: boolean;
 }
+
+export const aiCallsOn = (env: Record<string, string | undefined> = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}): boolean => env.AI_CALLS_ENABLED === "1";
 
 export async function budgetToday(db: Db, now: () => number = Date.now): Promise<Budget> {
   const [r] = await db.sql<{ used: number }>`SELECT credits_used AS used FROM budget WHERE day = ${day(now())}`;
   const used = Number(r?.used ?? 0);
-  return { usedCredits: Number(used.toFixed(2)), capCredits: DAILY_CREDIT_CAP, open: used < DAILY_CREDIT_CAP };
+  const [t] = await db.sql<{ total: number }>`SELECT coalesce(sum(credits_used), 0)::float8 AS total FROM budget`;
+  const total = Number(t?.total ?? 0);
+  const cap = totalCapCredits();
+  const paused = total >= cap || !aiCallsOn();
+  return { usedCredits: Number(used.toFixed(2)), capCredits: DAILY_CREDIT_CAP, open: used < DAILY_CREDIT_CAP && !paused, totalUsedCredits: Number(total.toFixed(2)), totalCapCredits: cap, paused };
 }
 
 export async function addSpend(db: Db, credits: number, now: () => number = Date.now): Promise<void> {
@@ -120,6 +138,7 @@ export async function startCheck(
   if (why) return { kind: "refused", reason: "invalid", error: `that address cannot be checked: ${why}` };
 
   await sweepStaleChecks(db, now);
+  // a saved edition always opens; new checks are paused when model calls are off or the hard total cap is reached
   const [running] = await db.sql<{ id: number }>`SELECT id FROM live_checks WHERE domain = ${t.host} AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1`;
   if (running) return { kind: "joined", id: running.id, domain: t.host };
 
@@ -135,6 +154,8 @@ export async function startCheck(
 
   // The budget, the number running, the visitor's gap and the insert happen in one database function under a lock, so two requests
   // that arrive together cannot both pass. The visitor's gap is a sliding window: ten minutes from that visitor's last start.
+  const gate = await budgetToday(db, now);
+  if (gate.paused) return { kind: "refused", reason: "budget", budget: gate, error: "New live checks are paused. Every saved edition still opens, and the census and the game keep working." };
   const [d] = await db.sql<{ out_outcome: string; out_id: number; out_used: number }>`
     SELECT * FROM start_live_check(${t.host}, ${t.baseUrl}, ${o.bucket}, ${new Date(now()).toISOString()}::timestamptz, ${MAX_RUNNING}::int, ${DAILY_CREDIT_CAP}::double precision, ${VISITOR_GAP_SECONDS}::int, ${STALE_MINUTES * 60}::int)`;
   if (d.out_outcome === "joined") return { kind: "joined", id: d.out_id, domain: t.host };
@@ -226,7 +247,7 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     const before = await store.callTotals(db, MODEL_KEY(EXTRACT_MODEL));
     const spentBefore = costUsd(EXTRACT_MODEL, before.tokensIn, before.tokensOut);
     const budget = await budgetToday(db, now);
-    const room = Math.max(0, Math.min(CHECK_USD_CAP, ((DAILY_CREDIT_CAP - budget.usedCredits) / 180) * 1.0));
+    const room = Math.max(0, Math.min(CHECK_USD_CAP, (DAILY_CREDIT_CAP - budget.usedCredits) / 180, (budget.totalCapCredits - budget.totalUsedCredits) / 180));
     const extractUsd = Math.min(EXTRACT_SHARE_USD, room);
     const ex = await runExtract(db, {
       siteId, model: EXTRACT_MODEL, budgetUsd: spentBefore + extractUsd, deadline: deps.deadline, sleep: deps.sleep,
@@ -248,7 +269,7 @@ export async function runLiveCheck(db: Db, checkId: number, deps: LiveDeps): Pro
     await runPair(db, siteId, EXTRACT_MODEL, { deadline: deps.deadline });
 
     const budget2 = await budgetToday(db, now);
-    const juryUsd = Math.max(0, Math.min(CHECK_USD_CAP - usd, (DAILY_CREDIT_CAP - budget2.usedCredits) / 180));
+    const juryUsd = Math.max(0, Math.min(CHECK_USD_CAP - usd, (DAILY_CREDIT_CAP - budget2.usedCredits) / 180, (budget2.totalCapCredits - budget2.totalUsedCredits) / 180));
     if (juryUsd > 0.001) {
       await stage("jury", "Three models from Anthropic, OpenAI and Google vote on each pair, through Netlify AI Gateway");
       await runJury(db, siteId, EXTRACT_MODEL, {
