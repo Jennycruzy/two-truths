@@ -288,11 +288,19 @@ if (root) {
     }
   }
 
+  // One request at a time: a slow answer must not overlap the next tick, or the same events would be added twice.
+  // An answer for a run that is no longer being watched is dropped.
+  let polling = false;
+  let watching = 0;
   async function poll(id: number) {
+    if (polling) return;
+    polling = true;
+    const run = watching;
     try {
       const r = await fetch(`/api/live/${id}?after=${after}`, { cache: "no-store" });
-      if (r.status === 429) return;
+      if (r.status === 429 || run !== watching) return;
       const s = (await r.json()) as State;
+      if (run !== watching) return;
       if (!s.ok) {
         say("This check could not be read.", true);
         window.clearInterval(timer);
@@ -302,11 +310,15 @@ if (root) {
       paint(s);
     } catch {
       /* try again on the next tick */
+    } finally {
+      polling = false;
     }
   }
 
   function watch(id: number) {
     window.clearInterval(timer);
+    watching++;
+    polling = false;
     after = 0;
     shown = 0;
     log.textContent = "";
