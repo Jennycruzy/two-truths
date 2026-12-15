@@ -10,6 +10,8 @@ Two Truths reads a docs site and finds the places where two pages give different
 
 **Live app:** https://twotruths-docs.netlify.app · [Play](https://twotruths-docs.netlify.app/app/play) · [Check a site](https://twotruths-docs.netlify.app/app/check) · [Census](https://twotruths-docs.netlify.app/app/census)
 
+**Built on Netlify:** three AI models from Anthropic, OpenAI and Google vote through Netlify AI Gateway; every page, fact, vote and hand check is stored in Netlify Database.
+
 ## For judges, start here
 
 Every item opens in a browser with no account and no key. None of them spends credits except the last one, which runs a real check.
@@ -42,8 +44,6 @@ The 9 red cards in the census, each confirmed by a person on the live pages. Eac
 | PostHog | First paid event price: $0.000015 or $0.00005 | [card](https://twotruths-docs.netlify.app/app/site/posthog.com/clash/389) | [posthog.com #23572](https://github.com/PostHog/posthog.com/pull/23572), merged |
 
 ![A red card for Netlify Database backup retention: two pages say 3 days, one page says 7 days](docs/red-card-backup.png)
-
-**Built on Netlify:** three AI models from Anthropic, OpenAI and Google vote through Netlify AI Gateway; every page, fact, vote and hand check is stored in Netlify Database.
 
 **Contents:** [For judges](#for-judges-start-here) · [Every red card](#every-red-card-with-the-fix-sent-upstream) · [What it has found](#what-it-has-found) · [Found in Netlify's docs](#found-in-netlifys-own-docs) · [Fixes](#the-same-problem-in-other-companies-docs-and-the-fixes) · [Check it in 60 seconds](#check-it-yourself-in-60-seconds) · [Live check](#live-check) · [Cards, desks and feeds](#cards-site-desks-and-feeds) · [How it works](#how-it-works) · [The red card rule](#the-red-card-rule) · [Answer key and jury](#answer-key-and-jury-choice) · [Gateway and Database](#how-it-uses-netlify-ai-gateway-and-netlify-database) · [Every Netlify part](#every-netlify-part-it-uses) · [Guarantees](#guarantees) · [Tests](#tests) · [Run it locally](#run-it-locally) · [Deploy your own](#deploy-your-own) · [Run the engine on a site](#run-the-engine-on-a-site) · [Privacy](#privacy) · [What we found building it](#what-we-found-building-it) · [Words we use](#words-we-use) · [License](#license) · [Limits](#limits)
 
