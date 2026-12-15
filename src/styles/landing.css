@@ -1183,7 +1183,7 @@ table.tracker td, table.tracker th { white-space: normal; }
 .live-done > p { margin: 0 0 10px; }
 
 .g-pair { position: relative; }
-.g-neq { position: absolute; z-index: 3; transform: translate(-50%, -50%); font-size: 0.85rem; color: var(--red); background: var(--bg); border: 1px solid color-mix(in srgb, var(--red) 55%, transparent); border-radius: 999px; padding: 2px 10px 3px; line-height: 1.2; white-space: nowrap; pointer-events: none; }
+.g-neq { position: absolute; z-index: 3; translate: -50% -50%; font-size: 0.85rem; color: var(--red); background: var(--bg); border: 1px solid color-mix(in srgb, var(--red) 55%, transparent); border-radius: 999px; padding: 2px 10px 3px; line-height: 1.2; white-space: nowrap; pointer-events: none; }
 .g-met-grey .g-neq { color: var(--muted); border-color: var(--border-strong); }
 .g-choices .picked { outline: 2px solid var(--border-strong); outline-offset: 2px; }
 .g-choices .picked.right { outline-color: #3ddc97; }
