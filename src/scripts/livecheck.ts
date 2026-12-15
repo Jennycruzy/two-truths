@@ -227,6 +227,8 @@ if (root) {
     run.hidden = false;
     const total = s.pagesTotal || 0;
     const reading = s.stage === "extract" || s.stage === "pair" || s.stage === "jury" || s.status === "done";
+    // the events carry the jury's pairs, so they are read before any figure is written
+    s.events.forEach(addEvent);
     // one set of figures per run: while it runs, pages and facts; once done, the pairs the jury compared in this run
     const voted = s.status === "done" ? ` · ${n(pairs.length)} pair${pairs.length === 1 ? "" : "s"} compared by the jury` : "";
     line.textContent = `${s.domain}: ${n(s.pagesRead)} of ${total || "?"} chosen pages read${s.pagesNotRead ? `, ${n(s.pagesNotRead)} could not be read` : ""} · ${n(s.facts)} facts${voted}`;
@@ -234,7 +236,6 @@ if (root) {
     bar.style.width = `${s.status === "done" ? 100 : pct}%`;
     logTitle.textContent = `Netlify AI Gateway calls: ${n(s.calls)}`;
     budget.textContent = `Today's live-check budget: ${s.budget.usedCredits} of ${s.budget.capCredits} credits used.`;
-    s.events.forEach(addEvent);
     showInflight(s.status === "running" || s.status === "queued");
     if (s.status === "done") {
       done.hidden = false;
