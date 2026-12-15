@@ -64,7 +64,9 @@ const side = (x: ClashView["a"]) => ({ one: sideLine(x), q: splitAtValue(sideLin
 const options = c ? fixOptions(c) : [];
 const dateOf = (iso: string | null) => (iso ? seenLabel(iso).replace(/,.*$/, "") : "");
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
-Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+// A copy stays in Netlify's shared cache for up to 7 days and is renewed in the background once it is older than its s-maxage,
+// so a visitor never waits for the database to wake after a quiet spell.
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, durable, s-maxage=60, stale-while-revalidate=604800");
 if (failed) Astro.response.status = 500;
 ---
 <Base title={c ? `${title} — ${headline}` : "Card"} image={`/og/card/${domain}/${id}.png`} description={c ? `${title}: ${headline}. Both quotes word for word, with links to the pages.` : "This card could not be read right now."}>

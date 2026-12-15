@@ -38,7 +38,9 @@ try {
 }
 
 Astro.response.headers.set("Cache-Control", "public, max-age=0, must-revalidate");
-Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, s-maxage=300, stale-while-revalidate=900");
+// A copy stays in Netlify's shared cache for up to 7 days and is renewed in the background once it is older than its s-maxage,
+// so a visitor never waits for the database to wake after a quiet spell.
+Astro.response.headers.set("Netlify-CDN-Cache-Control", "public, durable, s-maxage=300, stale-while-revalidate=604800");
 
 const cards = card
   ? [
