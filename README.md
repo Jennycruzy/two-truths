@@ -43,9 +43,24 @@ The 9 red cards in the census, each confirmed by a person on the live pages. Eac
 | Railway | Metrics retention: 30 or 90 days | [card](https://twotruths-docs.netlify.app/app/site/docs.railway.com/clash/266) | [Station feedback post](https://station.railway.com/feedback/pricing-page-and-docs-disagree-hobby-re-0e6e83ad) |
 | PostHog | First paid event price: $0.000015 or $0.00005 | [card](https://twotruths-docs.netlify.app/app/site/posthog.com/clash/389) | [posthog.com #23572](https://github.com/PostHog/posthog.com/pull/23572), merged |
 
-![A red card for Netlify Database backup retention: two pages say 3 days, one page says 7 days](docs/red-card-backup.png)
+## Screenshots
 
-**Contents:** [For judges](#for-judges-start-here) · [Every red card](#every-red-card-with-the-fix-sent-upstream) · [What it has found](#what-it-has-found) · [Found in Netlify's docs](#found-in-netlifys-own-docs) · [Fixes](#the-same-problem-in-other-companies-docs-and-the-fixes) · [Check it in 60 seconds](#check-it-yourself-in-60-seconds) · [Live check](#live-check) · [Cards, desks and feeds](#cards-site-desks-and-feeds) · [How it works](#how-it-works) · [The red card rule](#the-red-card-rule) · [Answer key and jury](#answer-key-and-jury-choice) · [Gateway and Database](#how-it-uses-netlify-ai-gateway-and-netlify-database) · [Every Netlify part](#every-netlify-part-it-uses) · [Guarantees](#guarantees) · [Tests](#tests) · [Run it locally](#run-it-locally) · [Deploy your own](#deploy-your-own) · [Run the engine on a site](#run-the-engine-on-a-site) · [Privacy](#privacy) · [What we found building it](#what-we-found-building-it) · [Words we use](#words-we-use) · [License](#license) · [Limits](#limits)
+Taken from the live site on 15 Dec 2026. Each one opens the page it shows.
+
+**1. A live check and every Netlify AI Gateway call it made.** A visitor picked docs.e2b.dev: the app read 24 pages, the jury compared 9 pairs of facts with different numbers, and the check cost 1.30 credits in 27 gateway calls. Each row is one call: the provider, the model, what it was asked, its answer, the time and the tokens. [Open this run](https://twotruths-docs.netlify.app/app/check#live=2)
+
+[![A finished live check of docs.e2b.dev: 24 of 24 chosen pages read, 126 facts, 9 pairs compared by the jury, 1.30 credits in 27 Netlify AI Gateway calls, with each call listed by provider, model, answer and time](docs/screenshot-ai-gateway-calls.png)](https://twotruths-docs.netlify.app/app/check#live=2)
+
+**2. A red card in Netlify's own docs, with the three votes.** Free-plan database backups: two pages say 3 days, one says 7. All three quotes are word for word with links to the live pages; Claude, GPT and Gemini each voted "same fact, same scope, conflict"; a person checked the pages by hand; the card suggests the wording for either page. [Open this card](https://twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/1)
+
+[![The red card for Netlify Database backup retention: three quotes from three Netlify pages, the votes of Claude, GPT and Gemini, the four steps that decided it, and the suggested wording](docs/screenshot-red-card-votes.png)](https://twotruths-docs.netlify.app/app/site/docs.netlify.com/clash/1)
+
+**3. The first screen.** The clash up front, the three-step path (play 8 rounds, open a real clash, check a docs site live), the merged upstream fixes, and the live figures from Netlify AI Gateway and Netlify Database in the strip at the top. [Open the site](https://twotruths-docs.netlify.app)
+
+[![The landing page: Netlify's docs say 3 days. And 7. Two quoted pages side by side, the three-step path, and the Powered by Netlify AI Gateway and Netlify Database strip with live figures](docs/screenshot-landing.png)](https://twotruths-docs.netlify.app)
+
+
+**Contents:** [For judges](#for-judges-start-here) · [Every red card](#every-red-card-with-the-fix-sent-upstream) · [Screenshots](#screenshots) · [What it has found](#what-it-has-found) · [Found in Netlify's docs](#found-in-netlifys-own-docs) · [Fixes](#the-same-problem-in-other-companies-docs-and-the-fixes) · [Check it in 60 seconds](#check-it-yourself-in-60-seconds) · [Live check](#live-check) · [Cards, desks and feeds](#cards-site-desks-and-feeds) · [How it works](#how-it-works) · [The red card rule](#the-red-card-rule) · [Answer key and jury](#answer-key-and-jury-choice) · [Gateway and Database](#how-it-uses-netlify-ai-gateway-and-netlify-database) · [Every Netlify part](#every-netlify-part-it-uses) · [Guarantees](#guarantees) · [Tests](#tests) · [Run it locally](#run-it-locally) · [Deploy your own](#deploy-your-own) · [Run the engine on a site](#run-the-engine-on-a-site) · [Privacy](#privacy) · [What we found building it](#what-we-found-building-it) · [Words we use](#words-we-use) · [License](#license) · [Limits](#limits)
 
 ## What it has found
 
